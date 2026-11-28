@@ -1146,14 +1146,18 @@ export async function xCheckReply(req, { by = null, hints = [] } = {}) {
   if (!address && req.ticker) {
     const t = await resolveTicker(req.ticker);
     const tag = /^[A-Za-z][A-Za-z0-9]{0,15}$/.test(req.ticker) ? `$${req.ticker}` : req.ticker;
-    if (t.none) return { reply: `No coin called ${tag} found on Robinhood Chain. ${WAYS_X}` };
-    if (t.many) return { reply: `${t.many} contracts on Robinhood Chain use ${tag}, so Troya won't pick one. Reply "check" with the address you mean.${t.oldest ? `\nOldest: ${SITE}/check/${t.oldest}` : ""}`, many: t.many, address: t.oldest };
-    address = t.address;
+    // a ticker taken from the post being answered: when no Robinhood Chain coin has it, try the post's own account
+    if (t.none && req.author) req = { handle: req.author, fromParent: true, tickerTried: tag };
+    else if (t.none) return { reply: `No coin called ${tag} found on Robinhood Chain. ${WAYS_X}` };
+    else if (t.many) return { reply: `${t.many} contracts on Robinhood Chain use ${tag}, so Troya won't pick one. Reply "check" with the address you mean.${t.oldest ? `\nOldest: ${SITE}/check/${t.oldest}` : ""}`, many: t.many, address: t.oldest };
+    else address = t.address;
   }
   if (!address && (req.handle || req.site)) {
     const res = req.site ? await resolveSite(req.site) : await resolveHandle(req.handle);
-    const what = req.site ? "that website" : "that X account";
-    if (res.none) return { reply: `No Robinhood Chain coin found for ${what}: ${res.why}. ${WAYS_X}` };
+    const what = req.site ? "that website" : req.fromParent ? `the account behind that post (@${req.handle})` : "that X account";
+    if (res.none) return { reply: req.fromParent
+      ? `No Robinhood Chain coin found for that post: it shows no contract${req.tickerTried ? `, no Robinhood Chain coin is called ${req.tickerTried},` : ""} and @${req.handle} shows none either. ${WAYS_X}`
+      : `No Robinhood Chain coin found for ${what}: ${res.why}. ${WAYS_X}` };
     if (res.many) return { reply: `${what[0].toUpperCase()}${what.slice(1)} shows ${res.many} Robinhood Chain contracts, so Troya won't pick one. Reply "check" with the address you mean.\n${SITE}/check/${res.list[0]}`, many: res.many };
     if (res.listed) return { reply: `${what[0].toUpperCase()}${what.slice(1)} shows no contract itself, and ${res.listed.length} Robinhood Chain coins of about the same size name it in their listing, so Troya won't pick one. Reply "check" with the address you mean.` };
     const hintLinks = req.site ? [req.site] : [`https://x.com/${req.handle}`];

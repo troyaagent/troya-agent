@@ -247,7 +247,12 @@ async function handleMention(t, { users, media, bot, m, L }) {
     if (C && !req && C.mentionsCheck(text) && (t.referenced_tweets || []).some((x) => x.type === "replied_to" || x.type === "quoted")) {
       const parent = await parentPost(t, { quoted: true }).catch(() => null);
       if (parent?.text) { entry.parent = parent.text.slice(0, 200); req = C.parseCheckRequest(text, parent.text); hints = [...hints, ...(parent.text.match(/https?:\/\/\S+/g) || [])]; }
-      if (!req && parent?.author && !/^(?:troyaagent|agentsentry)$/i.test(parent.author) && C.parseCheckRequest(text, "0x0000000000000000000000000000000000000001")) req = { handle: parent.author, fromParent: true };
+      const asked = !req && C.parseCheckRequest(text, "0x0000000000000000000000000000000000000001");
+      const own = parent?.author && /^(?:troyaagent|agentsentry)$/i.test(parent.author);
+      // the post names one coin by ticker ("$troy 300k now", 28 Nov 2026): that ticker first, then the post's account
+      const tags = [...new Set([...String(parent?.text || "").matchAll(/\$([A-Za-z][A-Za-z0-9]{0,15})\b/g)].map((x) => x[1].toUpperCase()))];
+      if (asked && tags.length === 1) req = { ticker: tags[0], fromParent: true, author: own ? null : parent?.author || null };
+      else if (asked && parent?.author && !own) req = { handle: parent.author, fromParent: true };
     }
     if (req) {
       entry.kind = "check";

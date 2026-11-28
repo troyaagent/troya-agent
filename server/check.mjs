@@ -169,8 +169,9 @@ export function gatePart(g, A) {
   const RANK_FAIL = { sell: 0, sim: 1, tax: 2, fee: 3, route: 4, depth: 5, impact: 6 };
   const fails = core.filter((c) => c.status === "fail" && !(curve && c.key === "depth")).sort((a, b) => (RANK_FAIL[a.key] ?? 9) - (RANK_FAIL[b.key] ?? 9));
   let fail = fails[0] || null;
-  // a route that failed because a node or an API was busy is no reading at all: not read, never a cap (HOOKR flipped 60 → 25)
-  if (fail?.key === "route" && TRANSIENT.test(fail.detail || "")) return notRead(p, `Not read: the route could not be read just now (${noDot(String(fail.detail).slice(0, 120))}).`);
+  // a check that failed because a node or an API was busy is no reading at all: not read, never a cap (HOOKR flipped 60 → 25
+  // on the route; QHOOKS flipped 74 → 15 on "the exact swap fails when simulated. KyberSwap is busy", 28 Nov 2026)
+  if (fail && TRANSIENT.test(fail.detail || "")) return notRead(p, `Not read: the ${fail.key === "route" ? "route" : lc(fail.label || "check")} could not be read just now (${noDot(String(fail.detail).slice(0, 120))}).`);
   const sell = core.find((c) => c.key === "sell");
   const noSell = sell?.status === "warn" && NO_SELL_ROUTE.test(sell.detail || "");
   p.noSellRoute = noSell;

@@ -257,6 +257,35 @@ async function offence(tg, chat, msgId, user, { severe = false, why = "", pitch 
 }
 const severeOf = (m, v) => v >= 6 || SCAM.test(fold(body(m))) || IMPOSTOR.test(fold(body(m))) || (fakeName(m.from) && v >= 2) || posesAsProject(m.from) || (foreignForward(m) && score(body(m)) >= 3);
 
+// Regulars (28 Nov 2026): Roq, a long-time holder, was removed for "dex boost will work" (read as a boost seller) and then
+// banned for a captionless screenshot right after that warning. Members with a history in the group (15+ messages, first
+// seen 2+ days ago, from data/telegram-log.jsonl) are only acted on for the severe cases: scams, impostors, fake relaunches
+// and look-alike names. Everything milder is left to the admins.
+const LOG_FILE = process.env.DATA_DIR ? `${process.env.DATA_DIR}/telegram-log.jsonl` : null;
+let regularsMemo = { at: 0, map: new Map() };
+function regularsMap() {
+  if (!LOG_FILE) return new Map();
+  if (Date.now() - regularsMemo.at < 10 * 60_000) return regularsMemo.map;
+  const map = new Map();
+  try {
+    for (const line of readFileSync(LOG_FILE, "utf8").split("\n")) {
+      if (!line) continue;
+      let e; try { e = JSON.parse(line); } catch { continue; }
+      if (!e?.uid || e.bot || /^\[(?:joined|left)\]$/.test(String(e.text || ""))) continue;
+      const at = Date.parse(e.t || "") || 0;
+      const r = map.get(e.uid) || { n: 0, first: at };
+      r.n++; if (at && at < r.first) r.first = at;
+      map.set(e.uid, r);
+    }
+  } catch {}
+  regularsMemo = { at: Date.now(), map };
+  return map;
+}
+export function isRegular(uid) {
+  const r = regularsMap().get(Number(uid)) || regularsMap().get(String(uid));
+  return !!r && r.n >= 15 && Date.now() - r.first >= 2 * 86400_000;
+}
+
 export async function screen(m, tg, me) {
   const chat = m.chat?.id;
   if (!chat || !m.from || m.from.is_bot) return false;
@@ -293,6 +322,12 @@ export async function screen(m, tg, me) {
     return true;
   }
   if (isAdm) return false;
+  // a regular: only the severe cases (a scam, an impostor, a fake relaunch); never the "again right after a warning" rule
+  if (isRegular(m.from.id)) {
+    const vr = verdict(m);
+    if (severeOf(m, vr)) { await offence(tg, chat, m.message_id, m.from, { severe: true, why: `severe, from a regular (score ${vr})` }); return true; }
+    return false;
+  }
   if (promoName(m.from)) { await offence(tg, chat, m.message_id, m.from, { why: "name advertises its bio" }); return true; }
 
   const v = verdict(m);

@@ -1097,7 +1097,7 @@ export async function resolveSite(raw) {
 }
 const HANDLE_TAIL = /(?:dotso|dotfamily|dotxyz|dotfun|dotai|dotapp|dot[a-z]{2,6}|official|token|coin|onrh|onrobinhood|robinhood|_?rh|hq|app|xyz|labs|_+)$/i;
 const compact = (n) => { if (n == null) return null; const f = (v, u) => `${v.toFixed(1).replace(/\.0$/, "")}${u}`; return n >= 1e12 ? f(n / 1e12, "T") : n >= 1e9 ? f(n / 1e9, "B") : n >= 1e6 ? f(n / 1e6, "M") : n >= 1e3 ? f(n / 1e3, "K") : String(Math.round(n)); };
-const ageOf = (iso) => { const d = (Date.now() - Date.parse(iso || "")) / 86400_000; if (!(d >= 0)) return null; return d < 60 ? `${Math.max(1, Math.round(d))} days old` : d < 730 ? `${Math.round(d / 30.4)} months old` : `${Math.round(d / 365)} years old`; };
+const ageOf = (iso) => { const d = (Date.now() - Date.parse(iso || "")) / 86400_000; if (!(d >= 0)) return null; const n = d < 60 ? Math.max(1, Math.round(d)) : d < 730 ? Math.round(d / 30.4) : Math.round(d / 365); const u = d < 60 ? "day" : d < 730 ? "month" : "year"; return `${n} ${u}${n === 1 ? "" : "s"} old`; };
 /** The X answer for "check @account": the coin's verdict, then the account and the chart in one line each, the link last. */
 export function handleReplyText(r, res, tok) {
   const link = `${SITE}/check/${r.address}`;

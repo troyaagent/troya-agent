@@ -231,12 +231,15 @@ async function handleMention(t, { users, media, bot, m, L }) {
   // cap. The same per-account limit as AI replies applies, plus at most 5 checks an hour per account.
   if (checkMode()) {
     const C = await import("./check.mjs").catch(() => null);
-    let req = C ? C.parseCheckRequest(text) : null;
+    // the check reads the post as written: "check @account" needs its @handle, which the cleaned text above drops (28 Nov 2026,
+    // "@Troyaagent check @Troyaagent" under someone else's post was read as a bare "check")
+    const ctext = String(t.text || "").replace(/\s+/g, " ").trim();
+    let req = C ? C.parseCheckRequest(ctext) : null;
     // links handed to the check (the coin's site or X account in the mention, or in the post it replies to): X writes them
     // as t.co, so the mention's own expanded links are used; the parent's t.co links are followed by the safe fetcher
     let hints = (t.entities?.urls || []).map((x) => x.unwound_url || x.expanded_url || x.url).filter(Boolean);
     // "check x.com/account": X writes the link as t.co, so the profile comes from the mention's own expanded links
-    if (C && !req && C.mentionsCheck(text)) {
+    if (C && !req && C.mentionsCheck(ctext)) {
       const prof = hints.map((u) => /^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/?(?:\?.*)?$/i.exec(u)?.[1]).find((h) => h && !/^(?:home|i|search|explore|intent|share|hashtag|settings)$/i.test(h));
       if (prof) req = { handle: prof };
       // "check https://project.xyz": a project people know by its website (the mention's own links, before any parent's)
@@ -244,10 +247,10 @@ async function handleMention(t, { users, media, bot, m, L }) {
     }
     // a bare "check" under someone's post (or quoting it): the contract comes from that post, else from that post's own
     // account, its bio, pinned post and recent posts (one read, only when the word is there)
-    if (C && !req && C.mentionsCheck(text) && (t.referenced_tweets || []).some((x) => x.type === "replied_to" || x.type === "quoted")) {
+    if (C && !req && C.mentionsCheck(ctext) && (t.referenced_tweets || []).some((x) => x.type === "replied_to" || x.type === "quoted")) {
       const parent = await parentPost(t, { quoted: true }).catch(() => null);
-      if (parent?.text) { entry.parent = parent.text.slice(0, 200); req = C.parseCheckRequest(text, parent.text); hints = [...hints, ...(parent.text.match(/https?:\/\/\S+/g) || [])]; }
-      const asked = !req && C.parseCheckRequest(text, "0x0000000000000000000000000000000000000001");
+      if (parent?.text) { entry.parent = parent.text.slice(0, 200); req = C.parseCheckRequest(ctext, parent.text); hints = [...hints, ...(parent.text.match(/https?:\/\/\S+/g) || [])]; }
+      const asked = !req && C.parseCheckRequest(ctext, "0x0000000000000000000000000000000000000001");
       const own = parent?.author && /^(?:troyaagent|agentsentry)$/i.test(parent.author);
       // the post names one coin by ticker ("$troy 300k now", 28 Nov 2026): that ticker first, then the post's account
       const tags = [...new Set([...String(parent?.text || "").matchAll(/\$([A-Za-z][A-Za-z0-9]{0,15})\b/g)].map((x) => x[1].toUpperCase()))];
@@ -607,9 +610,19 @@ export async function accountCheck(username, needle) {
 // "@Troyaagent check @account" (Troya Check, owner's idea, 28 Nov 2026: a ticker can be copied by anyone, an X account
 // cannot): ONE user lookup (the "users" budget) returns the account's age, followers and badge with the contract addresses
 // it shows in its own bio and pinned post. Never posts anything.
+// an account read is kept for 6 hours (1 hour for "no such account"): the "users" budget is 100 lookups a day and the same
+// project gets checked again and again (88 of 100 used by the evening of 28 Nov 2026)
+const ACCT_MEMO = new Map();
 export async function accountAddresses(username) {
   if (!store) return { error: "X is not ready" };
   if (!/^[A-Za-z0-9_]{1,15}$/.test(String(username || ""))) return { error: "not an X account" };
+  const mk = String(username).toLowerCase(), hit = ACCT_MEMO.get(mk);
+  if (hit && Date.now() - hit.at < (hit.v.notFound ? 3600_000 : 6 * 3600_000)) return hit.v;
+  const v = await readAccount(username);
+  if (v && !v.error && !v.capped) { ACCT_MEMO.set(mk, { at: Date.now(), v }); if (ACCT_MEMO.size > 500) ACCT_MEMO.delete(ACCT_MEMO.keys().next().value); }
+  return v;
+}
+async function readAccount(username) {
   const bot = await botTokens().catch(() => null);
   const call = bot?.access ? (p) => xApi(p, { token: bot.access }) : process.env.X_BEARER_TOKEN ? (p) => appApi(p) : null;
   if (!call) return { error: "Troya is not connected to X" };

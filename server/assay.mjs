@@ -337,6 +337,14 @@ async function measure(token, { deep = true } = {}) {
   const top10Eff = effSorted.slice(0, 10).reduce((s2, x) => s2 + x[1], 0n);
   const insiderHold = [...eff.entries()].filter(([a]) => linkedToDev.has(a) || contractsRead.some((c) => c.team && (c.owner === a || c.contract === a || (c.kind === "team-allocation" && a === (devList[0] || c.contract))))).reduce((s2, x) => s2 + x[1], 0n);
   const insiderPct = pct(insiderHold, supply);
+  // coordinated: wallets tied to each other even without a proven link to the dev (one wallet fanning coins to 3+ holders, one
+  // funder behind 2+ of the biggest or earliest wallets) plus contracts with no clear owner. larpcheck counts these as insiders
+  // (QHOOKS: a 15.8% fan cluster and an unexplained 15.6% contract beside a 29% lock)
+  const coord = new Set([...eff.keys()].filter((a) => linkedToDev.has(a)));
+  for (const c of fanClusters) if (c.wallets >= 3) { coord.add(c.source); for (const w of fan.get(c.source) || []) if (eff.has(w)) coord.add(w); }
+  for (const sh of funding?.shared || []) if (sh.wallets.length >= 2) for (const w of sh.wallets) coord.add(w);
+  for (const c of contractsRead) { if (c.team) coord.add(c.kind === "team-allocation" ? (devList[0] || c.contract) : c.owner || c.contract); if (c.kind === "unexplained") coord.add(c.contract); }
+  const coordinatedPct = Math.max(insiderPct, pct([...coord].reduce((s2, a) => s2 + (eff.get(a) || 0n), 0n), supply));
   const teamContractPct = pct(contractsRead.filter((c) => c.team).reduce((s2, c) => s2 + c.holds, 0n), supply);
   const unexplained = contractsRead.filter((c) => c.kind === "unexplained" && pct(c.holds, supply) >= 5);
 
@@ -378,6 +386,7 @@ async function measure(token, { deep = true } = {}) {
   // the dev side as a whole, with what it parked in contracts: the number the verdict leans on
   if (insiderPct >= 30) flag("red", "insiders", "Insiders hold a lot", `The dev and the wallets tied to it by funding or transfers hold ${insiderPct.toFixed(1)}% of the supply${teamContractPct >= 1 ? `, ${teamContractPct.toFixed(1)}% of it in contracts they filled or the team's launch allocation` : ""}.`);
   else if (insiderPct >= 15) flag("amber", "insiders", "Insiders hold a large share", `The dev and the wallets tied to it by funding or transfers hold ${insiderPct.toFixed(1)}% of the supply${teamContractPct >= 1 ? `, ${teamContractPct.toFixed(1)}% of it in contracts` : ""}.`);
+  if (coordinatedPct >= insiderPct + 5 && coordinatedPct >= 15) flag(coordinatedPct >= 30 ? "red" : "amber", "coordinated", coordinatedPct >= 30 ? "Linked wallets hold a lot" : "Linked wallets", `Wallets tied to each other (one funder, coins handed between them, or contracts with no clear owner) hold ${coordinatedPct.toFixed(1)}% of the supply.`);
   for (const c of unexplained.slice(0, 1)) flag(pct(c.holds, supply) >= 15 ? "red" : "amber", "contract-held", "Unexplained contract", `A contract (${short(c.contract)}${c.label && c.label !== "contract" ? `, ${c.label}` : ""}) holds ${pct(c.holds, supply).toFixed(1)}% of the supply, filled by ${c.senders} wallet${c.senders === 1 ? "" : "s"} with no clear owner.`);
   const top10EffPct = pct(top10Eff, supply);
   if (top10EffPct >= Math.max(30, top10Pct + 10) && !flags.some((x) => x.key === "top10" && x.level === "red")) {
@@ -393,7 +402,7 @@ async function measure(token, { deep = true } = {}) {
     token: t, symbol, status: "done", at: Date.now(), deep,
     flags, verdict: flags.some((x) => x.level === "red") ? "red" : flags.some((x) => x.level === "amber") ? "amber" : "clear",
     dev: { wallets: devList, createdTx, receivedPct: pct(devIn, supply), boughtPct: pct(devBought, supply), soldPct: devSoldPct, holdsPct: devHoldPct, spreadTo: devSpread.size, liquidityAddedPct: pct(devLpAdd, supply), liquidityPulledPct: pct(devLpPull, supply) },
-    holders: { count: hist.partial ? null : holders.length, top10Pct, top10EffPct, insiderPct, teamContractPct, walletsPct: pct(walletsTotal, supply), burnedPct: pct(burned, supply), top: holders.slice(0, 10).map(([a, v]) => view(a, v)), contracts: inContracts.slice(0, 6).map(([a, v]) => view(a, v)),
+    holders: { count: hist.partial ? null : holders.length, top10Pct, top10EffPct, insiderPct, coordinatedPct, teamContractPct, walletsPct: pct(walletsTotal, supply), burnedPct: pct(burned, supply), top: holders.slice(0, 10).map(([a, v]) => view(a, v)), contracts: inContracts.slice(0, 6).map(([a, v]) => view(a, v)),
       holderContracts: contractsRead.map((c) => ({ contract: c.contract, label: c.label, pct: pct(c.holds, supply), kind: c.kind, owner: c.owner, team: c.team, senders: c.senders })) },
     launch: { block: launch, secondsPerBlock: +spb.toFixed(3), earlyBuyers: earlyBuyers.length, earlyHoldPct: earlyPct, mostBuyersInOneBlock: crowdBlock },
     clusters: fanClusters.slice(0, 5).map((c) => ({ source: c.source, wallets: c.wallets, holdsPct: pct(c.holds, supply), dev: c.dev })),

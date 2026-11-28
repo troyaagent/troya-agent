@@ -666,3 +666,12 @@ html[data-theme="light"] .ask-fab { background: rgba(255, 255, 255, .94); color:
 .d-pal-t small.warn { color: var(--warn); }
 /* touch screens: no keyboard hints in the palette */
 @media (hover: none) { .d-pal-foot, .d-pal kbd { display: none; } }
+
+/* Android wallet browsers report a bottom inset under their own toolbar (theme.js adds .wallet-android): no second gap */
+@media (max-width: 860px) {
+  .wallet-android .d-tabbar { height: 60px; padding-bottom: 0; }
+  .wallet-android .d-main .ag-dock { bottom: 60px; }
+  .wallet-android .g-orb { bottom: 74px; }
+  .wallet-android .g-panel { bottom: 66px; }
+  .wallet-android .g-nudge { bottom: 132px; }
+}

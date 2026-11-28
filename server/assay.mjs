@@ -128,6 +128,29 @@ async function fundingOf(addr, head) {
   return r;
 }
 
+/* ---------- contract names (Blockscout PRO, read once per contract) ---------- */
+const NAMES_FILE = "contract-names.json";
+let names = null;
+async function contractNames(addrs) {
+  names ||= await store.readJson(NAMES_FILE, {}).catch(() => ({}));
+  const key = process.env.BLOCKSCOUT_API_KEY || "";
+  const want = addrs.filter((a) => !(a in names)).slice(0, 8);
+  if (key && want.length) {
+    await Promise.all(want.map(async (a) => {
+      try {
+        const r = await fetch(`https://api.blockscout.com/4663/api/v2/addresses/${a}`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10_000) });
+        if (!r.ok) return;
+        const j = await r.json();
+        names[a] = { name: j.name || (j.implementations || [])[0]?.name || null, creator: j.creator_address_hash ? lc(j.creator_address_hash) : null };
+      } catch {}
+    }));
+    await store.writeJson(NAMES_FILE, names).catch(() => {});
+  }
+  return new Map(addrs.map((a) => [a, names[a] || null]));
+}
+// a contract that pools other people's coins, or plumbing: left out of every holder number
+const POOLED_NAME = /stak|vault|reward|farm|escrow|bridge|router|aggregat|launchlocker|locker|multicall|permit|distributor|airdrop|splitter|feerouter|poolmanager|pair|amm|market/i;
+
 /* ---------- the measurement ---------- */
 const pct = (a, b) => (b > 0n ? Number((a * 1000000n) / b) / 10000 : 0);
 async function measure(token, { deep = true } = {}) {
@@ -267,6 +290,56 @@ async function measure(token, { deep = true } = {}) {
     funding = { checked: who.length, dev: devList.map((a) => ({ wallet: a, ...(res.get(a) || {}) })), shared };
   }
 
+  /* ---------- who really holds it (28 Nov 2026, the Troya Check rebuild) ----------
+   * Contracts used to be left out of every holder number, so a coin whose team supply sat in a lock or an unverified contract
+   * looked spread out (QHOOKS: 29% in a lock and 15.6% in an unknown contract read as "15.8% in one cluster"). A contract is
+   * now judged by who put the coins in, from the transfer history itself:
+   *   · filled by many wallets (10+, none over half): a pool of users' coins (staking, a vault): left out, as before
+   *   · minted into it at launch: the team's allocation (vesting, treasury): counted with the dev
+   *   · filled by one wallet (60%+ of what went in): that wallet's coins, counted with it (and with the dev when it is the dev's)
+   *   · anything else: an unexplained contract, named in a flag */
+  const holderContracts = [...bal.entries()].filter(([a, v]) => v > 0n && isCode.get(a) && !venue(a) && a !== DEAD).sort((a, b) => (b[1] > a[1] ? 1 : -1)).slice(0, 10);
+  const hcSet = new Set(holderContracts.map(([a]) => a));
+  const inflow = new Map();
+  for (const x of tr) if (hcSet.has(x.to) && x.from !== x.to) { if (!inflow.has(x.to)) inflow.set(x.to, new Map()); const m = inflow.get(x.to); m.set(x.from, (m.get(x.from) || 0n) + x.v); }
+  const linkedToDev = new Set(devList);
+  for (const sh of funding?.shared || []) if (sh.withDev) for (const w of sh.wallets) linkedToDev.add(w);
+  for (const c of fanClusters) if (c.dev) { linkedToDev.add(c.source); for (const [w] of [...bal.entries()].filter(([a]) => fan.get(c.source)?.has(a))) linkedToDev.add(w); }
+  const cnames = await contractNames(holderContracts.map(([a]) => a)).catch(() => new Map());
+  const launchInfra = new Set([curve, lc(ADDR.ponsFactory), lc(ADDR.ponsHook)].filter(Boolean));
+  const contractsRead = holderContracts.map(([a, v]) => {
+    const m = inflow.get(a) || new Map();
+    const total = [...m.values()].reduce((s2, x) => s2 + x, 0n);
+    const senders = [...m.entries()].sort((x, y) => (y[1] > x[1] ? 1 : -1));
+    const top = senders[0] || null, topShare = total > 0n && top ? Number((top[1] * 1000n) / total) / 1000 : 0;
+    const minted = m.get(ZERO) || 0n, mintShare = total > 0n ? Number((minted * 1000n) / total) / 1000 : 0;
+    const nm = cnames.get(a)?.name || null;
+    let kind, owner = null;
+    if (nm && POOLED_NAME.test(nm)) kind = "users";                                     // TroyaStake, PonsV2LaunchLocker, vaults
+    else if (mintShare >= 0.5) { kind = "team-allocation"; owner = devList[0] || null; }
+    else if (top && topShare >= 0.6 && launchInfra.has(top[0])) kind = "users";           // filled by the curve or factory at graduation
+    else if (top && topShare >= 0.6 && venue(top[0])) kind = "buyer";                     // it bought from a pool itself: a holder of its own
+    else if (senders.length >= 3 && topShare < 0.6) kind = "users";
+    else if (top && topShare >= 0.6) { kind = "held-for"; owner = top[0]; }
+    else kind = "unexplained";
+    const team = kind === "team-allocation" || (owner && linkedToDev.has(owner));
+    return { contract: a, label: nm || label(a), holds: v, kind, owner, team, senders: senders.length, topShare: +topShare.toFixed(3) };
+  });
+  // effective holdings: wallets plus the contracts filled for them; users' pools, venues and burns left out
+  const eff = new Map();
+  for (const [a, v] of bal.entries()) if (v > 0n && a !== DEAD && !venue(a) && !isCode.get(a)) eff.set(a, v);
+  for (const c of contractsRead) {
+    if (c.kind === "users") continue;
+    const key = c.kind === "team-allocation" ? (devList[0] || c.contract) : c.kind === "buyer" ? c.contract : c.owner || c.contract;
+    eff.set(key, (eff.get(key) || 0n) + c.holds);
+  }
+  const effSorted = [...eff.entries()].sort((a, b) => (b[1] > a[1] ? 1 : -1));
+  const top10Eff = effSorted.slice(0, 10).reduce((s2, x) => s2 + x[1], 0n);
+  const insiderHold = [...eff.entries()].filter(([a]) => linkedToDev.has(a) || contractsRead.some((c) => c.team && (c.owner === a || c.contract === a || (c.kind === "team-allocation" && a === (devList[0] || c.contract))))).reduce((s2, x) => s2 + x[1], 0n);
+  const insiderPct = pct(insiderHold, supply);
+  const teamContractPct = pct(contractsRead.filter((c) => c.team).reduce((s2, c) => s2 + c.holds, 0n), supply);
+  const unexplained = contractsRead.filter((c) => c.kind === "unexplained" && pct(c.holds, supply) >= 5);
+
   /* ---------- flags ---------- */
   const flags = [];
   const flag = (level, key, title, detail) => flags.push({ level, key, title, detail });
@@ -302,6 +375,16 @@ async function measure(token, { deep = true } = {}) {
     }
     if (!sh.withDev && (sh.wallets.length >= 3 || p >= 10)) { flag(p >= 10 ? "red" : "amber", "funder", "Shared funder", `${short(sh.funder)} funded ${sh.wallets.length} of the biggest or earliest wallets; they hold ${p.toFixed(1)}% of the supply.`); break; }
   }
+  // the dev side as a whole, with what it parked in contracts: the number the verdict leans on
+  if (insiderPct >= 30) flag("red", "insiders", "Insiders hold a lot", `The dev and the wallets tied to it by funding or transfers hold ${insiderPct.toFixed(1)}% of the supply${teamContractPct >= 1 ? `, ${teamContractPct.toFixed(1)}% of it in contracts they filled or the team's launch allocation` : ""}.`);
+  else if (insiderPct >= 15) flag("amber", "insiders", "Insiders hold a large share", `The dev and the wallets tied to it by funding or transfers hold ${insiderPct.toFixed(1)}% of the supply${teamContractPct >= 1 ? `, ${teamContractPct.toFixed(1)}% of it in contracts` : ""}.`);
+  for (const c of unexplained.slice(0, 1)) flag(pct(c.holds, supply) >= 15 ? "red" : "amber", "contract-held", "Unexplained contract", `A contract (${short(c.contract)}${c.label && c.label !== "contract" ? `, ${c.label}` : ""}) holds ${pct(c.holds, supply).toFixed(1)}% of the supply, filled by ${c.senders} wallet${c.senders === 1 ? "" : "s"} with no clear owner.`);
+  const top10EffPct = pct(top10Eff, supply);
+  if (top10EffPct >= Math.max(30, top10Pct + 10) && !flags.some((x) => x.key === "top10" && x.level === "red")) {
+    const lvl = top10EffPct >= 50 ? "red" : "amber";
+    for (let i = flags.length - 1; i >= 0; i--) if (flags[i].key === "top10") flags.splice(i, 1);
+    flag(lvl, "top10", lvl === "red" ? "Top holders hold most of it" : "Concentrated", `The 10 biggest holders hold ${top10EffPct.toFixed(1)}% of the supply, counting coins they parked in contracts.`);
+  }
   if (ps && ps.snipeBps > 0n) flag("amber", "snipe", "Snipe tax active", `A ${(Number(ps.snipeBps) / 100).toFixed(1)}% launch snipe tax still applies to buys.`);
 
   if (hist.partial || b0 == null) flags.unshift({ level: "amber", key: "partial", title: "Partial history", detail: `Only the most recent ${tr.length.toLocaleString("en-US")} transfers were read (the coin has more, or no readable birth): dev and launch numbers may be incomplete.` });
@@ -310,7 +393,8 @@ async function measure(token, { deep = true } = {}) {
     token: t, symbol, status: "done", at: Date.now(), deep,
     flags, verdict: flags.some((x) => x.level === "red") ? "red" : flags.some((x) => x.level === "amber") ? "amber" : "clear",
     dev: { wallets: devList, createdTx, receivedPct: pct(devIn, supply), boughtPct: pct(devBought, supply), soldPct: devSoldPct, holdsPct: devHoldPct, spreadTo: devSpread.size, liquidityAddedPct: pct(devLpAdd, supply), liquidityPulledPct: pct(devLpPull, supply) },
-    holders: { count: hist.partial ? null : holders.length, top10Pct, walletsPct: pct(walletsTotal, supply), burnedPct: pct(burned, supply), top: holders.slice(0, 10).map(([a, v]) => view(a, v)), contracts: inContracts.slice(0, 6).map(([a, v]) => view(a, v)) },
+    holders: { count: hist.partial ? null : holders.length, top10Pct, top10EffPct, insiderPct, teamContractPct, walletsPct: pct(walletsTotal, supply), burnedPct: pct(burned, supply), top: holders.slice(0, 10).map(([a, v]) => view(a, v)), contracts: inContracts.slice(0, 6).map(([a, v]) => view(a, v)),
+      holderContracts: contractsRead.map((c) => ({ contract: c.contract, label: c.label, pct: pct(c.holds, supply), kind: c.kind, owner: c.owner, team: c.team, senders: c.senders })) },
     launch: { block: launch, secondsPerBlock: +spb.toFixed(3), earlyBuyers: earlyBuyers.length, earlyHoldPct: earlyPct, mostBuyersInOneBlock: crowdBlock },
     clusters: fanClusters.slice(0, 5).map((c) => ({ source: c.source, wallets: c.wallets, holdsPct: pct(c.holds, supply), dev: c.dev })),
     wash: { trades, washWallets: washers.length, washPct: +washPct.toFixed(1), top3Pct: trades ? +((top3Trades / trades) * 100).toFixed(1) : 0 },

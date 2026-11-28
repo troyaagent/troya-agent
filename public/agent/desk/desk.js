@@ -149,7 +149,10 @@ let cleanup = null;
 let routeId = 0;
 
 function parse() {
-  const raw = location.hash.replace(/^#\/?/, "");
+  // links pasted from chats often carry the sentence's last mark ("#/vault." or "#/stake),"): drop it and clean the address bar
+  let raw = location.hash.replace(/^#\/?/, "");
+  const trimmed = raw.replace(/(?:[.,;:!)\]'"’”…]|%20|%E2%80%A6)+$/i, "");
+  if (trimmed !== raw) { raw = trimmed; history.replaceState(null, "", location.pathname + location.search + "#/" + raw); }
   const [path, qs = ""] = raw.split("?");
   const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
   return { name: ROUTES[parts[0] || ""] ? parts[0] || "" : null, parts: parts.slice(1), query: Object.fromEntries(new URLSearchParams(qs)), raw, path: parts.join("/") };

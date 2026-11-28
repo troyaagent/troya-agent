@@ -260,6 +260,11 @@ async function serve(req, res) {
   } catch {
     if (res.headersSent) { res.destroy(); return; }   // the file vanished mid-answer (a deploy swapping it): drop the connection
   }
+  // a link pasted from a chat often carries the sentence's last mark ("/check." or "/record),"): send it to the page it meant
+  const meant = url.pathname.replace(/(?:[.,;:!)\]'"’”…]|%20|%E2%80%A6|%E2%80%99|%E2%80%9D)+$/i, "");
+  if ((req.method === "GET" || req.method === "HEAD") && meant !== url.pathname && meant.length > 0 && !meant.startsWith("/api/")) {
+    res.writeHead(301, { location: meant + url.search }).end(); return;
+  }
   const page = await readFile(join(ROOT, "404.html")).catch(() => null);
   if (page) { res.writeHead(404, headers(TYPES[".html"], "/404.html", page)); res.end(req.method === "HEAD" ? undefined : page); }
   else res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }).end("Not found");

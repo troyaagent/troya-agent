@@ -952,7 +952,7 @@ const ADDR_RE = /0x[0-9a-fA-F]{40}/;
 const TICKER_RE = /\$([A-Za-z][A-Za-z0-9]{0,15})\b/;
 const CHECK_WORD = /\bcheck\b/i;
 const HANDLE_RE = /\bcheck\s+(?:this\s+|out\s+|on\s+)?@([A-Za-z0-9_]{1,15})\b/i;
-const OWN_X = new Set(["troyaagent", "agentsentry"]);
+const OWN_X = new Set(["agentsentry"]);   // "check @Troyaagent" is allowed: it is the demo everyone can try
 // "check your DMs", "check my profile", "check out our project" with no coin: not a check request
 const NOT_A_CHECK = /\bcheck\s+(?:your|my|our|the)\s+(?:dms?|inbox|profile|bio|page|website|site|link|pinned|post|tweet)\b/i;
 export const mentionsCheck = (text) => CHECK_WORD.test(String(text || "")) && !NOT_A_CHECK.test(String(text || ""));

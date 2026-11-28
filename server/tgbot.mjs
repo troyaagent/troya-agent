@@ -680,6 +680,34 @@ async function linkNotes(text) {
 const chatMemory = new Map();   // chatId → last exchanges, so follow-up questions make sense
 const aiLast = new Map();       // user → last AI answer time
 const aiWindow = new Map();     // chat → timestamps of AI answers in the last 10 minutes
+// "listen before replying" (James, 28 Nov 2026): in a group, people write one thought over several quick messages and the
+// assistant answered the first before the rest arrived. A member's message now waits AI_SETTLE_MS for a follow-up from the
+// same member; follow-ups are joined and answered once (at most AI_SETTLE_MAX after the first). Private chats answer at once.
+const AI_SETTLE_MS = Number(process.env.TG_AI_SETTLE_MS) || 6000, AI_SETTLE_MAX = 20_000;
+const aiPending = new Map();    // chat:user → { msgs, started, timer }
+function aiSettle(who, tg, me) {
+  const q = aiPending.get(who);
+  if (!q) return;
+  aiPending.delete(who);
+  const last = q.msgs[q.msgs.length - 1];
+  const joined = q.msgs.length === 1 ? last : { ...last, caption: undefined, text: q.msgs.map((x) => String(x.text || x.caption || "").trim()).filter(Boolean).join("\n"), reply_to_message: q.msgs.find((x) => x.reply_to_message)?.reply_to_message || last.reply_to_message };
+  aiAnswer(joined, tg, me).catch((e) => console.warn("[telegram ai]", e.message));
+}
+function aiQueue(m, tg, me, { start }) {
+  const who = `${m.chat.id}:${m.from?.id}`;
+  const q = aiPending.get(who);
+  if (q) {
+    q.msgs.push(m); clearTimeout(q.timer);
+    q.timer = setTimeout(() => aiSettle(who, tg, me), Math.max(0, Math.min(AI_SETTLE_MS, q.started + AI_SETTLE_MAX - Date.now())));
+    q.timer.unref?.();
+    return true;
+  }
+  if (!start) return false;
+  const n = { msgs: [m], started: Date.now(), timer: setTimeout(() => aiSettle(who, tg, me), AI_SETTLE_MS) };
+  n.timer.unref?.();
+  aiPending.set(who, n);
+  return true;
+}
 async function aiAnswer(m, tg, me) {
   const llm = await import("./llm.mjs");
   if (!llm.llmOn() || !(await llm.underCap())) return false;
@@ -943,7 +971,11 @@ export async function handleBotMessage(m, tg, me) {
   if (!cm) {
     // in another group the AI speaks only when spoken to: an @mention or a reply to the bot
     const spokenTo = !isGroup || home || (me?.username && String(m.text || m.caption || "").toLowerCase().includes("@" + me.username.toLowerCase())) || (me?.id && m.reply_to_message?.from?.id === me.id);
-    if (spokenTo && wantsAnswer(m, me)) await aiAnswer(m, tg, me).catch((e) => console.warn("[telegram ai]", e.message));
+    if (spokenTo) {
+      if (!isGroup) { if (wantsAnswer(m, me)) await aiAnswer(m, tg, me).catch((e) => console.warn("[telegram ai]", e.message)); return; }
+      // a follow-up joins the member's waiting message; a new message that wants an answer starts the wait
+      aiQueue(m, tg, me, { start: wantsAnswer(m, me) });
+    }
     return;
   }
   const [, cmdRaw, at, arg = ""] = cm;

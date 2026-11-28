@@ -379,8 +379,21 @@ $("[data-ck-form]")?.addEventListener("submit", async (e) => {
   const v = String($("#ck-in").value || "").trim();
   const a = (/0x[0-9a-fA-F]{40}/.exec(v) || [])[0];
   if (a) { location.href = `/check/${a}`; return; }
+  // an X account (@name or an x.com link): the coin it shows in its own bio or pinned post
+  const hd = /^@([A-Za-z0-9_]{1,15})$/.exec(v)?.[1] || /^(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/?$/i.exec(v)?.[1];
+  if (hd) {
+    try {
+      const d = await (await fetch(`/api/check/resolve?q=${encodeURIComponent("@" + hd)}`)).json();
+      if (d.address) { location.href = `/check/${d.address}`; return; }
+      if (d.many) { toast(`@${hd} shows ${d.many} contracts. Paste the address you mean.`); return; }
+      if (d.listed?.length === 1) { toast(`@${hd} shows no contract itself; opening the one coin that lists it. Make sure it is the right one.`); setTimeout(() => { location.href = `/check/${d.listed[0]}`; }, 1800); return; }
+      if (d.listed?.length) { toast(`@${hd} shows no contract itself, and ${d.listed.length} coins list it. Paste the address you mean.`); return; }
+      toast(`No Robinhood Chain coin found for @${hd}${d.why ? `: ${d.why}` : ""}.`);
+    } catch { toast("Could not look that up just now."); }
+    return;
+  }
   const t = v.replace(/^\$/, "");
-  if (!/^[A-Za-z][A-Za-z0-9]{0,15}$/.test(t)) { toast("Paste a contract address (0x…) or a ticker like $TROYA."); return; }
+  if (!/^[A-Za-z][A-Za-z0-9]{0,15}$/.test(t)) { toast("Paste a contract address (0x…), a ticker like $TROYA or an X account like @Troyaagent."); return; }
   try {
     const d = await (await fetch(`/api/check/resolve?q=${encodeURIComponent(t)}`)).json();
     if (d.address) { location.href = `/check/${d.address}`; return; }

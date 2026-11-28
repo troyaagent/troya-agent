@@ -951,6 +951,8 @@ export function publicResult(r) {
 const ADDR_RE = /0x[0-9a-fA-F]{40}/;
 const TICKER_RE = /\$([A-Za-z][A-Za-z0-9]{0,15})\b/;
 const CHECK_WORD = /\bcheck\b/i;
+const HANDLE_RE = /\bcheck\s+(?:this\s+|out\s+|on\s+)?@([A-Za-z0-9_]{1,15})\b/i;
+const OWN_X = new Set(["troyaagent", "agentsentry"]);
 // "check your DMs", "check my profile", "check out our project" with no coin: not a check request
 const NOT_A_CHECK = /\bcheck\s+(?:your|my|our|the)\s+(?:dms?|inbox|profile|bio|page|website|site|link|pinned|post|tweet)\b/i;
 export const mentionsCheck = (text) => CHECK_WORD.test(String(text || "")) && !NOT_A_CHECK.test(String(text || ""));
@@ -968,6 +970,9 @@ export function parseCheckRequest(text, parent = null) {
   if (a) return { address: getAddress(a.toLowerCase()) };
   const tk = TICKER_RE.exec(t)?.[1];
   if (tk) return { ticker: tk };
+  // "check @account" (owner, 28 Nov 2026): a ticker can be copied by anyone, an X account cannot
+  const hd = HANDLE_RE.exec(t)?.[1];
+  if (hd && !OWN_X.has(hd.toLowerCase())) return { handle: hd };
   const pa = ADDR_RE.exec(String(parent || "").replace(/https?:\/\/\S+/g, " "))?.[0];
   if (pa) return { address: getAddress(pa.toLowerCase()), fromParent: true };
   return null;
@@ -988,6 +993,51 @@ export async function resolveTicker(ticker) {
   const births = await Promise.all(same.map((c) => T.bornAt(c.address, { waitMs: 3000 }).catch(() => null)));
   const dated = same.map((c, i) => ({ c, at: births[i] })).filter((x) => x.at).sort((a, b) => a.at - b.at);
   return { many: same.length, oldest: dated[0] ? getAddress(dated[0].c.address) : null };
+}
+
+/** An X account -> its coin on Robinhood Chain. The account's own bio and pinned post come first (only the account can write
+ * there); the coins whose listing names the account come second, as a hint only (anyone can list any account).
+ * -> { address, where, account } | { many, list, account } | { listed: [address], account } | { none: true, why, account } */
+export async function resolveHandle(handle) {
+  const h = String(handle || "").replace(/^@/, "");
+  if (!/^[A-Za-z0-9_]{1,15}$/.test(h)) return { none: true, why: "that is not an X account" };
+  const X = await import("./xsocial.mjs").catch(() => null);
+  const acct = X?.accountAddresses ? await X.accountAddresses(h).catch((e) => ({ error: e.message })) : { error: "X is not ready" };
+  if (acct?.notFound) return { none: true, why: "no X account has that name", account: null };
+  const account = acct && !acct.error && !acct.capped ? acct : null;
+  const M = await import("./market.mjs");
+  const coins = [];
+  for (const a of (acct?.addresses || []).slice(0, 4)) {
+    const t = await M.getRobinhoodToken(a).then((x) => x?.token || x).catch(() => null);
+    if (t && (t.symbol || t.name)) coins.push(getAddress(lc(a)));
+  }
+  if (coins.length === 1) return { address: coins[0], where: acct.inBio?.includes(lc(coins[0])) ? "bio" : "pinned post", account };
+  if (coins.length > 1) return { many: coins.length, list: coins, account };
+  const listed = (M.coinsLinkedToX?.(h) || []).map((a) => getAddress(lc(a)));
+  if (listed.length) return { listed, account };
+  return { none: true, why: acct?.capped ? "Troya's X lookups for today are used up" : acct?.error ? "the account could not be read just now" : "its bio and pinned post show no Robinhood Chain contract", account };
+}
+const compact = (n) => (n == null ? null : n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(Math.round(n)));
+const ageOf = (iso) => { const d = (Date.now() - Date.parse(iso || "")) / 86400_000; if (!(d >= 0)) return null; return d < 60 ? `${Math.max(1, Math.round(d))} days old` : d < 730 ? `${Math.round(d / 30.4)} months old` : `${Math.round(d / 365)} years old`; };
+/** The X answer for "check @account": the coin's verdict, then the account and the chart in one line each, the link last. */
+export function handleReplyText(r, res, tok) {
+  const link = `${SITE}/check/${r.address}`;
+  const verdict = r.score == null ? "too few checks could be read just now" : `${lc(r.label)} (${r.score}/100)`;
+  const lines = [`${tagOf(r)}, the coin this account shows in its ${res.where}: ${verdict}.`];
+  const a = res.account;
+  if (a) lines.push(`Account: ${[ageOf(a.created), a.followers != null ? `${compact(a.followers)} followers` : null, a.verified ? "verified" : "not verified"].filter(Boolean).join(", ")}.`);
+  if (tok) {
+    const ch = tok.change24h != null ? `${tok.change24h > 0 ? "+" : ""}${Number(tok.change24h).toFixed(1)}% in 24 h` : null;
+    const liq = tok.realLiquidityUsd ?? tok.liquidityUsd ?? null;
+    const bits = [tok.mcapUsd ? `market cap $${compact(tok.mcapUsd)}` : null, liq != null ? `liquidity $${compact(liq)}` : null, ch].filter(Boolean);
+    if (bits.length) lines.push(`Chart: ${bits.join(", ")}.`);
+  }
+  if (r.headline) lines.push(`${noDot(r.headline)}.`);
+  // one cashtag at most; drop the reason, then the chart, until it fits beside the 23-character link
+  const fit = (ls) => { let tags = 0; return ls.join("\n").replace(/\$(?=[A-Za-z])/g, () => (tags++ ? "" : "$")); };
+  let body = fit(lines);
+  while (body.length > 280 - X_URL_LEN - 1 && lines.length > 1) { lines.pop(); body = fit(lines); }
+  return `${body}\n${link}`;
 }
 
 // a symbol as one X cashtag only when it is a plain ticker; anything else is written as the short address
@@ -1017,6 +1067,19 @@ export async function xCheckReply(req, { by = null, hints = [] } = {}) {
     if (t.none) return { reply: `No coin called ${tag} found on Robinhood Chain. Reply "check" with its contract address.` };
     if (t.many) return { reply: `${t.many} contracts on Robinhood Chain use ${tag}, so Troya won't pick one. Reply "check" with the address you mean.${t.oldest ? `\nOldest: ${SITE}/check/${t.oldest}` : ""}`, many: t.many, address: t.oldest };
     address = t.address;
+  }
+  if (!address && req.handle) {
+    const res = await resolveHandle(req.handle);
+    if (res.none) return { reply: `No Robinhood Chain coin found for that X account: ${res.why}. Reply "check" with the contract address.` };
+    if (res.many) return { reply: `That X account shows ${res.many} Robinhood Chain contracts, so Troya won't pick one. Reply "check" with the address you mean.\n${SITE}/check/${res.list[0]}`, many: res.many };
+    if (res.listed) return { reply: res.listed.length === 1
+      ? `That X account shows no contract in its bio or pinned post. One Robinhood Chain coin lists the account as its own; anyone can list any account, so make sure it is the right one:\n${SITE}/check/${res.listed[0]}`
+      : `That X account shows no contract itself, and ${res.listed.length} Robinhood Chain coins list it as theirs. Reply "check" with the address you mean.` };
+    const r = await checkForChat(res.address, { via: "x", by, hints: [`https://x.com/${req.handle}`, ...hints].slice(0, 4), budgetMs: X_BUDGET_MS, firstWaitMs: WAIT_CHAT_MS });
+    if (!complete(r)) return xAnswer(r);
+    if (r.score != null) await Promise.race([cardFor(getAddress(lc(r.address || res.address))), sleep(30_000)]).catch(() => {});
+    const tok = await (await import("./market.mjs")).getRobinhoodToken(res.address).then((x) => x?.token || x).catch(() => null);
+    return { reply: handleReplyText(r, res, tok), address: r.address, result: r };
   }
   // X has time: a reply a minute or two later is fine, a silent skip is not (28 Nov 2026: $TROYA asked from @AgentSentry
   // right after a restart stayed silent because The Assay took longer than the 40 s chat budget). Up to 150 s here.
@@ -1248,9 +1311,13 @@ export async function register(r, ctx) {
     dir: query.dir === "asc" ? "asc" : "desc", launchpad: /^[a-z0-9-]{1,20}$/.test(query.launchpad || "") ? query.launchpad : "all" }), { weight: 1, perMin: 40 });
   // the paste box: a $TICKER → its contract, or "N contracts share it" (with the oldest), or none
   r.get("/api/check/resolve", async ({ query }) => {
-    const q = String(query.q || "").trim().replace(/^\$/, "");
+    const raw = String(query.q || "").trim();
+    // "@account" or an x.com link: the coin the account shows in its own bio or pinned post
+    const hd = /^@([A-Za-z0-9_]{1,15})$/.exec(raw)?.[1] || /^(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/?$/i.exec(raw)?.[1];
+    if (hd) { const res = await resolveHandle(hd); return { handle: hd, address: res.address || null, where: res.where || null, many: res.many || 0, list: res.list || null, listed: res.listed || null, none: !!res.none, why: res.why || null }; }
+    const q = raw.replace(/^\$/, "");
     if (/^0x[0-9a-fA-F]{40}$/.test(q)) return { address: getAddress(q.toLowerCase()) };
-    if (!/^[A-Za-z][A-Za-z0-9]{0,15}$/.test(q)) throw new HttpError(400, "Paste a contract address or a ticker like $TROYA.");
+    if (!/^[A-Za-z][A-Za-z0-9]{0,15}$/.test(q)) throw new HttpError(400, "Paste a contract address, a ticker like $TROYA or an X account like @Troyaagent.");
     return resolveTicker(q);
   }, { weight: 1, perMin: 30 });
   r.get("/api/check/record", async () => recordOf(store ? await store.readJson(FILE, []) : []), { weight: 1, perMin: 60 });

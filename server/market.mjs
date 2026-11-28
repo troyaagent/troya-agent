@@ -539,6 +539,17 @@ async function fillSocials() {
     }
   } finally { socialsBusy = false; }
 }
+/** "check @account": the coins whose own listing (Pons profile or DexScreener) names this X account. Anyone can list any
+ * account, so this is a hint, never proof. */
+export function coinsLinkedToX(handle) {
+  const h = String(handle || "").replace(/^@/, "").toLowerCase();
+  if (!/^[a-z0-9_]{1,15}$/.test(h)) return [];
+  const of = (tw) => { const v = String(tw || "").trim(); const m = /(?:x|twitter)\.com\/(?:#!\/)?@?([A-Za-z0-9_]{1,15})/i.exec(v); return (m ? m[1] : v.replace(/^@/, "")).toLowerCase(); };
+  const out = new Set();
+  for (const [a, v] of SOCIALS) if (v?.twitter && of(v.twitter) === h) out.add(lc(a));
+  for (const t of board.rows.values()) if (t?.twitter && !t.stock && of(t.twitter) === h) out.add(lc(t.address));
+  return [...out];
+}
 const HOLDERS = new Map();    // address → { count, top10, at }
 const HOLDERS_FILE = process.env.DATA_DIR ? path.join(process.env.DATA_DIR, "holders.json") : null;
 (function loadHolders() { if (!HOLDERS_FILE) return; try { for (const [a, v] of Object.entries(JSON.parse(readFileSync(HOLDERS_FILE, "utf8")) || {})) HOLDERS.set(a, v); } catch {} })();

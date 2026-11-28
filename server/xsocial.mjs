@@ -590,6 +590,31 @@ export async function accountCheck(username, needle) {
   } catch (e) { out.error = String(e.message || e).slice(0, 120); }
   return out;
 }
+// "@Troyaagent check @account" (Troya Check, owner's idea, 28 Nov 2026: a ticker can be copied by anyone, an X account
+// cannot): ONE user lookup (the "users" budget) returns the account's age, followers and badge with the contract addresses
+// it shows in its own bio and pinned post. Never posts anything.
+export async function accountAddresses(username) {
+  if (!store) return { error: "X is not ready" };
+  if (!/^[A-Za-z0-9_]{1,15}$/.test(String(username || ""))) return { error: "not an X account" };
+  const bot = await botTokens().catch(() => null);
+  const call = bot?.access ? (p) => xApi(p, { token: bot.access }) : process.env.X_BEARER_TOKEN ? (p) => appApi(p) : null;
+  if (!call) return { error: "Troya is not connected to X" };
+  if (!(await spend("users"))) return { capped: "users" };
+  const expand = (text, urls) => { let t = String(text || ""); for (const x of urls || []) if (x?.url && x.expanded_url) t = t.split(x.url).join(x.expanded_url); return t; };
+  let p;
+  try { p = await call(`/2/users/by/username/${username}?user.fields=created_at,public_metrics,verified,verified_type,description,entities,pinned_tweet_id,protected&expansions=pinned_tweet_id&tweet.fields=entities`); }
+  catch (e) { return { error: String(e.message || e).slice(0, 120) }; }
+  const u = p?.data;
+  if (!u?.id) return { notFound: true, handle: username };
+  const vt = String(u.verified_type || (u.verified ? "blue" : "none")).toLowerCase();
+  const bio = `${expand(u.description, u.entities?.description?.urls)} ${(u.entities?.url?.urls || []).map((x) => x.expanded_url || "").join(" ")}`;
+  const pin = (p.includes?.tweets || []).find((t) => t.id === u.pinned_tweet_id);
+  const grab = (txt) => [...new Set((String(txt || "").match(/0x[0-9a-fA-F]{40}/g) || []).map((a) => a.toLowerCase()))];
+  const inBio = grab(bio), inPin = pin ? grab(expand(pin.text, pin.entities?.urls)) : [];
+  return { handle: u.username, created: u.created_at || null, followers: u.public_metrics?.followers_count ?? null,
+    verified: u.verified === true || ["blue", "business", "government"].includes(vt), verifiedType: vt, protected: !!u.protected,
+    addresses: [...new Set([...inBio, ...inPin])], inBio, inPin };
+}
 // the post a mention replies to: Troya's own posts from the log first, else one read with the app bearer (the "reads" budget)
 async function parentText(t) {
   const pid = (t.referenced_tweets || []).find((x) => x.type === "replied_to")?.id;

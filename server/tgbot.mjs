@@ -1111,8 +1111,17 @@ async function sentryText() {
 async function checkCmd(arg, m) {
   const C = await import("./check.mjs");
   let a = (String(arg || "").match(/0x[0-9a-fA-F]{40}/) || [])[0];
+  // /check @account (28 Nov 2026): the coin the X account shows in its own bio or pinned post
+  const hd = !a ? (/^@([A-Za-z0-9_]{1,15})\b/.exec(String(arg || "").trim()) || /(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\b/i.exec(String(arg || "")) || [])[1] : null;
+  if (hd) {
+    const res = await C.resolveHandle(hd);
+    if (res.none) return { text: `No Robinhood Chain coin found for @${esc(hd)}: ${esc(res.why)}. Send /check with the contract address.` };
+    if (res.many) return { text: `@${esc(hd)} shows ${res.many} Robinhood Chain contracts, so Troya won't pick one. Send /check with the address you mean.` };
+    if (res.listed) return { text: res.listed.length === 1 ? `@${esc(hd)} shows no contract in its bio or pinned post. One Robinhood Chain coin lists the account as its own; anyone can list any account, so make sure it is the right one: <a href="${SITE}/check/${res.listed[0]}">${res.listed[0].slice(0, 10)}…</a>` : `@${esc(hd)} shows no contract itself, and ${res.listed.length} Robinhood Chain coins list it as theirs. Send /check with the address you mean.` };
+    a = res.address;
+  }
   const tk = !a ? (/\$?([A-Za-z][A-Za-z0-9]{0,15})\b/.exec(String(arg || "").trim()) || [])[1] : null;
-  if (!a && !tk) return { text: "Usage: /check 0x… (a coin address on Robinhood Chain), or /check $TICKER" };
+  if (!a && !tk) return { text: "Usage: /check 0x… (a coin address on Robinhood Chain), /check $TICKER or /check @account (the coin an X account shows in its bio or pinned post)" };
   if (!a) {
     const t = await C.resolveTicker(tk);
     if (t.none) return { text: `No coin called ${esc(tk)} found on Robinhood Chain. Send /check with its contract address.` };

@@ -336,9 +336,16 @@ export async function botCommand(cmd, arg, m) {
     if (l.length === 1) a = l[0];
     else return followingView(chat);
   }
+  const hd = !a ? (/^@([A-Za-z0-9_]{1,15})\b/.exec(String(arg || "").trim()) || [])[1] : null;
+  if (hd) {
+    const res = await (await import("./check.mjs")).resolveHandle(hd);
+    if (res.none) return `No Robinhood Chain coin found for @${esc(hd)}: ${esc(res.why)}. Send /${cmd} with its contract address.`;
+    if (res.many || res.listed) return `@${esc(hd)} does not point to one coin on Robinhood Chain, so Troya won't pick one. Send /${cmd} with the address you mean.`;
+    a = res.address;
+  }
   if (!a) {
     const tk = (/\$?([A-Za-z][A-Za-z0-9]{0,15})\b/.exec(String(arg || "").trim()) || [])[1];
-    if (!tk) return `Usage: /${cmd} 0x… (a coin on Robinhood Chain), or /${cmd} $TICKER`;
+    if (!tk) return `Usage: /${cmd} 0x… (a coin on Robinhood Chain), /${cmd} $TICKER or /${cmd} @account`;
     const t = await (await import("./check.mjs")).resolveTicker(tk);
     if (t.none) return `No coin called ${esc(tk)} found on Robinhood Chain. Send /${cmd} with its contract address.`;
     if (t.many) return `${t.many} contracts on Robinhood Chain use ${esc(tk)}, so Troya won't pick one. Send /${cmd} with the address you mean.`;

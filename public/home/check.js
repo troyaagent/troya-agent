@@ -384,6 +384,7 @@ $("[data-ck-form]")?.addEventListener("submit", async (e) => {
   if (hd) {
     try {
       const d = await (await fetch(`/api/check/resolve?q=${encodeURIComponent("@" + hd)}`)).json();
+      if (d.address && d.where === "listing") { toast(`@${hd} shows no contract itself; opening the coin whose listing names it.`); setTimeout(() => { location.href = `/check/${d.address}`; }, 1500); return; }
       if (d.address) { location.href = `/check/${d.address}`; return; }
       if (d.many) { toast(`@${hd} shows ${d.many} contracts. Paste the address you mean.`); return; }
       if (d.listed?.length === 1) { toast(`@${hd} shows no contract itself; opening the one coin that lists it. Make sure it is the right one.`); setTimeout(() => { location.href = `/check/${d.listed[0]}`; }, 1800); return; }
@@ -392,8 +393,18 @@ $("[data-ck-form]")?.addEventListener("submit", async (e) => {
     } catch { toast("Could not look that up just now."); }
     return;
   }
+  // a website (https://… or project.xyz): the coin the site shows, the coin whose listing names it, or the X account it links to
+  if (/^https?:\/\//i.test(v) || /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,24}(\/\S*)?$/i.test(v)) {
+    try {
+      const d = await (await fetch(`/api/check/resolve?q=${encodeURIComponent(v)}`)).json();
+      if (d.address) { if (d.where !== "website") toast(d.viaX ? `The site shows no contract; opening the coin of @${d.viaX}, the X account it links to.` : "The site shows no contract; opening the coin whose listing names it."); setTimeout(() => { location.href = `/check/${d.address}`; }, d.where === "website" ? 0 : 1500); return; }
+      if (d.many || d.listed?.length) { toast(`That site points to ${d.many || d.listed.length} coins. Paste the address you mean.`); return; }
+      toast(`No Robinhood Chain coin found for that site${d.why ? `: ${d.why}` : ""}. Paste the contract or the project's @account.`);
+    } catch { toast("Could not look that up just now."); }
+    return;
+  }
   const t = v.replace(/^\$/, "");
-  if (!/^[A-Za-z][A-Za-z0-9]{0,15}$/.test(t)) { toast("Paste a contract address (0x…), a ticker like $TROYA or an X account like @Troyaagent."); return; }
+  if (!/^[A-Za-z][A-Za-z0-9]{0,15}$/.test(t)) { toast("Paste a contract address (0x…), an X account like @Troyaagent, a website or a ticker like $TROYA."); return; }
   try {
     const d = await (await fetch(`/api/check/resolve?q=${encodeURIComponent(t)}`)).json();
     if (d.address) { location.href = `/check/${d.address}`; return; }

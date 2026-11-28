@@ -950,12 +950,14 @@ export function publicResult(r) {
 /* ---------- X and Telegram ---------- */
 const ADDR_RE = /0x[0-9a-fA-F]{40}/;
 const TICKER_RE = /\$([A-Za-z][A-Za-z0-9]{0,15})\b/;
-const CHECK_WORD = /\bcheck\b/i;
-const HANDLE_RE = /\bcheck\s+(?:this\s+|out\s+|on\s+)?@([A-Za-z0-9_]{1,15})\b/i;
+const CHECK_WORD = /\b(?:check|cek|scan)\b/i;   // "cek" for the Indonesian members, "scan" as people write it
+// a safety question names the coin or the account itself: "is @account safe?", "is $TICKER legit?", "is 0x… a rug?"
+const SAFE_Q = /\bis\s+(?:@[A-Za-z0-9_]{1,15}|\$[A-Za-z][A-Za-z0-9]{0,15}|0x[0-9a-fA-F]{40})\s+(?:safe|legit|a\s+scam|a\s+rug|rugging|a\s+honeypot|ok)\b/i;
+const HANDLE_RE = /\b(?:check|cek|scan)\s+(?:this\s+|out\s+|on\s+)?@([A-Za-z0-9_]{1,15})\b|\bis\s+@([A-Za-z0-9_]{1,15})\s+(?:safe|legit|a\s+scam|a\s+rug|rugging|a\s+honeypot|ok)\b/i;
 const OWN_X = new Set(["agentsentry"]);   // "check @Troyaagent" is allowed: it is the demo everyone can try
 // "check your DMs", "check my profile", "check out our project" with no coin: not a check request
-const NOT_A_CHECK = /\bcheck\s+(?:your|my|our|the)\s+(?:dms?|inbox|profile|bio|page|website|site|link|pinned|post|tweet)\b/i;
-export const mentionsCheck = (text) => CHECK_WORD.test(String(text || "")) && !NOT_A_CHECK.test(String(text || ""));
+const NOT_A_CHECK = /\b(?:check|cek|scan)\s+(?:your|my|our|the)\s+(?:dms?|inbox|profile|bio|page|website|site|link|pinned|post|tweet)\b/i;
+export const mentionsCheck = (text) => (CHECK_WORD.test(String(text || "")) || SAFE_Q.test(String(text || ""))) && !NOT_A_CHECK.test(String(text || ""));
 /** "@Troyaagent check 0x…" → { address } · "check $TICKER" → { ticker } · "check" under a post with a CA → { address, fromParent }. */
 export function parseCheckRequest(text, parent = null) {
   const t = String(text || "").replace(/https?:\/\/\S+/g, " ");
@@ -963,15 +965,15 @@ export function parseCheckRequest(text, parent = null) {
   // a request, not a sentence that happens to hold the word (a review saying "let Troya check the route… $TROYA" got a
   // score reply, 27 Nov 2026): "check" opens the post after its @mentions, follows @Troyaagent, or sits right before the coin
   const lead = t.replace(/^(?:\s*@\w+)+/, "").trim();
-  const asked = /^check\b/i.test(lead) || /@troyaagent\s+check\b/i.test(t) || /\bcheck\s+(?:this\s+|out\s+|on\s+)?(?:\$[A-Za-z]|0x[0-9a-fA-F]{40})/i.test(t)
-    || /\b(?:(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+|pls\s+)?|please\s+|pls\s+|plz\s+)check\b/i.test(t);
+  const asked = /^(?:check|cek|scan)\b/i.test(lead) || /@troyaagent\s+(?:check|cek|scan)\b/i.test(t) || /\b(?:check|cek|scan)\s+(?:this\s+|out\s+|on\s+)?(?:\$[A-Za-z]|0x[0-9a-fA-F]{40}|@[A-Za-z0-9_])/i.test(t)
+    || /\b(?:(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+|pls\s+)?|please\s+|pls\s+|plz\s+)(?:check|cek|scan)\b/i.test(t) || SAFE_Q.test(t);
   if (!asked) return null;
   const a = ADDR_RE.exec(t)?.[0];
   if (a) return { address: getAddress(a.toLowerCase()) };
   const tk = TICKER_RE.exec(t)?.[1];
   if (tk) return { ticker: tk };
   // "check @account" (owner, 28 Nov 2026): a ticker can be copied by anyone, an X account cannot
-  const hd = HANDLE_RE.exec(t)?.[1];
+  const hm = HANDLE_RE.exec(t), hd = hm?.[1] || hm?.[2];
   if (hd && !OWN_X.has(hd.toLowerCase())) return { handle: hd };
   const pa = ADDR_RE.exec(String(parent || "").replace(/https?:\/\/\S+/g, " "))?.[0];
   if (pa) return { address: getAddress(pa.toLowerCase()), fromParent: true };
@@ -1006,24 +1008,104 @@ export async function resolveHandle(handle) {
   if (acct?.notFound) return { none: true, why: "no X account has that name", account: null };
   const account = acct && !acct.error && !acct.capped ? acct : null;
   const M = await import("./market.mjs");
-  const coins = [];
-  for (const a of (acct?.addresses || []).slice(0, 4)) {
-    const t = await M.getRobinhoodToken(a).then((x) => x?.token || x).catch(() => null);
-    if (t && (t.symbol || t.name)) coins.push(getAddress(lc(a)));
-  }
+  const coins = (await chainCoins(acct?.addresses || [], M, { limit: 6 })).map((r) => r.address);
   if (coins.length === 1) return { address: coins[0], where: acct.inBio?.includes(lc(coins[0])) ? "bio" : "pinned post", account };
   if (coins.length > 1) return { many: coins.length, list: coins, account };
-  const listed = (M.coinsLinkedToX?.(h) || []).map((a) => getAddress(lc(a)));
-  if (listed.length) return { listed, account };
-  return { none: true, why: acct?.capped ? "Troya's X lookups for today are used up" : acct?.error ? "the account could not be read just now" : "its bio and pinned post show no Robinhood Chain contract", account };
+  // many projects post their contract in a recent post rather than the bio: the 5 newest posts (the "reads" budget)
+  if (account && !account.protected && X?.recentAddresses) {
+    const recent = await X.recentAddresses(account.id).catch(() => []);
+    const rc = (await chainCoins(recent, M, { limit: 6 })).map((r) => r.address);
+    if (rc.length === 1) return { address: rc[0], where: "recent posts", account };
+    if (rc.length > 1) return { many: rc.length, list: rc, account };
+  }
+  // big projects rarely show their contract on X (PONS, CASHCAT, ORBIO, 28 Nov 2026): the coin whose own listing (Pons
+  // profile or DexScreener) names this account. Anyone can list any account, so with several the deepest one is taken only
+  // when it dwarfs the rest (10x the money in its pools), and the answer says the account itself shows no contract
+  let listed = [...new Set((M.coinsLinkedToX?.(h) || []).map((a) => getAddress(lc(a))))];
+  // not in the index (a coin missing from the board, CASHCAT and ORBIO on 28 Nov 2026): search coins by the account's display
+  // name and by its handle without the usual suffixes, and keep only those whose own listing names this very account
+  if (!listed.length) {
+    let stem = h;
+    for (let i = 0; i < 3; i++) stem = stem.replace(HANDLE_TAIL, "");
+    const words = String(account?.name || "").replace(/[^A-Za-z0-9 ]+/g, " ").trim().split(/\s+/).filter((w) => w.length >= 3);
+    listed = await coinsByName([stem, words.join(" "), words[0]], M, "x", h).catch(() => []);
+  }
+  if (listed.length === 1) return { address: listed[0], where: "listing", others: 0, account };
+  if (listed.length > 1) {
+    const rows = (await chainCoins(listed, M)).map((r) => ({ a: r.address, liq: Number(r.token.realLiquidityUsd ?? r.token.liquidityUsd ?? 0) || 0 }));
+    if (!rows.length) return { listed, account };
+    rows.sort((x, y) => y.liq - x.liq);
+    if (rows[0].liq >= 1000 && rows[0].liq >= 10 * (rows[1]?.liq || 0)) return { address: rows[0].a, where: "listing", others: listed.length - 1, account };
+    return { listed, account };
+  }
+  return { none: true, why: acct?.capped ? "Troya's X lookups for today are used up" : acct?.error ? "the account could not be read just now" : "its bio, pinned post and recent posts show no Robinhood Chain contract, and no coin's own listing names it", account };
 }
-const compact = (n) => (n == null ? null : n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(Math.round(n)));
+/** Up to 8 candidate addresses read side by side, each given at most 12 s: the Robinhood Chain coins among them, with their
+ * listing (a launchpad's page carries dozens of contracts; one by one that ran past Cloudflare's 100 s, 28 Nov 2026). */
+async function chainCoins(addrs, M, { limit = 8, ms = 12_000 } = {}) {
+  const list = [...new Set((addrs || []).map((a) => lc(a)).filter((a) => /^0x[0-9a-f]{40}$/.test(a)))].slice(0, limit);
+  const rows = await Promise.all(list.map((a) => Promise.race([M.getRobinhoodToken(a).then((x) => x?.token || x).catch(() => null), sleep(ms).then(() => null)]).then((t) => ({ a, t }))));
+  return rows.filter((r) => r.t && (r.t.symbol || r.t.name)).map((r) => ({ address: getAddress(r.a), token: r.t }));
+}
+const siteHost = (u) => { try { return new URL(/^https?:/i.test(String(u || "")) ? u : `https://${u}`).hostname.toLowerCase().replace(/^www\./, ""); } catch { return ""; } };
+/** Coins found by name whose own listing matches: the X account (match: "x") or the website host (match: "site"). */
+async function coinsByName(queries, M, match, want) {
+  const handleOf = (tw) => { const m = /(?:x|twitter)\.com\/(?:#!\/)?@?([A-Za-z0-9_]{1,15})/i.exec(String(tw || "")); return lc(m ? m[1] : String(tw || "").replace(/^@/, "")); };
+  const cands = new Set();
+  for (const q of [...new Set(queries.map((x) => String(x || "").trim()).filter((x) => x.length >= 3))].slice(0, 3)) {
+    const r = await Promise.race([M.searchCoins(q, 10).catch(() => null), sleep(10_000).then(() => null)]);
+    for (const c of r?.coins || []) if (c.kind === "coin" && /^0x[0-9a-fA-F]{40}$/.test(c.address || "")) cands.add(lc(c.address));
+    if (cands.size >= 8) break;
+  }
+  const rows = await chainCoins([...cands], M);
+  return rows.filter((r) => (match === "x" ? r.token.twitter && handleOf(r.token.twitter) === lc(want) : r.token.website && siteHost(r.token.website) === want)).map((r) => r.address);
+}
+const WAYS_X = `Reply "check" with the contract (0x…), the project's X account (@name) or its website.`;
+const WAYS_TG = "Send /check with the contract (0x…), the project's X account (@name) or its website.";
+const SOCIAL_HOST = /(^|\.)(x\.com|twitter\.com|t\.me|telegram\.me|discord\.(gg|com)|youtube\.com|youtu\.be|instagram\.com|tiktok\.com|facebook\.com|medium\.com|github\.com|linktr\.ee|dexscreener\.com|geckoterminal\.com|coingecko\.com|t\.co)$/i;
+/** A website the user handed over (a project with no X account, or one people only know by its site), or null. */
+export function siteOf(raw) {
+  const v = String(raw || "").trim().replace(/[)\].,;!?'"]+$/, "");
+  if (!v || /^0x[0-9a-fA-F]{40}$/.test(v) || /^@/.test(v)) return null;
+  if (!/^https?:\/\//i.test(v) && !/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,24}(\/\S*)?$/i.test(v)) return null;
+  try { const u = new URL(/^https?:/i.test(v) ? v : `https://${v}`); const host = u.hostname.toLowerCase().replace(/^www\./, ""); if (!host.includes(".") || SOCIAL_HOST.test(host)) return null; return { url: u.href, host }; } catch { return null; }
+}
+/** A website → its coin on Robinhood Chain: the contracts the page itself shows first, then the coins whose listing names
+ * the site, then the X account the site links to. → the same shapes as resolveHandle, with where "website" | "site listing". */
+export async function resolveSite(raw) {
+  const site = siteOf(raw);
+  if (!site) return { none: true, why: "that is not a website Troya can read" };
+  const M = await import("./market.mjs");
+  const CL = await import("./checkclaims.mjs");
+  const page = await CL.safeFetch(site.url, { max: 1_500_000, timeoutMs: 9000 }).catch(() => null);
+  const html = page?.ok ? String(page.text || "") : "";
+  const found = [...new Set((html.match(/0x[0-9a-fA-F]{40}/g) || []).map(lc))];
+  const coins = (await chainCoins(found, M)).map((r) => r.address);
+  if (coins.length === 1) return { address: coins[0], where: "website", site: site.host };
+  if (coins.length > 1) return { many: coins.length, list: coins, site: site.host };
+  let listed = [...new Set((M.coinsLinkedToSite?.(site.host) || []).map((a) => getAddress(lc(a))))];
+  // a site built in JavaScript shows nothing in its HTML (orbio.so): search coins by the domain's name and keep those whose
+  // own listing names this very site
+  if (!listed.length) listed = await coinsByName([site.host.split(".")[0], site.host.split(".").slice(0, -1).join(" ")], M, "site", site.host).catch(() => []);
+  if (listed.length === 1) return { address: listed[0], where: "site listing", site: site.host };
+  if (listed.length > 1) return { listed, site: site.host };
+  // the site's own X link: then the account path (its bio, pinned post, recent posts, the coin that lists it)
+  const xh = (html.match(/https?:\/\/(?:www\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})(?=["'\/?#\s])/gi) || [])
+    .map((u) => /(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})/i.exec(u)[1]).find((h) => !/^(?:home|i|intent|share|search|hashtag|troyaagent)$/i.test(h));
+  if (xh) { const r = await resolveHandle(xh); if (r.address || r.many || r.listed) return { ...r, site: site.host, viaX: xh }; }
+  return { none: true, why: page?.ok ? "the site shows no Robinhood Chain contract and no coin's listing names it" : "the site could not be read just now", site: site.host };
+}
+const HANDLE_TAIL = /(?:dotso|dotfamily|dotxyz|dotfun|dotai|dotapp|dot[a-z]{2,6}|official|token|coin|onrh|onrobinhood|robinhood|_?rh|hq|app|xyz|labs|_+)$/i;
+const compact = (n) => { if (n == null) return null; const f = (v, u) => `${v.toFixed(1).replace(/\.0$/, "")}${u}`; return n >= 1e12 ? f(n / 1e12, "T") : n >= 1e9 ? f(n / 1e9, "B") : n >= 1e6 ? f(n / 1e6, "M") : n >= 1e3 ? f(n / 1e3, "K") : String(Math.round(n)); };
 const ageOf = (iso) => { const d = (Date.now() - Date.parse(iso || "")) / 86400_000; if (!(d >= 0)) return null; return d < 60 ? `${Math.max(1, Math.round(d))} days old` : d < 730 ? `${Math.round(d / 30.4)} months old` : `${Math.round(d / 365)} years old`; };
 /** The X answer for "check @account": the coin's verdict, then the account and the chart in one line each, the link last. */
 export function handleReplyText(r, res, tok) {
   const link = `${SITE}/check/${r.address}`;
-  const verdict = r.score == null ? "too few checks could be read just now" : `${lc(r.label)} (${r.score}/100)`;
-  const lines = [`${tagOf(r)}, the coin this account shows in its ${res.where}: ${verdict}.`];
+  if (r.kind === "unknown") return `The contract ${res.where === "listing" ? "that lists this account" : `this account shows in its ${res.where}`} is not a coin Troya can read on Robinhood Chain.\n${link}`;
+  const verdict = r.kind === "stock" ? "a tokenized stock, so it gets no meme-coin score" : r.kind === "major" ? "a major token, so it gets no meme-coin score"
+    : r.score == null ? "too few checks could be read just now" : `${lc(r.label)} (${r.score}/100)`;
+  const from = res.where === "website" ? `the coin its website (${res.site}) shows` : res.where === "site listing" ? `the coin whose own listing names ${res.site} (the site shows no contract itself)` : res.viaX ? `the coin of @${res.viaX}, the X account ${res.site} links to` : res.where === "listing" ? `the coin whose own listing names this account (the account shows no contract itself${res.others ? `; ${res.others} smaller coin${res.others === 1 ? "" : "s"} also list it` : ""})` : `the coin this account shows in its ${res.where}`;
+  const lines = [`${tagOf(r)}, ${from}: ${verdict}.`];
   const a = res.account;
   if (a) lines.push(`Account: ${[ageOf(a.created), a.followers != null ? `${compact(a.followers)} followers` : null, a.verified ? "verified" : "not verified"].filter(Boolean).join(", ")}.`);
   if (tok) {
@@ -1032,7 +1114,7 @@ export function handleReplyText(r, res, tok) {
     const bits = [tok.mcapUsd ? `market cap $${compact(tok.mcapUsd)}` : null, liq != null ? `liquidity $${compact(liq)}` : null, ch].filter(Boolean);
     if (bits.length) lines.push(`Chart: ${bits.join(", ")}.`);
   }
-  if (r.headline) lines.push(`${noDot(r.headline)}.`);
+  if (r.headline && !/liquidity|market cap/i.test(r.headline)) lines.push(`${noDot(r.headline)}.`);
   // one cashtag at most; drop the reason, then the chart, until it fits beside the 23-character link
   const fit = (ls) => { let tags = 0; return ls.join("\n").replace(/\$(?=[A-Za-z])/g, () => (tags++ ? "" : "$")); };
   let body = fit(lines);
@@ -1064,18 +1146,18 @@ export async function xCheckReply(req, { by = null, hints = [] } = {}) {
   if (!address && req.ticker) {
     const t = await resolveTicker(req.ticker);
     const tag = /^[A-Za-z][A-Za-z0-9]{0,15}$/.test(req.ticker) ? `$${req.ticker}` : req.ticker;
-    if (t.none) return { reply: `No coin called ${tag} found on Robinhood Chain. Reply "check" with its contract address.` };
+    if (t.none) return { reply: `No coin called ${tag} found on Robinhood Chain. ${WAYS_X}` };
     if (t.many) return { reply: `${t.many} contracts on Robinhood Chain use ${tag}, so Troya won't pick one. Reply "check" with the address you mean.${t.oldest ? `\nOldest: ${SITE}/check/${t.oldest}` : ""}`, many: t.many, address: t.oldest };
     address = t.address;
   }
-  if (!address && req.handle) {
-    const res = await resolveHandle(req.handle);
-    if (res.none) return { reply: `No Robinhood Chain coin found for that X account: ${res.why}. Reply "check" with the contract address.` };
-    if (res.many) return { reply: `That X account shows ${res.many} Robinhood Chain contracts, so Troya won't pick one. Reply "check" with the address you mean.\n${SITE}/check/${res.list[0]}`, many: res.many };
-    if (res.listed) return { reply: res.listed.length === 1
-      ? `That X account shows no contract in its bio or pinned post. One Robinhood Chain coin lists the account as its own; anyone can list any account, so make sure it is the right one:\n${SITE}/check/${res.listed[0]}`
-      : `That X account shows no contract itself, and ${res.listed.length} Robinhood Chain coins list it as theirs. Reply "check" with the address you mean.` };
-    const r = await checkForChat(res.address, { via: "x", by, hints: [`https://x.com/${req.handle}`, ...hints].slice(0, 4), budgetMs: X_BUDGET_MS, firstWaitMs: WAIT_CHAT_MS });
+  if (!address && (req.handle || req.site)) {
+    const res = req.site ? await resolveSite(req.site) : await resolveHandle(req.handle);
+    const what = req.site ? "that website" : "that X account";
+    if (res.none) return { reply: `No Robinhood Chain coin found for ${what}: ${res.why}. ${WAYS_X}` };
+    if (res.many) return { reply: `${what[0].toUpperCase()}${what.slice(1)} shows ${res.many} Robinhood Chain contracts, so Troya won't pick one. Reply "check" with the address you mean.\n${SITE}/check/${res.list[0]}`, many: res.many };
+    if (res.listed) return { reply: `${what[0].toUpperCase()}${what.slice(1)} shows no contract itself, and ${res.listed.length} Robinhood Chain coins of about the same size name it in their listing, so Troya won't pick one. Reply "check" with the address you mean.` };
+    const hintLinks = req.site ? [req.site] : [`https://x.com/${req.handle}`];
+    const r = await checkForChat(res.address, { via: "x", by, hints: [...hintLinks, ...hints].slice(0, 4), budgetMs: X_BUDGET_MS, firstWaitMs: WAIT_CHAT_MS });
     if (!complete(r)) return xAnswer(r);
     if (r.score != null) await Promise.race([cardFor(getAddress(lc(r.address || res.address))), sleep(30_000)]).catch(() => {});
     const tok = await (await import("./market.mjs")).getRobinhoodToken(res.address).then((x) => x?.token || x).catch(() => null);
@@ -1315,9 +1397,10 @@ export async function register(r, ctx) {
     // "@account" or an x.com link: the coin the account shows in its own bio or pinned post
     const hd = /^@([A-Za-z0-9_]{1,15})$/.exec(raw)?.[1] || /^(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/?$/i.exec(raw)?.[1];
     if (hd) { const res = await resolveHandle(hd); return { handle: hd, address: res.address || null, where: res.where || null, many: res.many || 0, list: res.list || null, listed: res.listed || null, none: !!res.none, why: res.why || null }; }
+    if (siteOf(raw)) { const res = await resolveSite(raw); return { site: res.site || null, address: res.address || null, where: res.where || null, viaX: res.viaX || null, many: res.many || 0, list: res.list || null, listed: res.listed || null, none: !!res.none, why: res.why || null }; }
     const q = raw.replace(/^\$/, "");
     if (/^0x[0-9a-fA-F]{40}$/.test(q)) return { address: getAddress(q.toLowerCase()) };
-    if (!/^[A-Za-z][A-Za-z0-9]{0,15}$/.test(q)) throw new HttpError(400, "Paste a contract address, a ticker like $TROYA or an X account like @Troyaagent.");
+    if (!/^[A-Za-z][A-Za-z0-9]{0,15}$/.test(q)) throw new HttpError(400, "Paste a contract address, a ticker like $TROYA, an X account like @Troyaagent or a website.");
     return resolveTicker(q);
   }, { weight: 1, perMin: 30 });
   r.get("/api/check/record", async () => recordOf(store ? await store.readJson(FILE, []) : []), { weight: 1, perMin: 60 });

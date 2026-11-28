@@ -235,10 +235,19 @@ async function handleMention(t, { users, media, bot, m, L }) {
     // links handed to the check (the coin's site or X account in the mention, or in the post it replies to): X writes them
     // as t.co, so the mention's own expanded links are used; the parent's t.co links are followed by the safe fetcher
     let hints = (t.entities?.urls || []).map((x) => x.unwound_url || x.expanded_url || x.url).filter(Boolean);
-    // a bare "check" under someone's post: the contract comes from that post (one read, only when the word is there)
-    if (C && !req && C.mentionsCheck(text) && (t.referenced_tweets || []).some((x) => x.type === "replied_to")) {
-      const parent = await parentText(t).catch(() => null);
-      if (parent) { entry.parent = parent.slice(0, 200); req = C.parseCheckRequest(text, parent); hints = [...hints, ...(parent.match(/https?:\/\/\S+/g) || [])]; }
+    // "check x.com/account": X writes the link as t.co, so the profile comes from the mention's own expanded links
+    if (C && !req && C.mentionsCheck(text)) {
+      const prof = hints.map((u) => /^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/?(?:\?.*)?$/i.exec(u)?.[1]).find((h) => h && !/^(?:home|i|search|explore|intent|share|hashtag|settings)$/i.test(h));
+      if (prof) req = { handle: prof };
+      // "check https://project.xyz": a project people know by its website (the mention's own links, before any parent's)
+      else { const site = hints.map((u) => C.siteOf?.(u)).find(Boolean); if (site) req = { site: site.url }; }
+    }
+    // a bare "check" under someone's post (or quoting it): the contract comes from that post, else from that post's own
+    // account, its bio, pinned post and recent posts (one read, only when the word is there)
+    if (C && !req && C.mentionsCheck(text) && (t.referenced_tweets || []).some((x) => x.type === "replied_to" || x.type === "quoted")) {
+      const parent = await parentPost(t, { quoted: true }).catch(() => null);
+      if (parent?.text) { entry.parent = parent.text.slice(0, 200); req = C.parseCheckRequest(text, parent.text); hints = [...hints, ...(parent.text.match(/https?:\/\/\S+/g) || [])]; }
+      if (!req && parent?.author && !/^(?:troyaagent|agentsentry)$/i.test(parent.author) && C.parseCheckRequest(text, "0x0000000000000000000000000000000000000001")) req = { handle: parent.author, fromParent: true };
     }
     if (req) {
       entry.kind = "check";
@@ -611,21 +620,47 @@ export async function accountAddresses(username) {
   const pin = (p.includes?.tweets || []).find((t) => t.id === u.pinned_tweet_id);
   const grab = (txt) => [...new Set((String(txt || "").match(/0x[0-9a-fA-F]{40}/g) || []).map((a) => a.toLowerCase()))];
   const inBio = grab(bio), inPin = pin ? grab(expand(pin.text, pin.entities?.urls)) : [];
-  return { handle: u.username, created: u.created_at || null, followers: u.public_metrics?.followers_count ?? null,
+  return { handle: u.username, id: u.id, name: String(u.name || "").slice(0, 60), created: u.created_at || null, followers: u.public_metrics?.followers_count ?? null,
     verified: u.verified === true || ["blue", "business", "government"].includes(vt), verifiedType: vt, protected: !!u.protected,
     addresses: [...new Set([...inBio, ...inPin])], inBio, inPin };
 }
+/** The contract addresses in an account's 5 newest posts (retweets left out), read only when its bio and pinned post show
+ * none; counted against the "reads" budget by the posts X returns. */
+export async function recentAddresses(userId) {
+  if (!store || !/^\d{1,25}$/.test(String(userId || ""))) return [];
+  const bot = await botTokens().catch(() => null);
+  const call = bot?.access ? (p) => xApi(p, { token: bot.access }) : process.env.X_BEARER_TOKEN ? (p) => appApi(p) : null;
+  if (!call || (await left("reads")) < 5) return [];
+  const r = await call(`/2/users/${userId}/tweets?max_results=5&exclude=retweets&tweet.fields=entities`).catch(() => null);
+  const posts = r?.data || [];
+  await spend("reads", Math.max(1, posts.length));
+  const out = new Set();
+  for (const t of posts) {
+    let txt = String(t.text || "");
+    for (const x of t.entities?.urls || []) if (x?.url && x.expanded_url) txt = txt.split(x.url).join(x.expanded_url);
+    for (const a of txt.match(/0x[0-9a-fA-F]{40}/g) || []) out.add(a.toLowerCase());
+  }
+  return [...out];
+}
 // the post a mention replies to: Troya's own posts from the log first, else one read with the app bearer (the "reads" budget)
-async function parentText(t) {
-  const pid = (t.referenced_tweets || []).find((x) => x.type === "replied_to")?.id;
+async function parentText(t) { return (await parentPost(t))?.text || null; }
+// the replied-to post (or, with { quoted: true }, the quoted one) with its author's handle, so "@Troyaagent check" under a
+// project's post that shows no contract can check the project's own account (28 Nov 2026)
+export async function parentPost(t, { quoted = false } = {}) {
+  const ref = (t.referenced_tweets || []).find((x) => x.type === "replied_to") || (quoted ? (t.referenced_tweets || []).find((x) => x.type === "quoted") : null);
+  const pid = ref?.id;
   if (!pid) return null;
   const log = await store.readJson("x-log.json", []).catch(() => []);
   const own = log.find((e) => String(e.replyId || "") === String(pid) && e.reply);
-  if (own) return String(own.reply);
+  if (own) return { text: String(own.reply), author: "Troyaagent", kind: ref.type };
   if (!process.env.X_BEARER_TOKEN || !(await spend("reads"))) return null;
-  const r = await fetch(`${API}/2/tweets/${pid}?tweet.fields=text`, { headers: { authorization: `Bearer ${process.env.X_BEARER_TOKEN}` }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
+  const r = await fetch(`${API}/2/tweets/${pid}?tweet.fields=text,entities&expansions=author_id&user.fields=username`, { headers: { authorization: `Bearer ${process.env.X_BEARER_TOKEN}` }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
   const j = r?.ok ? await r.json().catch(() => null) : null;
-  return j?.data?.text ? String(j.data.text) : null;
+  if (!j?.data) return null;
+  let text = String(j.data.text || "");
+  for (const x of j.data.entities?.urls || []) if (x?.url && x.expanded_url) text = text.split(x.url).join(x.expanded_url);
+  const author = (j.includes?.users || []).find((u) => u.id === j.data.author_id)?.username || null;
+  return { text, author, kind: ref.type };
 }
 async function compose(name, text, parent = null) {
   const llm = await import("./llm.mjs");

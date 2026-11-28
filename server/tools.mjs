@@ -535,8 +535,28 @@ const V8_TOOLS = [
 ];
 for (const t of V8_TOOLS) if (!toolByName(t.name)) TOOLS.push(t);
 // Troya Check (check.mjs): one 0-100 score per coin with its three reasons; read-only, cached 10 minutes
-if (!toolByName("troya_check")) TOOLS.push({ name: "troya_check", tier: "read", description: "Troya Check for a Robinhood Chain coin: one score from 0 to 100 with a label (no major flags, some flags, risky, red flags), the three reasons that moved it most (each with its evidence) and every part read: Troya Gate (simulated buy and test sell), Ring Radar, dev side wallets, The Assay, liquidity and holders, same-ticker contracts, token age, Heel and contract powers (mint, blacklist, pause, trading switch, fee setters, upgradeable proxy held by an active owner). A failed Gate check, a red Ring Radar a buy with no route to sell back, or a live owner power caps the score. Tokenized stocks and majors are named, not scored. Automated checks, not an audit.", schema: S({ address: str("Coin address on Robinhood Chain") }, ["address"]),
-  run: async ({ address }, ctx) => { const m = await import("./check.mjs"); return m.publicResult(await m.troyaCheck(addrT(address, "address"), { via: ctx?.via === "telegram" ? "telegram" : "api" })); } });
+if (!toolByName("troya_check")) TOOLS.push({ name: "troya_check", tier: "read", description: "Troya Check for a Robinhood Chain coin: one score from 0 to 100 with a label (no major flags, some flags, risky, red flags), the three reasons that moved it most (each with its evidence) and every part read: Troya Gate (simulated buy and test sell), Ring Radar, dev side wallets, The Assay, liquidity and holders, same-ticker contracts, token age, Heel and contract powers (mint, blacklist, pause, trading switch, fee setters, upgradeable proxy held by an active owner). A failed Gate check, a red Ring Radar a buy with no route to sell back, or a live owner power caps the score. Tokenized stocks and majors are named, not scored. Automated checks, not an audit.", schema: S({ address: str("Coin address on Robinhood Chain (the surest), a project's X account as @name, its website, or a $TICKER. For an account or a site Troya reads the contract it shows, else the coin whose own listing names it") }, ["address"]),
+  run: async ({ address }, ctx) => {
+    const m = await import("./check.mjs");
+    const q = String(address || "").trim();
+    let a = /^0x[0-9a-fA-F]{40}$/.test(q) ? q : null, via = null;
+    const hd = !a ? (/^@([A-Za-z0-9_]{1,15})$/.exec(q) || /(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/?$/i.exec(q) || [])[1] : null;
+    if (hd) {
+      const res = await m.resolveHandle(hd);
+      if (!res.address) return { ok: false, account: hd, found: res.none ? "none" : res.many ? "several" : "listed only", why: res.why || (res.many ? `the account shows ${res.many} contracts` : "the account shows no contract itself; a coin only lists it"), candidates: res.list || res.listed || [] };
+      a = res.address; via = { account: hd, where: res.where };
+    } else if (!a && m.siteOf(q)) {
+      const res = await m.resolveSite(q);
+      if (!res.address) return { ok: false, site: res.site || q, found: res.none ? "none" : "several", why: res.why || "the site points to several coins", candidates: res.list || res.listed || [] };
+      a = res.address; via = { site: res.site, where: res.where, xAccount: res.viaX || null };
+    } else if (!a && /^\$?[A-Za-z][A-Za-z0-9]{0,15}$/.test(q)) {
+      const t = await m.resolveTicker(q.replace(/^\$/, ""));
+      if (!t.address) return { ok: false, ticker: q, found: t.none ? "none" : "several", why: t.none ? "no coin with that ticker on Robinhood Chain" : `${t.many} contracts share that ticker`, oldest: t.oldest || null };
+      a = t.address;
+    }
+    const r = m.publicResult(await m.troyaCheck(addrT(a, "address"), { via: ctx?.via === "telegram" ? "telegram" : "api" }));
+    return via ? { ...r, resolvedFrom: via } : r;
+  } });
 
 // run a tool for an identity; tiers enforced by the caller's context
 export async function runTool(name, args = {}, ctx = {}) {

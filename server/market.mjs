@@ -516,6 +516,16 @@ function sparkOf(t) {
 }
 /* socials for the board: Pons coins from the token contract (socials()), the rest from DexScreener profiles */
 const SOCIALS = new Map();    // address → { twitter, telegram, website, at }
+// kept in data/socials.json (28 Nov 2026): "check @account" finds a coin by the X account its own listing names, so the index
+// has to outlive a restart and grow past the 60 coins one pass reads
+const SOCIALS_FILE = process.env.DATA_DIR ? path.join(process.env.DATA_DIR, "socials.json") : null;
+(function loadSocials() { if (!SOCIALS_FILE) return; try { for (const [a, v] of Object.entries(JSON.parse(readFileSync(SOCIALS_FILE, "utf8")) || {})) SOCIALS.set(a, v); } catch {} })();
+let socialsSaveAt = 0;
+function saveSocials() {
+  if (!SOCIALS_FILE || Date.now() - socialsSaveAt < 60_000) return;
+  socialsSaveAt = Date.now();
+  writeFile(SOCIALS_FILE + ".tmp", JSON.stringify(Object.fromEntries(SOCIALS))).then(() => rename(SOCIALS_FILE + ".tmp", SOCIALS_FILE)).catch(() => {});
+}
 let socialsBusy = false;
 async function fillSocials() {
   if (socialsBusy) return;
@@ -523,7 +533,7 @@ async function fillSocials() {
   try {
     const now = Date.now();
     const due = [...board.rows.values()].filter((t) => !t.stock && (!SOCIALS.has(t.address) || now - SOCIALS.get(t.address).at > 6 * 3600_000))
-      .sort((a, b) => (b.volume24hUsd || 0) - (a.volume24hUsd || 0)).slice(0, 60);
+      .sort((a, b) => (b.volume24hUsd || 0) - (a.volume24hUsd || 0)).slice(0, SOCIALS.size < 600 ? 120 : 60);   // faster while the index is young
     if (!due.length) return;
     const pons = due.filter((t) => t.launchpad === "pons");
     const bare = [];   // Pons coins whose Pons profile lists no link: their DexScreener page often does (SIGIL, 25 Nov 2026)
@@ -537,6 +547,7 @@ async function fillSocials() {
       const rows = dsRows(await dsPairs(rest).catch(() => []), null);
       for (const a of rest) { const r = rows.get(a); SOCIALS.set(a, { twitter: r?.twitter || null, telegram: r?.telegram || null, website: r?.website || null, at: now }); }
     }
+    saveSocials();
   } finally { socialsBusy = false; }
 }
 /** "check @account": the coins whose own listing (Pons profile or DexScreener) names this X account. Anyone can list any
@@ -548,6 +559,16 @@ export function coinsLinkedToX(handle) {
   const out = new Set();
   for (const [a, v] of SOCIALS) if (v?.twitter && of(v.twitter) === h) out.add(lc(a));
   for (const t of board.rows.values()) if (t?.twitter && !t.stock && of(t.twitter) === h) out.add(lc(t.address));
+  return [...out];
+}
+/** "check https://site": the coins whose own listing names this website (host compared without www). A hint, as above. */
+export function coinsLinkedToSite(host) {
+  const h = String(host || "").toLowerCase().replace(/^www\./, "");
+  if (!h || !h.includes(".")) return [];
+  const of = (u) => { try { return new URL(/^https?:/i.test(u) ? u : `https://${u}`).hostname.toLowerCase().replace(/^www\./, ""); } catch { return ""; } };
+  const out = new Set();
+  for (const [a, v] of SOCIALS) if (v?.website && of(v.website) === h) out.add(lc(a));
+  for (const t of board.rows.values()) if (t?.website && !t.stock && of(t.website) === h) out.add(lc(t.address));
   return [...out];
 }
 const HOLDERS = new Map();    // address → { count, top10, at }

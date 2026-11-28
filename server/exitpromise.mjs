@@ -25,7 +25,7 @@ const RETEST_EVERY = 6 * 3600e3;
 const CONFIRM_GAP = 3 * 3600e3;
 const TICK_MS = 10 * 60_000;
 const RETEST_ETH = "0.001";
-export const RULES = "Exit Promise (pilot): if Troya Gate passed a coin, you bought it through Troya (the Swap page on Robinhood Chain, your Agent Wallet, or a trade in Telegram or on X), and within 7 days Troya's own re-test cannot sell it, you get your buy back, up to $10 per wallet per coin, while the 0.1 ETH pilot fund lasts. Price drops are not covered: only a coin that cannot be sold. The re-test runs every 6 hours; two failed sells at least 3 hours apart open a claim. Team wallets, the coin's deployer and wallets tied to its dev are not covered. The payout is an ETH transfer from the team Safe, confirmed by two of its three owners, and each one is listed as a Gate miss.";
+export const RULES = "Exit Promise (pilot): if Troya Gate passed a coin, you bought it through Troya (the Swap page on Robinhood Chain, your Agent Wallet, or a trade in Telegram or on X), and within 7 days Troya's own re-test cannot sell it, you get your buy back, up to $10 per wallet per coin, while the 0.1 ETH pilot fund lasts. Price drops are not covered: only a coin that cannot be sold. The re-test runs every 6 hours; two failed sells at least 3 hours apart open a claim. Team wallets, the coin's deployer, wallets tied to its dev and the launch ring (wallets the creator exempted from the launch tax, as Ring Radar reads them) are not covered. The payout is an ETH transfer from the team Safe, confirmed by two of its three owners, and each one is listed as a Gate miss. The fund is ETH held by the team Safe 0xbF418C9e3a56acae5Bf5AeA7905Ea127763D7Fbb. The pilot can be changed or ended with 48 hours' notice on troya.codes/safety and in the Telegram group; a buy made before a change keeps the rules it was made under for its 7 days, and claims already open are still paid from the fund.";
 
 let store = null, busy = false;
 let state = { buys: {}, coins: {}, claims: [], journalAt: SINCE, at: 0 };
@@ -91,6 +91,10 @@ async function excludedFor(token, wallet) {
   const side = D?.devSideOf?.(token);
   const linked = side?.linked ? [...side.linked].map(lc) : [];
   if (linked.includes(lc(wallet))) return "a wallet tied to the coin's dev";
+  // the launch ring (Xivor70, 28 Nov 2026): wallets the creator exempted from the Pons launch tax, as Ring Radar reads them
+  const RR = await import("./ringradar.mjs").catch(() => null);
+  const ring = RR?.ringCheck ? await Promise.race([RR.ringCheck(getAddress(lc(token))).catch(() => null), new Promise((r) => setTimeout(() => r(null), 20_000))]) : null;
+  if ((ring?.exemptions?.wallets || []).map(lc).includes(lc(wallet))) return "a wallet the coin's creator exempted from the launch tax (Ring Radar's launch ring)";
   return null;
 }
 

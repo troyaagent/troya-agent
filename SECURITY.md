@@ -39,6 +39,7 @@ Fixed rewards, paid in ETH, for security bugs in the three Troya Index contracts
 - Everything paid under this bounty is capped at **0.2 ETH** in total. The first valid report of each issue is the one rewarded.
 - Paid in ETH on Robinhood Chain, to an address you choose, once the fix or mitigation is live. The Troya team decides whether a report is valid and how severe it is, and sends each payment by hand; nothing is paid automatically.
 - Report privately to **team@troya.codes** as described above. Test only on a fork or a local chain, never against live funds, and keep the details private until we have fixed it.
+- Safe harbor: if you follow these rules in good faith (fork or local chain only, no use of a bug against live funds or other people, no public disclosure before the fix, a private report to team@troya.codes), Troya will not take legal action against you or report you for that research, and will say so publicly if anyone asks.
 - Not eligible: Troya team members and anyone who wrote or reviewed these contracts for Troya.
 - Not covered: anything that needs the team Safe (2 of 3) or the owner to act maliciously; price moves of the basket's assets (ETH, USDG, SPY, NVDA, $TROYA); bugs in third-party contracts (Uniswap, the Pons hook, the basket's tokens) unless the vault's own use of them is the problem; the keeper's choice of timing within its limits; gas griefing with no effect on funds; the risks already listed on the vault page.
 

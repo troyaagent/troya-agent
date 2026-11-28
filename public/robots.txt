@@ -6,6 +6,11 @@ Allow: /api/check/
 Allow: /api/record
 Allow: /api/phaeacians
 Allow: /api/fates
+# the Exit Promise pilot, the vault, Check Watch and the burn proof: public numbers anyone can check (Xivor70, 28 Nov 2026)
+Allow: /api/exitpromise
+Allow: /api/index
+Allow: /api/checkwatch
+Allow: /api/proof/
 Disallow: /api/
 Disallow: /agent/api/
 

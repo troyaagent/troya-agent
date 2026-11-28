@@ -464,8 +464,21 @@ async function facts(token, { deep = true, toBlock = null } = {}) {
       F.funderInfo[k] = { txs: inf?.txs ?? null, contract: inf?.contract ?? null, n };
     }
   }
+  // the dev seeding a pool is not a sale (audit, 29 Nov 2026: CHRONARK and ATH read "sold 100%" in one transaction while the dev
+  // still held 31-33%, and 23 checks said "wallets linked to the dev have sold everything"): the dev side's transactions that went
+  // through a Uniswap position manager are liquidity, kept apart from sales
+  const devSet = new Set([...(F.devs || []), ...(F.devWallets || [])].map(lc));
+  const devTx = [...new Set(F.transfers.filter((x) => devSet.has(x.from) && x.from !== x.to).map((x) => x.tx))].slice(0, 60);
+  F.lpTxs = [];
+  for (let i = 0; i < devTx.length; i += 6) {
+    await Promise.all(devTx.slice(i, i + 6).map(async (h) => {
+      const tx = await rpc("robinhood", "eth_getTransactionByHash", [h], { timeoutMs: 10_000 }).catch(() => null);
+      if (tx && LP_MANAGERS.has(lc(tx.to))) F.lpTxs.push(h);
+    }));
+  }
   return F;
 }
+const LP_MANAGERS = new Set(["0x73991a25c818bf1f1128deaab1492d45638de0d3", "0x58daec3116aae6d93017baaea7749052e8a04fa7"]);   // Uniswap v3 NPM, v4 PositionManager
 
 /* ---------- the analysis, at any block (a backtest replays it at the moment of a buy) ---------- */
 const CAT = { exempt: "named by the dev in the launch", fromDev: "got coins from the dev", toDev: "sent coins to the dev", ethDev: "moved ETH with the dev", funder: "funded the dev",
@@ -480,7 +493,8 @@ export function analyze(F, cut = F.end, { now = null, balNow = null } = {}) {
   const burn = (a) => a === ZERO || a === DEAD;
 
   const bal = new Map(), S = new Map();
-  const st = (w) => (S.has(w) ? S.get(w) : S.set(w, { bought: 0n, sold: 0n, gotIn: 0n, sells: [] }).get(w));
+  const lpTx = new Set(F.lpTxs || []);
+  const st = (w) => (S.has(w) ? S.get(w) : S.set(w, { bought: 0n, sold: 0n, gotIn: 0n, sells: [], lpIn: 0n }).get(w));
   const add = (w, v) => bal.set(w, (bal.get(w) || 0n) + v);
   const edges = [];
   for (const x of tr) {
@@ -488,6 +502,7 @@ export function analyze(F, cut = F.end, { now = null, balNow = null } = {}) {
     add(x.to, x.v);
     const fv = venue.has(x.from), tv = venue.has(x.to);
     if (fv && !tv && !burn(x.to)) st(x.to).bought += x.v;
+    else if (!fv && tv && x.from !== ZERO && lpTx.has(x.tx)) st(x.from).lpIn += x.v;   // liquidity added, not sold
     else if (!fv && tv && x.from !== ZERO) { const s = st(x.from); s.sold += x.v; s.sells.push({ v: x.v, block: x.block, at: x.ts, tx: x.tx, via: x.to }); }
     else if (!fv && !tv && x.from !== ZERO && !burn(x.to) && x.from !== x.to) { edges.push(x); st(x.to).gotIn += x.v; st(x.from); }
   }

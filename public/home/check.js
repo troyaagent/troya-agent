@@ -287,6 +287,13 @@ let storyTries = 0;
 // the Story word beside a coin in the lists ("Story partly real 50"), when one was read
 const storyChip = (r) => (r.story?.word ? `<span class="lbl st" style="--c:${tone(STORY_TONE[r.story.word] || "grey")}" title="Story score: is the project what it says it is">${esc(r.story.word.toLowerCase())} ${r.story.score}</span>` : "");
 const sentence = (s) => { const t = String(s || "").trim(); return t ? t.replace(/^./, (c) => c.toUpperCase()).replace(/[^.!?]$/, (c) => `${c}.`) : ""; };
+// the date of the check, not only "3 h ago": someone landing on an old search result sees how old it is (Xivor70, 30 Nov 2026)
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function whenUtc(at) {
+  if (!at) return "";
+  const d = new Date(at), p2 = (n) => String(n).padStart(2, "0");
+  return `<time datetime="${d.toISOString()}">${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())} UTC</time> (${ago(at)} ago)`;
+}
 function showCoin(r) {
   coinBox.hidden = false;
   const name = r.symbol ? `$${r.symbol}` : short(r.address);
@@ -327,7 +334,7 @@ function showCoin(r) {
     <div class="cv-grid">
       <div class="cv-main">
         <article class="cv-verdict" style="--tone:${tone(r.tone)}">
-          <p class="cv-kick">Troya Check · checked ${ago(r.checkedAt)} ago${r.partial ? " · some parts still reading" : ""}</p>
+          <p class="cv-kick">Troya Check · checked ${whenUtc(r.checkedAt)}${r.partial ? " · some parts still reading" : ""}</p>
           <h2 class="cv-sentence">${esc(sentence(r.headline || r.label))}</h2>
           <div class="cv-scores${scored ? "" : " one"}">
             <div class="cv-total"><span>${r.story ? "Coin score" : "Total score"}</span><b style="color:${tone(r.tone)}">${scored ? r.score : "–"}<small>${scored ? "/100" : ""}</small></b><span class="lbl" style="--c:${tone(r.tone)}">${esc(r.label)}</span><p>${scored ? "Weighted from every part read, then capped by the most serious finding." : esc(r.headline || "")}</p>${scored && r.basis ? basisLine(r) : ""}${r.dispute ? disputeLine(r.dispute) : ""}</div>

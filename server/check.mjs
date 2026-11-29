@@ -1311,8 +1311,15 @@ export function xRichText(r, extras = []) {
   const head = st ? `${tagOf(r)} · TOTAL ${total}/100 · STORY: ${st.word} ${st.score} · COIN: ${String(r.label || "").toUpperCase()} ${r.score}`
     : `${tagOf(r)} · COIN: ${String(r.label || "").toUpperCase()} ${r.score}/100`;
   const f = r.findings || [];
-  const uniq = (xs) => { const seen = new Set(); return xs.map((x) => firstSentence(x)).filter((x) => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase())); };
-  const flags = uniq([...(r.reasons || []).filter((x) => x.tone === "bad" || x.tone === "risky").map((x) => x.short || x.text), ...f.filter((x) => x.kind === "risk" && !/^(passed|clear|no )/i.test(String(x.text || "").trim())).map((x) => x.text)]).slice(0, 3);
+  // one line per thing: "Weakest spot: X" (Heel) is the same as the dev-side line X, so the prefix goes and lines that start
+  // the same are kept once ($ZKEDGE, 30 Nov 2026, listed the dev wallet's sale twice)
+  const bare = (x) => String(x || "").replace(/^(?:weak(?:est)? spot(?: \(heel\))?:\s*)+/i, "");
+  const keyOf = (x) => bare(x).toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 44);
+  const uniq = (xs) => { const seen = new Set(); return xs.map((x) => firstSentence(bare(x))).filter((x) => x && !seen.has(keyOf(x)) && seen.add(keyOf(x))); };
+  // a finding marked risk is a red flag only when its part did not read as a plain note: "$5.3K of liquidity and 118 holders"
+  // is a warn on the coin's own reasons and was listed as a red flag on a coin scored 95
+  const toneOf = (title) => (r.reasons || []).find((x) => title && String(x.text || "").startsWith(`${title}:`))?.tone;
+  const flags = uniq([...(r.reasons || []).filter((x) => x.tone === "bad" || x.tone === "risky").map((x) => x.short || x.text), ...f.filter((x) => x.kind === "risk" && !/^(passed|clear|no )/i.test(String(x.text || "").trim()) && !["warn", "good", "grey"].includes(toneOf(x.title))).map((x) => x.text)]).slice(0, 3);
   const unsure = uniq([...(st?.checked || []).filter((c) => c.status === "warn").map((c) => c.text), ...f.filter((x) => x.kind === "missing").map((x) => x.text)]).slice(0, 2);
   const seen = uniq([...(st?.checked || []).filter((c) => c.status === "pass").map((c) => c.text), ...f.filter((x) => x.kind === "works").map((x) => x.text)]).slice(0, 2);
   const k = r.coin || {};
@@ -1345,8 +1352,29 @@ export function xReplyText(r) {
   if (head.length > room) head = head.slice(0, room - 1).replace(/\s+\S*$/, "") + "…";
   return `${head}\n${link}`;
 }
-/** A check request from X → { reply, address?, result? } (the caller posts it within its own caps). */
-export async function xCheckReply(req, { by = null, hints = [] } = {}) {
+/* The card as a picture and the project's X account (owner, 30 Nov 2026: "why no picture like this, and why not answer the two
+ * mentions, the one who checks and the project", the way larpcheck replies). A long Premium reply shows no link card on X, so
+ * the card goes up as an image; the reply starts with @caller @project, which X shows as "Replying to @caller and @project".
+ * xsocial.mjs only names the project when its handle is already in the conversation (see there). */
+const handleOfUrl = (u) => /^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/?(?:\?.*)?$/i.exec(String(u || "").trim())?.[1] || (/^@?([A-Za-z0-9_]{1,15})$/.exec(String(u || "").trim())?.[1] ?? null);
+async function projectHandleOf(address) {
+  const M = await import("./market.mjs").catch(() => null);
+  const s = M?.socialsOf ? M.socialsOf(address) : null;
+  return handleOfUrl(s?.x || s?.twitter);
+}
+async function cardPicture(A, r) {
+  if (!LONG_X || !r || r.kind !== "coin" || r.score == null) return null;
+  const c = await Promise.race([cardFor(getAddress(lc(A))), sleep(30_000).then(() => null)]).catch(() => null);
+  return c?.done ? c.png : null;
+}
+/** A check request from X → { reply, address?, result?, card?, project? } (the caller posts it within its own caps). */
+export async function xCheckReply(req, opts = {}) {
+  const out = await xCheckReplyText(req, opts);
+  if (!out?.reply || !out.result || !out.address) return out;
+  const [card, project] = await Promise.all([cardPicture(out.address, out.result), out.project || projectHandleOf(out.address).catch(() => null)]);
+  return { ...out, card, project };
+}
+async function xCheckReplyText(req, { by = null, hints = [] } = {}) {
   let address = req.address || null;
   if (!address && req.ticker) {
     const t = await resolveTicker(req.ticker);
@@ -1370,7 +1398,7 @@ export async function xCheckReply(req, { by = null, hints = [] } = {}) {
     if (!complete(r)) return xAnswer(r);
     if (r.score != null) await Promise.race([cardFor(getAddress(lc(r.address || res.address))), sleep(30_000)]).catch(() => {});
     const tok = await (await import("./market.mjs")).getRobinhoodToken(res.address).then((x) => x?.token || x).catch(() => null);
-    return { reply: handleReplyText(r, res, tok), address: r.address, result: r };
+    return { reply: handleReplyText(r, res, tok), address: r.address, result: r, project: res.viaX || req.handle || null };
   }
   // X has time: a reply a minute or two later is fine, a silent skip is not (28 Nov 2026: $TROYA asked from @AgentSentry
   // right after a restart stayed silent because The Assay took longer than the 40 s chat budget). Up to 150 s here.
@@ -1671,7 +1699,7 @@ export async function renderPage(html, address, { crawler = false } = {}) {
   // no finished check yet: the latest saved one goes into the HTML, marked as such (holder review, 27 Nov 2026: readers
   // without JavaScript saw "Checking…" only)
   const storyLine = r?.story?.status === "scored" && r.story.headline ? `<br>Story: ${esc(r.story.word)} ${r.story.score}/100. ${esc(r.story.headline)}` : "";
-  const noscript = r ? `<p class="ck-ssr"><b>${esc(title)}</b>${storyLine}<br>${(r.reasons || []).map((x) => esc(x.text)).join("<br>")}</p>`
+  const noscript = r ? `<p class="ck-ssr"><b>${esc(title)}</b>${r.checkedAt ? ` (checked ${esc(new Date(r.checkedAt).toISOString().slice(0, 16).replace("T", " "))} UTC)` : ""}${storyLine}<br>${(r.reasons || []).map((x) => esc(x.text)).join("<br>")}</p>`
     : last ? `<p class="ck-ssr"><b>${esc(`${last.symbol ? `$${last.symbol}` : short(A)}: ${last.label}, ${last.score}/100`)}</b> (last check ${esc(new Date(last.at).toISOString().slice(0, 16).replace("T", " "))} UTC${crawler ? "" : "; a new one is running"})<br>${(last.reasons || []).map((x) => esc(x.text)).join("<br>")}</p>`
     : `<p class="ck-ssr">Checking ${esc(A)}…</p>`;
   return { html: html.replace(/<!--meta-->[\s\S]*?<!--\/meta-->/, meta).replace("<!--check-data-->", `<script type="application/json" id="check-data">${data}</script>`).replace("<!--check-ssr-->", noscript), pending: !r };

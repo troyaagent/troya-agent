@@ -45,10 +45,12 @@ await t("blacklist / pause / trading switch with an active owner: capped at 45",
     assert.ok(r.caps.some((c) => c.at === C.CAPS.powersTrap));
   }
 });
-await t("fee setter with an active owner: capped at 74 (no hard maximum read)", () => {
+// v4: a penalty (PENALTIES.powersFees) that also keeps the coin out of "No major flags" (74 at most), never a cap
+await t("fee setter with an active owner: a penalty, 74 at most (no hard maximum read)", () => {
   const r = C.scoreCheck(coin(health({ functions: fns({ fees: ["setFees(uint256,uint256)"] }) })));
-  assert.ok(r.score <= C.CAPS.powersFees, `score ${r.score}`);
-  assert.ok(r.caps.some((c) => /no hard maximum/.test(c.why)));
+  assert.ok(r.score <= C.CAPS.flagged, `score ${r.score}`);
+  assert.ok(r.basis.penalties.some((x) => /no hard maximum/.test(x.why)), JSON.stringify(r.basis.penalties));
+  assert.notEqual(r.label, "No major flags");
 });
 await t("upgradeable proxy with a live admin: capped at 60; with no admin and no owner: lowered, not capped", () => {
   const proxy = { type: "EIP-1967 upgradeable proxy", implementation: "0x3333333333333333333333333333333333333333" };

@@ -65,11 +65,12 @@ await t("honeypot (test sell reverts): capped at 15, red flags, no Buy, the Gate
   assert.match(r.headline, /could not be sold back/);
 });
 
-await t("high transfer tax: capped at 15", () => {
+// v4: fees are graded (CAPS.feeVeryHigh / feeHigh) instead of the honeypot cap of 15
+await t("high transfer tax (24%): capped by the graded fee caps", () => {
   const g = passedGate(); g.word = "blocked"; g.verdict = "failed";
   g.checks = g.checks.map((c) => (c.key === "tax" ? ck("tax", "fail", "Transfer tax", "About 24.0% is lost on transfer") : c));
   const r = C.scoreCheck(coin({ gate: g }));
-  assert.ok(r.score <= 15, `score ${r.score}`);
+  assert.ok(r.score <= C.CAPS.feeHigh, `score ${r.score}`);
   assert.match(r.reasons[0].text, /24\.0%/);
 });
 

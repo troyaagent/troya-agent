@@ -83,7 +83,7 @@ await t("sources: the socials Troya knows, then links handed in from X (site and
 
 await t("readClaims end to end (fake fetch, X not connected): sources, claims, the model off", async () => {
   const fetch = async (u) => (u.startsWith("https://coin.example") ? { ok: true, status: 200, url: SITE, type: "text/html", text: HTML } : { ok: false, status: 404 });
-  const r = await CC.readClaims(A, { token: { website: "coin.example", twitter: "examplecoin" }, deps: { fetch, xPosts: async () => ({ error: "X is not connected here" }) } });
+  const r = await CC.readClaims(A, { token: { website: "coin.example", twitter: "examplecoin" }, deps: { onchain: null, fetch, xPosts: async () => ({ error: "X is not connected here" }) } });
   assert.equal(r.model, false);
   assert.ok(r.sources.find((x) => x.kind === "website").ok);
   assert.equal(r.sources.find((x) => x.kind === "x").ok, false);
@@ -291,6 +291,19 @@ await t("X answer: a coin with no score gets no reply (silent, logged); a score,
   assert.match(C.xAnswer({ address: A, kind: "coin", symbol: "GOOD", score: 31, label: "Risky", headline: "Thin liquidity: $900." }).reply, /^\$GOOD: risky \(31\/100\)/);
   assert.match(C.xAnswer({ address: A, kind: "stock", symbol: "NVDA", score: null, label: "Tokenized stock" }).reply, /tokenized stock/);
   assert.ok(C.xAnswer({ address: A, kind: "unknown", score: null, headline: "There is no contract at this address" }).reply);
+});
+
+await t("a dead listed website: the site the project's own X account names is read instead (PONS: pons.family → ponsfamily.com)", async () => {
+  const fetch = async (u) => (u.startsWith("https://ponsfamily.com") ? { ok: true, status: 200, url: "https://ponsfamily.com/", type: "text/html", text: HTML } : { ok: false, status: 0, why: "does not resolve" });
+  const xPosts = async () => ({ items: [{ url: "https://x.com/ponsdotfamily", text: "The launchpad of Robinhood Chain" }], profile: { handle: "ponsdotfamily", website: "https://ponsfamily.com/launchpad" } });
+  const r = await CC.readClaims("0x39dBED3a2bd333467115dE45665cC57F813C4571", { token: { website: "http://pons.family/launchpad", twitter: "ponsdotfamily" }, deps: { onchain: null, fetch, xPosts, render: async () => null, ask: async () => '{"claims":[]}' } });
+  assert.equal(r.website, "https://ponsfamily.com/launchpad");
+  assert.equal(r.listedWebsite, "http://pons.family/launchpad");
+  const ok = r.sources.filter((x) => x.kind === "website" && x.ok);
+  assert.equal(ok.length, 1); assert.equal(ok[0].from, "x-profile");
+  // a coin's listing page on a launchpad is never taken as the project's site
+  const r2 = await CC.readClaims("0x0000000000000000000000000000000000000abc", { token: { website: "http://dead.example", twitter: "somecoin" }, deps: { onchain: null, fetch, render: async () => null, ask: async () => '{"claims":[]}', xPosts: async () => ({ items: [{ url: "https://x.com/somecoin", text: "gm" }], profile: { website: "https://ponsfamily.com/launchpad/0xabc" } }) } });
+  assert.ok(!r2.sources.some((x) => x.kind === "website" && x.ok));
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

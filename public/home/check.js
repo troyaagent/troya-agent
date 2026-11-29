@@ -134,7 +134,7 @@ function drawGrid() {
 }
 function drawSide(d) {
   const li = (r, right) => `<li><a href="/check/${esc(r.address)}">${icon(r, "ck-ico sm")}<b>${r.symbol ? `$${esc(r.symbol)}` : short(r.address)}</b></a>${right}</li>`;
-  const lbl = (r) => (r.label ? `<span class="lbl" style="--c:${tone(r.tone)}">${esc(r.label)}</span>` : "");
+  const lbl = (r) => `<span class="ck-lbls">${r.label ? `<span class="lbl" style="--c:${tone(r.tone)}">${esc(r.label)}</span>` : ""}${storyChip(r)}</span>`;
   $("[data-ck-live]").innerHTML = d.live?.length ? d.live.map((r) => li(r, `<small class="mut">${ago(r.startedAt)}</small>`)).join("") : '<li class="ck-empty">Nothing is being read right now.</li>';
   $("[data-ck-just]").innerHTML = d.just?.length ? d.just.map((r) => li(r, lbl(r))).join("") : '<li class="ck-empty">No checks yet.</li>';
   $("[data-ck-most]").innerHTML = d.mostChecked24h?.length ? d.mostChecked24h.map((r) => li(r, `${lbl(r)}<small class="cnt">${r.checks}</small>`)).join("") : '<li class="ck-empty">No checks in the last 24 hours.</li>';
@@ -202,7 +202,7 @@ function wireBoard() {
 const row = (r, extra = "") => {
   const name = r.symbol ? `$${esc(r.symbol)}` : short(r.address);
   const badge = r.score != null ? r.score : r.kind === "stock" ? "Stock" : r.kind === "major" ? "Major" : "–";
-  return `<li class="ck-row">${icon(r)}<a href="/check/${esc(r.address)}"><b>${name}</b><small>${esc(r.label || "")}${r.reason ? ` · ${esc(r.reason)}` : ""}</small><small>${short(r.address)} · ${ago(r.at)} ago${extra}</small></a><span class="ck-badge" style="--c:${tone(r.tone)}">${esc(badge)}</span></li>`;
+  return `<li class="ck-row">${icon(r)}<a href="/check/${esc(r.address)}"><b>${name}</b><small>${esc(r.label || "")}${r.story?.word ? ` · story ${esc(r.story.word.toLowerCase())} ${r.story.score}` : ""}${r.reason ? ` · ${esc(r.reason)}` : ""}</small><small>${short(r.address)} · ${ago(r.at)} ago${extra}</small></a><span class="ck-badge" style="--c:${tone(r.tone)}">${esc(badge)}</span></li>`;
 };
 async function loadDash() {
   let d; try { d = await (await fetch("/api/check")).json(); } catch { return; }
@@ -238,6 +238,8 @@ async function loadRecord() {
   box.innerHTML = (d.buckets || []).map((b) => `<div class="ck-rec-card" style="--c:${tone(b.tone)}"><h3>${esc(b.label)}</h3><span class="rng">score ${esc(b.band.replace("-", " to "))}</span>
     <dl><dt>Graded</dt><dd>${b.graded}</dd><dt>Went to zero</dt><dd>${b.graded ? `${b.wentToZero} (${n(b.zeroPct, "%")})` : "–"}</dd><dt>Median 24 h</dt><dd>${ch(b.median24h)}</dd><dt>Still watching</dt><dd>${b.watching}</dd></dl>
     ${b.smallSample ? `<p class="small">${b.graded ? `Only ${b.graded} graded: too few to read much into.` : "None graded yet."}</p>` : ""}</div>`).join("");
+  document.querySelector("[data-ck-rec-story]")?.remove();
+  if ((d.byStory || []).length) box.insertAdjacentHTML("afterend", `<div class="ck-rec-story" data-ck-rec-story><h3>By Story word</h3><table class="ck-table"><thead><tr><th>Story</th><th>Checked</th><th>Graded</th><th>Went to zero</th><th>Median 24 h</th></tr></thead><tbody>${d.byStory.map((x) => `<tr><td><span class="lbl st" style="--c:${tone(STORY_TONE[x.word] || "grey")}">${esc(x.word.toLowerCase())}</span></td><td>${x.tracked}</td><td>${x.graded}</td><td>${x.graded ? `${x.wentToZero} (${n(x.zeroPct, "%")})` : "–"}</td><td>${ch(x.median24h)}</td></tr>`).join("")}</tbody></table><p class="small">The same 24-hour grades as above, grouped by the Story word each check carried. A word with few grades says little yet.</p></div>`);
   const note = $("[data-ck-record-note]");
   if (note) note.textContent = `${d.note ? d.note + " " : ""}${d.rules || ""}`;
 }
@@ -261,6 +263,29 @@ function partHtml(p) {
   const lk = (p.links || []).map(linkA).join("");
   return `<li class="ck-part"><h3>${esc(p.name)}<small>weight ${p.weight}</small></h3><div><p>${esc(p.summary)}</p>${ev ? `<ul>${ev}</ul>` : ""}${lk ? `<div class="lk">${lk}</div>` : ""}</div><span class="ck-chip" style="--c:${p.status === "scored" ? tone(p.tone) : "var(--t-grey)"}">${chip}</span></li>`;
 }
+/* the Story score (29 Nov 2026): is the project what it says it is, beside the coin score */
+const STORY_TONE = { REAL: "good", "MOSTLY REAL": "good", "PARTLY REAL": "warn", UNPROVEN: "warn", HOLLOW: "bad", FAKE: "bad", SCAM: "bad" };
+const STORY_KIND = { pass: ["Seen", "var(--t-good)"], fail: ["False", "var(--t-bad)"], warn: ["Unclear", "var(--t-warn)"] };
+function storyCard(st) {
+  if (!st) return "";
+  const kick = '<p class="cv-kick">Story · is the project what it says it is?</p>';
+  if (st.status === "reading") return `<article class="cv-verdict cv-story" style="--tone:var(--t-grey)">${kick}<p class="ck-pending"><i></i>${esc(st.note || "Reading the website and the X account and trying the product. The Story score follows in a minute or two.")}</p></article>`;
+  if (st.status !== "scored") return `<article class="cv-verdict cv-story" style="--tone:var(--t-grey)">${kick}<p class="cv-story-none">${esc(sentence(st.why || "Not read."))}</p></article>`;
+  const c = tone(STORY_TONE[st.word] || "grey");
+  const lines = (st.checked || []).map((x) => { const k = STORY_KIND[x.status] || STORY_KIND.warn; const h = okHref(x.url); return `<li style="--c:${k[1]}"><span class="fk">${k[0]}</span><div><p>${esc(x.text)}</p>${h ? `<div class="lk"><a href="${esc(h)}" target="_blank" rel="noopener nofollow">${esc(h.replace(/^https:\/\/(www\.)?/, "").slice(0, 60))}</a></div>` : ""}</div></li>`; }).join("");
+  const held = (st.rules || []).map((w) => `<p class="cv-cap">Held down: ${esc(w)}.</p>`).join("");
+  const reads = (st.reads || []).length > 1 ? `<p class="cv-reads">${st.reads.length} independent reads: ${st.reads.map((x) => `${esc(x.word)} ${x.score}`).join(" · ")}. ${new Set(st.reads.map((x) => x.word)).size > 1 ? "They differed: the score is their mean." : "They agreed."}</p>` : "";
+  const trail = (st.trail || []).map((t) => `<li>${esc(t.tool.replace("_", " "))}: <code>${esc(String(t.url || t.address || t.repo || "").slice(0, 80))}</code></li>`).join("");
+  return `<article class="cv-verdict cv-story" style="--tone:${c}">${kick}
+    <div class="cv-scores one"><div class="cv-total"><span>Story score</span><b style="color:${c}">${st.score}<small>/100</small></b><span class="lbl" style="--c:${c}">${esc(st.word)}</span>${st.core ? `<p><span class="cv-core">Core claim</span> ${esc(sentence(st.core))}</p>` : ""}</div></div>
+    <h3 class="cv-sentence cv-story-head">${esc(sentence(st.headline))}</h3>${reads}${held}
+    ${lines ? `<ul class="cv-flist">${lines}</ul>` : ""}
+    ${trail ? `<details class="cv-parts"><summary>What Troya opened and read (${(st.trail || []).length})</summary><ul class="cv-trail">${trail}</ul></details>` : ""}
+    <p class="ck-note">Read by an AI judge with tools: the site in a real browser, the X account, the contracts and repos it names. Copies, borrowed names, claims the chain contradicts, coins that can't be sold and pulled liquidity are ruled in code. ${st.at ? `Read ${ago(st.at)} ago.` : ""}</p></article>`;
+}
+let storyTries = 0;
+// the Story word beside a coin in the lists ("Story partly real 50"), when one was read
+const storyChip = (r) => (r.story?.word ? `<span class="lbl st" style="--c:${tone(STORY_TONE[r.story.word] || "grey")}" title="Story score: is the project what it says it is">${esc(r.story.word.toLowerCase())} ${r.story.score}</span>` : "");
 const sentence = (s) => { const t = String(s || "").trim(); return t ? t.replace(/^./, (c) => c.toUpperCase()).replace(/[^.!?]$/, (c) => `${c}.`) : ""; };
 function showCoin(r) {
   coinBox.hidden = false;
@@ -269,7 +294,7 @@ function showCoin(r) {
   const page = `https://troya.codes/check/${r.address}`;
   const k = r.coin || {};
   const capped = (r.caps || [])[0];
-  const xText = r.score != null ? `${xCash(r)} on Troya Check: ${r.label.toLowerCase()} (${r.score}/100).` : `${name} on Troya Check: ${r.label}.`;
+  const xText = r.score != null ? `${xCash(r)} on Troya Check: ${r.label.toLowerCase()} (${r.score}/100)${r.story?.status === "scored" ? `, story ${r.story.word.toLowerCase()} (${r.story.score}/100)` : ""}.` : `${name} on Troya Check: ${r.label}.`;
   const since = r.sinceFirstCheck?.change != null && r.history?.length > 1 ? `${pct(r.sinceFirstCheck.change)} <small>since first check ${ago(r.sinceFirstCheck.at)} ago</small>` : "";
   const f = r.findings || [];
   const count = (kd) => f.filter((x) => x.kind === kd).length;
@@ -305,11 +330,12 @@ function showCoin(r) {
           <p class="cv-kick">Troya Check · checked ${ago(r.checkedAt)} ago${r.partial ? " · some parts still reading" : ""}</p>
           <h2 class="cv-sentence">${esc(sentence(r.headline || r.label))}</h2>
           <div class="cv-scores${scored ? "" : " one"}">
-            <div class="cv-total"><span>Total score</span><b style="color:${tone(r.tone)}">${scored ? r.score : "–"}<small>${scored ? "/100" : ""}</small></b><span class="lbl" style="--c:${tone(r.tone)}">${esc(r.label)}</span><p>${scored ? "Weighted from every part read, then capped by the most serious finding." : esc(r.headline || "")}</p>${scored && r.basis ? basisLine(r) : ""}${r.dispute ? disputeLine(r.dispute) : ""}</div>
+            <div class="cv-total"><span>${r.story ? "Coin score" : "Total score"}</span><b style="color:${tone(r.tone)}">${scored ? r.score : "–"}<small>${scored ? "/100" : ""}</small></b><span class="lbl" style="--c:${tone(r.tone)}">${esc(r.label)}</span><p>${scored ? "Weighted from every part read, then capped by the most serious finding." : esc(r.headline || "")}</p>${scored && r.basis ? basisLine(r) : ""}${r.dispute ? disputeLine(r.dispute) : ""}</div>
             ${scored ? gauge("Exit", sub.exit, sub.exitWord ? sub.exitWord[0].toUpperCase() + sub.exitWord.slice(1) : "", ["blocked", "risky", "clear"], sub.exitLine) + gauge("Holders", sub.holders, sub.holdersWord ? sub.holdersWord[0].toUpperCase() + sub.holdersWord.slice(1) : "", ["rigged", "concentrated", "spread"], sub.holdersLine) : ""}
           </div>
           ${capped && scored ? `<p class="cv-cap">Capped at ${capped.at}: ${esc(capped.why)}.</p>` : ""}
         </article>
+        ${storyCard(r.story)}
         ${f.length ? `<section class="cv-find"><div class="cv-find-h"><h3>Findings <small>${f.length}</small></h3><span class="cv-counts">${["risk", "missing", "works", "info"].filter(count).map((kd) => `<i style="--c:${KIND[kd][1]}"></i>${KIND[kd][0]} ${count(kd)}`).join("")}</span></div><ul class="cv-flist">${findings}</ul></section>` : ""}
         ${r.changes?.length ? `<p class="cv-change"><b>What would change this</b>${esc(sentence(r.changes.length > 1 ? `${r.changes.slice(0, -1).join(", ")} or ${r.changes.at(-1)}` : r.changes[0]))}</p>` : ""}
         ${(r.parts || []).length ? `<details class="cv-parts"><summary>Every part, its weight and its evidence</summary><ul class="ck-parts">${r.parts.map(partHtml).join("")}</ul></details>` : ""}
@@ -326,6 +352,7 @@ function showCoin(r) {
       </aside>
     </div>
   </div>`;
+  if (r.story?.status === "reading" && storyTries < 14) { storyTries++; setTimeout(() => refresh(), 15_000); }
   coinBox.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", async (e) => { const v = e.currentTarget.dataset.copy; try { await navigator.clipboard.writeText(v); toast("Address copied", "ok"); } catch { toast(v); } }));
   coinBox.querySelector("[data-share]")?.addEventListener("click", async () => {
     if (navigator.share) { try { await navigator.share({ title: document.title, url: page }); return; } catch (e) { if (e?.name === "AbortError") return; } }

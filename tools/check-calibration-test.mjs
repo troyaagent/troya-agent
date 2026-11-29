@@ -103,7 +103,7 @@ await t("wording reaches the score's reasons and evidence", () => {
 
 await t("wording: no brackets inside brackets in the fee line, and Heel's headline is its first clause", () => {
   const g = C.gatePart(gate({ fee: ck("fee", "fail", "48.33% (half of a small round trip)", "Fees and taxes") }), A);
-  assert.equal(g.short, "Fees and taxes are too high (48.33%, half of a small round trip).");
+  assert.equal(g.short, "Fees and taxes are high (48.33%, half of a small round trip).");
   const h = C.heelPart({ kind: "coin", severity: "high", partial: false, heel: "Heel: its $224.35M market cap is backed by only $15.5k of real money (ETH) in its pools: At most 0.007% of it could ever be sold", facts: [] }, A);
   assert.equal(h.short, "Its $224.35M market cap is backed by only $15.5k of real money.");
   assert.match(h.summary, /At most 0\.007%/, "the page keeps the whole finding");

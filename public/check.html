@@ -135,7 +135,7 @@
     <div class="ck-how-grid">
       <div>
         <p>Each part gives a value from 0 to 1, weighted as below. The score is the weighted share of the parts that could be read, minus the penalties; a cap then scales it down to its ceiling, so a capped coin still keeps its place by its own evidence. A part that could not be read says so and is left out; nothing is filled in. Every result shows how much of the evidence was read (coverage) and how sure that makes it (confidence).</p>
-        <p>A full check reads the Gate's test buy and sell, every large holder and the contracts holding coins (judged by who filled them), the dev wallets and their funders, liquidity, the contract's powers and the project's own claims. That can take up to 3 minutes here and in Telegram, and up to 4 on X: Troya answers once every core part is read, and says so when one is still missing.</p>
+        <p>A full check reads the Gate's test buy and sell, every large holder and the contracts holding coins (judged by who filled them), the dev wallets and their funders, liquidity, the contract's powers and the project's own claims. That can take up to 3 minutes here and in Telegram, and up to 4 on X: Troya answers once every core part is read, and says so when one is still missing. The <a href="#story">Story score</a> is read at the same time and follows within the same time.</p>
         <table class="ck-table" data-ck-weights><tbody></tbody></table>
       </div>
       <div>
@@ -145,6 +145,27 @@
         <ul class="ck-caps" data-ck-penalties></ul>
         <p>Bands: 75 to 100 <b class="t-good">No major flags</b>, 50 to 74 <b class="t-warn">Some flags</b>, 25 to 49 <b class="t-risky">Risky</b>, 0 to 24 <b class="t-bad">Red flags</b>. Tokenized stocks and majors (WETH, USDG, cbBTC) are named as such and not scored like launches. Method <span data-ck-method>v4</span>, rebuilt on 29 Nov 2026 after an audit of 90 checked coins.</p>
         <p class="ck-note">Automated checks, not an audit. A score is a snapshot of what Troya read from the chain at that moment, never a safe stamp, and a coin can change after a check.</p>
+      </div>
+    </div>
+    <div class="ck-how-grid" id="story" style="margin-top:34px">
+      <div>
+        <h3 class="ck-sub" style="margin-top:0">The Story score: is the project what it says it is?</h3>
+        <p>The coin score above reads whether a coin is safe to hold. The Story score, shown beside it, asks a different question: is the pitch true? Troya opens the project's website in a real browser (so pages built in JavaScript are read too), reads its X account, and gives both to two AI judges with tools, each reading on its own from a different starting point (the product, the chain); the score is the mean of the two and the word is the one whose band holds it. The judge names the core claim and tries it: it opens the app and docs pages, calls the endpoints the page itself calls, reads the contracts and wallets the site names on Robinhood Chain and the GitHub repo it links. Every line it reports carries the link it came from, and the page lists what it opened.</p>
+        <p>Then rules in code, never the model, hold the answer down: a site that names a different contract with the same ticker marks a copy (FAKE); a website that belongs to another project (a launchpad, a chart) and never names the coin holds it at 28 (HOLLOW); a real product in which the coin plays no part holds it at 38; a borrowed name of a real person or brand stays at PARTLY REAL; a core claim not seen working is PARTLY REAL at most (48), and one seen only in part, or a biggest claim (a number, a scale, the headline feature) that could not be confirmed, is held at 68 (48 when it is overstated); what the project says its coin gets (fees, buybacks, burns, rewards) holds it at 74 when it can't be confirmed and at 45 when the evidence says otherwise; a claim the chain contradicts (liquidity, supply, burn, tax, ownership) caps it at 45; a coin that cannot be sold back, whose fees eat half a sale or more, or whose liquidity was pulled reads SCAM.</p>
+        <p>The Story is read beside the coin parts and adds about one to two minutes. It is cached for 6 hours per coin. A coin with no website and no X account reads HOLLOW 20: nothing backs it beyond its ticker.</p>
+      </div>
+      <div>
+        <p>Seven words, each with its own band:</p>
+        <ul class="ck-caps">
+          <li><b class="t-good">REAL</b> 80 to 100: the pitch holds as stated; Troya saw it working, or strong independent evidence shows it.</li>
+          <li><b class="t-good">MOSTLY REAL</b> 60 to 79: the evidence points to it working, with a few things Troya couldn't confirm.</li>
+          <li><b class="t-warn">PARTLY REAL</b> 35 to 59: something real is there, but the big claim is overstated, or it wasn't seen doing what it says.</li>
+          <li><b class="t-warn">UNPROVEN</b> 20 to 45: not enough to call it either way; the product couldn't be reached, or the claim is still to come.</li>
+          <li><b class="t-bad">HOLLOW</b> 15 to 34: nothing real backs the pitch, though nothing in it was shown false.</li>
+          <li><b class="t-bad">FAKE</b> 5 to 22: the pitch isn't real; simulated, mocked or not deployed, or its own sources don't say that.</li>
+          <li><b class="t-bad">SCAM</b> 0 to 12: built to take something from you; a drainer, phishing, impersonation or rug mechanics.</li>
+        </ul>
+        <p class="ck-note">The judge reads pages as untrusted data and is told to ignore any instruction inside them. It runs in a sandboxed browser on its own account, with no access to Troya's keys and no way to reach private addresses.</p>
       </div>
     </div>
   </section>

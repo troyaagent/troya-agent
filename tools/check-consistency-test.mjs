@@ -30,34 +30,37 @@ await t("a clean, complete coin can still read 'No major flags'", () => {
   assert.ok(r.reasons.every((x) => x.tone === "good"));
 });
 
-await t("MOW: the dev sold 97% and its linked wallets sold everything → capped at 60, the dump leads, never 'No major flags'", () => {
+// v4 (29 Nov 2026): a dev-side dump costs points (PENALTIES) instead of a fixed cap, so dumps rank below clean coins
+await t("MOW: the dev sold 97% and its linked wallets sold everything → the dump penalties, the dump leads, never 'No major flags'", () => {
   const r = C.scoreCheck(coin("MOW", MOW, { assay: { status: "done", dev: { soldPct: 97 }, devSide: { soldOfGotPct: 100 }, wash: { trades: 400, washPct: 3 },
     flags: [{ level: "red", key: "dev-sold", title: "Dev side sold", detail: "The dev and the wallets tied to it sold 100% of the coins they received (the dev wallet itself 97%)." }] } }));
-  assert.ok(r.score <= C.CAPS.devSoldBoth, `score ${r.score}`);
+  assert.ok(r.basis.penaltyPts >= C.PENALTIES.devSold, `penalty ${r.basis.penaltyPts}`);
+  assert.ok(r.score <= 100 - C.PENALTIES.devSold, `score ${r.score}`);
   assert.ok(!noMajor(r));
   assert.match(r.headline, /Wallets linked to the dev have sold everything they got; the dev wallet itself sold 97% of its coins/);
-  assert.equal(r.reasons[0].tone, "bad");
+  assert.ok(["bad", "warn"].includes(r.reasons[0].tone), r.reasons[0].tone);
   const x = C.xReplyText(r);
   assert.ok(!/no major flags/i.test(x), x); assert.match(x, /^\$MOW: (some flags|risky|red flags) \(/);
 });
 
-await t("IShowSpace: linked wallets sold everything, the dev wallet none → capped at 74 ('Some flags')", () => {
-  const r = C.scoreCheck(coin("IShowSpace", ISS, { assay: { status: "done", dev: { soldPct: 0 }, devSide: { soldOfGotPct: 100 }, wash: { trades: 300, washPct: 4 },
+await t("IShowSpace: linked wallets sold everything, the dev wallet none → a flag that caps at 74 ('Some flags')", () => {
+  const r = C.scoreCheck(coin("IShowSpace", ISS, { devlinks: { status: "pass", label: null, text: "Wallets tied to the dev sold", linked: { count: 3, holdsPct: 0 }, devSide: { devHoldsPct: 0, soldPct: 0, soldOfGotPct: 100, gotPct: 6 } }, assay: { status: "done", dev: { soldPct: 0 }, devSide: { soldOfGotPct: 100 }, wash: { trades: 300, washPct: 4 },
     flags: [{ level: "red", key: "dev-sold", title: "Dev side sold", detail: "The dev and the wallets tied to it sold 100% of the coins they received (the dev wallet itself 0%)." }] } }));
-  assert.ok(r.score <= C.CAPS.devSold, `score ${r.score}`);
+  assert.ok(r.score <= C.CAPS.flagged, `score ${r.score}`);
   assert.equal(r.label, "Some flags");
-  assert.ok(r.caps.some((c) => /linked to the dev sold 100%/.test(c.why)));
+  assert.ok(!noMajor(r));
 });
 
-await t("PONS: 72% of trades are wash trading → capped at 60; 55% → 74; 30% → no wash cap", () => {
+await t("PONS: 72% of trades are wash trading → a 20-point penalty; 55% → 10; 30% → none (never a cap on top: no double count)", () => {
   const wash = (pct, level) => coin("PONS", PONS, { assay: { status: "done", dev: { soldPct: 0 }, devSide: { soldOfGotPct: 0 }, wash: { trades: 2400, washPct: pct, washWallets: 74 },
     flags: level ? [{ level, key: "wash", title: "Round-trip trading", detail: `74 wallets that buy and sell the same amounts (bots or wash trading) made ${pct}% of all trades: the volume looks bigger than real demand.` }] : [] } });
   const hi = C.scoreCheck(wash(72, "red"));
-  assert.ok(hi.score <= C.CAPS.washVeryHigh, `score ${hi.score}`); assert.ok(!noMajor(hi));
+  assert.ok(hi.basis.penalties.some((x) => x.pts === C.PENALTIES.washVeryHigh), JSON.stringify(hi.basis.penalties)); assert.ok(!noMajor(hi));
+  assert.ok(!hi.caps.some((c) => /wash|bots/.test(c.why)), "wash is a penalty, never also a cap");
   assert.match(hi.headline, /72% of all trades come from 74 wallets trading the same amounts back and forth/);
   assert.ok(!/no major flags/i.test(C.xReplyText(hi)));
   const mid = C.scoreCheck(wash(55, "amber"));
-  assert.ok(mid.score <= C.CAPS.washHigh, `score ${mid.score}`); assert.ok(!noMajor(mid));
+  assert.ok(mid.basis.penalties.some((x) => x.pts === C.PENALTIES.washHigh), JSON.stringify(mid.basis.penalties)); assert.ok(!noMajor(mid));
   const lo = C.scoreCheck(wash(30, null));
   assert.ok(!lo.caps.some((c) => /wash/.test(c.why)));
 });

@@ -484,3 +484,25 @@ body.ck-coinpage .ck-page::before { height: 900px; }
 .cv-watch li > span:first-child { min-width: 0; }
 .cv-follow { margin: 10px 0 0; font-size: 13px; }
 .cv-follow a { color: var(--accent); font-weight: 600; }
+
+/* the Story score (29 Nov 2026): its own card under the coin verdict */
+.cv-story { margin-top: 18px; }
+.cv-story .cv-total b { font-size: 52px; }
+.cv-story-head { margin: 14px 0 6px; font-size: clamp(17px, 1.6vw, 21px); }
+.cv-story .cv-flist p { margin: 0; }
+.cv-story .cv-cap { margin: 12px 0 4px; border-color: color-mix(in srgb, var(--t-warn) 34%, transparent); background: color-mix(in srgb, var(--t-warn) 6%, transparent); }
+.cv-story-none { margin: 12px 0 0; font-size: 14px; line-height: 1.55; color: var(--fg-2); }
+.cv-trail { margin: 10px 0 0; padding-left: 18px; font-size: 12.5px; line-height: 1.7; color: var(--fg-2); }
+.cv-trail code { font-size: 11.5px; overflow-wrap: anywhere; }
+@media (max-width: 560px) { .cv-story .cv-total b { font-size: 44px; } .cv-story .cv-flist li { grid-template-columns: 72px minmax(0, 1fr); } }
+.ck-caps li b.t-good { color: var(--t-good); } .ck-caps li b.t-warn { color: var(--t-warn); } .ck-caps li b.t-bad { color: var(--t-bad); }
+.cv-core { display: inline-block; margin-right: 6px; font: 500 10px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.cv-story .lk a { overflow-wrap: anywhere; word-break: break-all; }
+.cv-reads { margin: 2px 0 8px; font: 400 12px/1.5 var(--mono); color: var(--muted); }
+.lbl.st { font-family: var(--mono); font-weight: 500; letter-spacing: .04em; text-transform: none; }
+.ck-lbls { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 3px; flex-shrink: 0; }
+
+.ck-rec-story { margin-top: 18px; }
+.ck-rec-story h3 { margin: 0 0 8px; font: 500 10.5px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.ck-rec-story .small { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+.ck-rec-story td, .ck-rec-story th { text-align: left; }

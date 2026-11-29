@@ -44,6 +44,8 @@ export async function spend(kind, n = 1) {
   return ok;
 }
 async function left(kind) { const u = await usage(); return CAPS[kind] - (u[kind] || 0); }
+/** What is left of today's budget of one kind (reads, posts, search, users): readers that can do without X step aside early. */
+export const budgetLeft = (kind) => (store ? left(kind) : Promise.resolve(0));
 async function usage() { const u = await store.readJson("x-usage.json", {}); return u.day === today() ? u : { day: today(), reads: 0, posts: 0, search: 0, users: 0 }; }
 
 async function xApi(path, { token, method = "GET", body } = {}) {
@@ -561,7 +563,23 @@ export async function searchRecent(query, max = 20) {
   return v;
 }
 
+// profiles are kept 12 hours on disk (29 Nov 2026: the "users" budget of 100 a day ran low, and every restart emptied the memory)
+const PROFILE_TTL = 12 * 3600e3;
 export async function userProfile(username) {
+  const k = lc(username);
+  const kept = store ? await store.readJson("x-profiles.json", {}).catch(() => ({})) : {};
+  if (kept?.[k] && Date.now() - kept[k].at < PROFILE_TTL) return kept[k].v;
+  const v = await userProfileLive(username);
+  if (v && store) await store.update("x-profiles.json", {}, (c) => { c[k] = { at: Date.now(), v }; const ks = Object.keys(c); for (const x of ks.slice(0, Math.max(0, ks.length - 3000))) delete c[x]; return c; }).catch(() => {});
+  return v;
+}
+/** A profile kept from the last 12 hours, or null (never a call to X). */
+export async function keptProfile(username) {
+  const kept = store ? await store.readJson("x-profiles.json", {}).catch(() => ({})) : {};
+  const h = kept?.[lc(username)];
+  return h && Date.now() - h.at < PROFILE_TTL ? h.v : null;
+}
+async function userProfileLive(username) {
   const bot = await botTokens();
   if (!bot?.access || !/^[A-Za-z0-9_]{1,15}$/.test(String(username || "")) || !(await spend("users"))) return null;
   const p = await xApi(`/2/users/by/username/${username}?user.fields=created_at,public_metrics,description,url,entities,protected`, { token: bot.access });
@@ -569,7 +587,7 @@ export async function userProfile(username) {
   if (!u) return null;
   let bio = String(u.description || "");
   for (const x of u.entities?.description?.urls || []) if (x.url && x.expanded_url) bio = bio.split(x.url).join(x.expanded_url);
-  return { handle: u.username, name: u.name, bio, followers: u.public_metrics?.followers_count || 0, following: u.public_metrics?.following_count || 0, posts: u.public_metrics?.tweet_count || 0, created: u.created_at || null, website: u.entities?.url?.urls?.[0]?.expanded_url || u.url || null, protected: !!u.protected };
+  return { id: u.id, handle: u.username, name: u.name, bio, followers: u.public_metrics?.followers_count || 0, following: u.public_metrics?.following_count || 0, posts: u.public_metrics?.tweet_count || 0, created: u.created_at || null, website: u.entities?.url?.urls?.[0]?.expanded_url || u.url || null, protected: !!u.protected };
 }
 // Sentry Autopilot's optional X check (autopilot-rules.mjs; community request, 24 Nov 2026): is the coin's own X account
 // verified, and does it show the coin's contract address? The cheapest reads first: ONE user lookup (the "users" budget)
@@ -664,6 +682,27 @@ export async function recentAddresses(userId) {
 async function parentText(t) { return (await parentPost(t))?.text || null; }
 // the replied-to post (or, with { quoted: true }, the quoted one) with its author's handle, so "@Troyaagent check" under a
 // project's post that shows no contract can check the project's own account (28 Nov 2026)
+/** An account's newest own posts by its user id, on the app token and the "reads" budget (Troya Check's claims reader: the
+ *  "search" budget is 30 a day and ran out by mid-morning on 29 Nov 2026). → { posts: [{ id, text, created }] } or null. */
+export async function userTimeline(userId, max = 10) {
+  if (!/^\d{1,25}$/.test(String(userId || "")) || !process.env.X_BEARER_TOKEN || !(await spend("reads"))) return null;
+  const r = await fetch(`${API}/2/users/${userId}/tweets?max_results=${Math.max(5, Math.min(20, max))}&exclude=retweets,replies&tweet.fields=created_at,entities`, { headers: { authorization: `Bearer ${process.env.X_BEARER_TOKEN}` }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
+  const j = r?.ok ? await r.json().catch(() => null) : null;
+  if (!j) return null;
+  return { posts: (j.data || []).map((t) => { let text = String(t.text || ""); for (const x of t.entities?.urls || []) if (x?.url && x.expanded_url) text = text.split(x.url).join(x.expanded_url); return { id: t.id, text, created: t.created_at || null }; }) };
+}
+/** One public post by id (Troya Check's Story judge reads a post a project's site quotes), on the app token and the "reads"
+ *  budget; never the bot's own sign-in. → { id, author, text, created, likes, reposts } or null. */
+export async function readPostById(id) {
+  if (!/^\d{5,25}$/.test(String(id || "")) || !process.env.X_BEARER_TOKEN || !(await spend("reads"))) return null;
+  const r = await fetch(`${API}/2/tweets/${id}?tweet.fields=text,entities,created_at,public_metrics&expansions=author_id&user.fields=username,name,verified`, { headers: { authorization: `Bearer ${process.env.X_BEARER_TOKEN}` }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
+  const j = r?.ok ? await r.json().catch(() => null) : null;
+  if (!j?.data) return r && !r.ok ? { missing: r.status } : null;
+  let text = String(j.data.text || "");
+  for (const x of j.data.entities?.urls || []) if (x?.url && x.expanded_url) text = text.split(x.url).join(x.expanded_url);
+  const u = (j.includes?.users || []).find((x) => x.id === j.data.author_id) || {};
+  return { id: j.data.id, author: u.username || null, authorName: u.name || null, verified: !!u.verified, text, created: j.data.created_at || null, likes: j.data.public_metrics?.like_count ?? null, reposts: j.data.public_metrics?.retweet_count ?? null };
+}
 export async function parentPost(t, { quoted = false } = {}) {
   const ref = (t.referenced_tweets || []).find((x) => x.type === "replied_to") || (quoted ? (t.referenced_tweets || []).find((x) => x.type === "quoted") : null);
   const pid = ref?.id;

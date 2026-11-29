@@ -450,7 +450,7 @@ export function claimsPart(cl) {
   const where = ok.map((x) => (x.kind === "website" ? `its website (${hostOf(x.url)})` : "its X posts")).join(" and ");
   if (!ok.length) return notRead(p, `Not read: ${srcs.map((x) => `${x.kind === "website" ? `the website (${hostOf(x.url) || x.url})` : "X"}: ${x.why || "no answer"}`).join("; ")}.`);
   const v = (cl.verified || []).filter((c) => c && c.quote && c.url);
-  if (!v.length) return notApplicable(p, `No checkable claim found on ${where}${cl.model ? "" : " (fixed patterns only: the reader model is off)"}.`);
+  if (!v.length) return notApplicable(p, `No checkable claim found on ${where}${cl.model ? "" : " (fixed patterns only: the AI reader gave no answer this time)"}.`);
   p.claims = v.map((c) => ({ type: c.type, name: CLAIM_TYPE_NAMES[c.type] || c.type, quote: c.quote, url: c.url, status: c.status, evidence: c.evidence, link: c.link || null }));
   p.evidence = v.map((c) => ({ status: c.status === "proven" ? "pass" : c.status === "contradicted" ? "fail" : "warn", label: `${CLAIM_TYPE_NAMES[c.type] || c.type}, ${c.status}`, text: `"${c.quote}" (${hostOf(c.url)}). ${noDot(c.evidence)}` }));
   const n = (st) => v.filter((c) => c.status === st).length;
@@ -521,7 +521,9 @@ export function whatWouldChange(parts) {
 function coinFacts(f) {
   const t = f.token || {};
   const dev = f.devlinks?.dev?.[0]?.wallet || f.assay?.dev?.wallets?.[0] || null;
-  return { launchpad: t.launchpad || null, website: t.website || null, x: t.twitter || null, telegram: t.telegram || null, mcapUsd: t.mcapUsd ?? null, priceUsd: t.priceUsd ?? null,
+  // the links the token contract keeps (a Pons token's socials(), read by the claims reader) when the listing has none
+  const oc = f.claims?.onchain || {};
+  return { launchpad: t.launchpad || null, website: t.website || oc.website || null, x: t.twitter || oc.twitter || null, telegram: t.telegram || oc.telegram || null, mcapUsd: t.mcapUsd ?? null, priceUsd: t.priceUsd ?? null,
     change1h: t.change1h ?? null, change24h: t.change24h ?? null, volume24hUsd: t.volume24hUsd ?? null, liquidityUsd: t.realLiquidityUsd ?? t.liquidityUsd ?? null, holders: t.holders ?? null,
     bornAt: f.bornAt || t.bornAt || null, dev: dev ? String(dev) : null };
 }
@@ -579,6 +581,9 @@ export function scoreCheck(f) {
   // a cap sets the ceiling; under it a coin keeps its place by its own evidence instead of sitting on the cap (v4)
   // (monotonic: every capped coin is scaled by the same factor, so more evidence never ranks lower)
   if (s != null && caps.length) s = Math.round((caps[0].at * s) / 100);
+  // a real penalty (a dev dump, wash trading, an active fee setter: 10 points or more) keeps the coin out of "No major flags"
+  // (v4.1, 29 Nov 2026: with those caps turned into penalties, MOW's 97% dev sale and PONS's 72% wash trades read "No major flags")
+  if (s != null && penaltyPts >= 10 && s > CAPS.flagged) s = CAPS.flagged;
   const enough = W >= MIN_READ_WEIGHT || (gate.status === "scored" && W >= MIN_READ_WITH_GATE);
   if (!enough) s = null;
   let band = bandOf(s);
@@ -603,7 +608,9 @@ export function scoreCheck(f) {
     // Buy only after a passed Gate, and never while Ring Radar is red or the dev side fails (the Gate's own result is kept
     // 10 minutes, so a ring or dev-side read that finished after it still counts here; Swap runs the Gate again anyway)
     gatePassed: gate.status === "scored" && !gate.cap && !gate.noSellRoute && (f.gate?.word === "passed" || f.gate?.word === "notes")
-      && !parts.some((p) => (p.key === "ring" || p.key === "devside") && p.status === "scored" && p.value === 0),
+      && !parts.some((p) => (p.key === "ring" || p.key === "devside") && p.status === "scored" && p.value === 0)
+      // and never over liquidity that was pulled or that the dev can still pull (29 Nov 2026: MOW showed Buy after a 94% pull)
+      && !caps.some((c) => (c.part === "market" && /pulled/i.test(c.why || "")) || /pulled liquidity|pull the pool/i.test(c.why || "")),
   };
 }
 
@@ -691,6 +698,7 @@ export async function troyaCheck(address, { via = "web", by = null, record = tru
   if (!isAddress(String(address || ""))) throw new HttpError(400, "Paste a token address on Robinhood Chain (0x + 40 hex characters).");
   const A = getAddress(String(address).toLowerCase());
   const k = lc(A);
+  if (STORY_VIAS.has(via)) kickStory(A, (hints || []).slice(0, 6));
   // again: read once more past a cached partial answer (the parts that finished since are cache hits in their own modules)
   let res = again && (cached(A)?.partial || !settled(cached(A))) ? null : cached(A), fresh = false;
   if (!res) {
@@ -707,7 +715,52 @@ export async function troyaCheck(address, { via = "web", by = null, record = tru
   // a coin whose liquidity was pulled is kept even when the re-read is incomplete (CINU 0x3c6f still showed 74 after its pull)
   const pulledNow = (res?.caps || []).some((c) => c.part === "market" && /pulled/i.test(c.why || ""));
   if (record && store && (complete(res) || (pulledNow && res.score != null)) && (fresh || via === "x" || via === "telegram")) await saveRow(res, via, by).catch((e) => console.warn("[check] save", e.message));
-  return { ...res, cached: !fresh };
+  return { ...res, story: await storyFor(A, res).catch(() => null), cached: !fresh };
+}
+
+/* ---------- the Story score (story.mjs, 29 Nov 2026): is the project what it says it is ----------
+ * Read beside the coin parts, for checks a person asked for (X, Telegram, the web, the API, MCP), never for Check Watch's own
+ * re-reads. Cached 6 hours per coin; while it is being read the answer carries { status: "reading" }. */
+const STORY_VIAS = new Set(["x", "telegram", "web", "api", "mcp"]);
+const STORY_ON = process.env.STORY_OFF !== "1";
+const kicking = new Set();
+function kickStory(A, hints = []) {
+  const k = lc(A);
+  if (!STORY_ON || kicking.has(k)) return;
+  kicking.add(k);
+  (async () => {
+    const S = await import("./story.mjs");
+    if (S.storyCached(A) || S.storyReading(A)) return;
+    const [R, M, CC] = await Promise.all([import("./robinhood.mjs"), import("./market.mjs"), import("./checkclaims.mjs")]);
+    const [meta, tok] = await Promise.all([R.tokenMeta(A).catch(() => null), M.getRobinhoodToken(A).then((x) => x?.token || x).catch(() => null)]);
+    if (!meta?.symbol || M.majorOf?.(A) || M.isStock?.(A)) return;
+    const cl = await CC.readClaims(A, { token: tok, hints });
+    const born = Number(tok?.bornAt) || null;
+    await S.readStory(A, { coin: { name: tok?.name || meta.name, symbol: tok?.symbol || meta.symbol, launchpad: tok?.launchpad || tok?.dex || null, ageDays: born ? Math.round((Date.now() - born) / 864e5) : null }, claims: cl });
+  })().catch((e) => console.warn("[story]", e.message)).finally(() => kicking.delete(k));
+}
+const storyBusy = async (A) => kicking.has(lc(A)) || (await import("./story.mjs").then((S) => S.storyReading(A)).catch(() => false));
+/** The latest Story per coin for the lists (stories.json, kept by story.mjs) → { word, score } or null. */
+async function storyMap() { try { return store ? await store.readJson("stories.json", {}) : {}; } catch { return {}; } }
+const storyBrief = (r, sm) => { const s = r.story || sm?.[lc(r.address)]; return s?.word && s.score != null ? { word: s.word, score: s.score } : null; };
+/** The Story for one answer: the cached read with the coin side's rules over it, "reading", or null. */
+export async function storyFor(A, res) {
+  if (!STORY_ON || !res || res.kind !== "coin") return null;
+  const S = await import("./story.mjs").catch(() => null);
+  const s = S?.storyCached(A) || (await S?.storyFromDisk?.(A).catch(() => null));
+  if (!s) return (await storyBusy(A)) ? { status: "reading", note: "Troya is reading the website and the X account and trying the product. The Story score follows in a minute or two." } : null;
+  const claimsPart = (res.parts || []).find((p) => p.key === "claims") || null;
+  // rug mechanics on the coin side make the story a SCAM: a test sell that failed, or a transfer tax that takes half a sale or
+  // more. Not the Gate's round-trip "fees and taxes" (on a thin pool it includes the price impact: GMEC read 87% with a working
+  // sell) and not "no route sells it back" (a routing gap, not a honeypot: OLT)
+  const pctIn = (t) => Math.max(0, ...(String(t || "").match(/\d+(?:\.\d+)?(?=%)/g) || []).map(Number));
+  const gateEv = ((res.parts || []).find((p) => p.key === "gate")?.evidence || []);
+  const taxLine = gateEv.find((e) => /transfer tax/i.test(e.label || ""));
+  const taxTrap = taxLine && pctIn(taxLine.text) >= 50 ? `about ${pctIn(taxLine.text).toFixed(0)}% of every transfer is taken as tax` : null;
+  const sellFail = !!res.notSellable || (res.caps || []).some((c) => c.part === "gate" && /test sell failed|could not be sold|sell.*(fails|failed|reverts)/i.test(c.why || "") && !/not read|no route/i.test(c.why || ""));
+  const unsellable = sellFail ? true : taxTrap || false;
+  const pulled = (res.caps || []).some((c) => c.part === "market" && /pulled/i.test(c.why || ""));
+  return S.storyWithCoin(s, { claimsPart, unsellable, pulled, coinScore: res.score ?? null });
 }
 
 /* ---------- the web: a cold coin is "reading", never "not enough read" on a first visit ---------- */
@@ -745,10 +798,12 @@ export function webRun(A) {
 export async function webAnswer(address, waitMs = 8000) {
   if (!isAddress(String(address || ""))) throw new HttpError(400, "Paste a token address on Robinhood Chain (0x + 40 hex characters).");
   const A = getAddress(String(address).toLowerCase());
+  kickStory(A);
   const run = webRun(A);
   const t0 = Date.now();
   while (!run.done && !settled(run.res) && Date.now() - t0 < waitMs) await sleep(250);
-  const r = run.res;
+  // the cached coin answer carries no Story (it is read on its own clock): the latest one is attached on every answer
+  const r = run.res && run.res.kind === "coin" ? { ...run.res, story: await storyFor(A, run.res).catch(() => null) } : run.res;
   if (run.error && !r) throw run.error;
   if (settled(r)) return publicResult(await enrich(r));
   // the budget is spent: the answer stands only when the Gate was read; otherwise the page keeps saying "still reading"
@@ -770,6 +825,11 @@ export async function checkForChat(address, { via = "telegram", by = null, hints
     r = await troyaCheck(address, { via, by, hints, record: false, fresh: true, waitMs: Math.max(3000, Math.min(end - Date.now() - 500, firstWaitMs)) });
     onResult?.(r);
   }
+  // the Story is read beside the coin parts: wait for it inside the same budget once the coin side is complete
+  if (complete(r) && r.story?.status === "reading") {
+    for (let i = 0; i < 60 && end - Date.now() > 2500 && r.story?.status === "reading"; i++) { await sleep(2000); r = { ...r, story: await storyFor(r.address, r).catch(() => null) }; }
+    onResult?.(r);
+  }
   // a check row (and its track-record price) is kept only for a complete answer
   if (store && complete(r)) await saveRow(r, via, by).catch((e) => console.warn("[check] save", e.message));
   return r;
@@ -779,7 +839,7 @@ async function saveRow(r, via, by) {
   const row = { address: r.address, symbol: r.symbol, kind: r.kind, score: r.score, label: r.label, tone: r.tone, reasons: (r.reasons || []).map((x) => ({ tone: x.tone, text: String(x.short || x.text).slice(0, 160) })),
     at: Date.now(), via: ["x", "telegram", "web", "api", "watch"].includes(via) ? via : "web", by: by ? String(by).replace(/[^A-Za-z0-9_]/g, "").slice(0, 32) || null : null,
     // for the dashboard: the price at the check (since-check), the two sub-scores, the Gate (Buy) and the dev (dev record)
-    p0: r.priceUsd ?? null, gatePassed: !!r.gatePassed, sub: r.sub ? { exit: r.sub.exit, holders: r.sub.holders } : null, dev: r.coin?.dev ? lc(r.coin.dev) : null, launchpad: r.coin?.launchpad || null };
+    p0: r.priceUsd ?? null, gatePassed: !!r.gatePassed, story: r.story?.status === "scored" ? { word: r.story.word, score: r.story.score } : null, sub: r.sub ? { exit: r.sub.exit, holders: r.sub.holders } : null, dev: r.coin?.dev ? lc(r.coin.dev) : null, launchpad: r.coin?.launchpad || null };
   await store.update(FILE, [], (rows) => {
     const a = Array.isArray(rows) ? rows : [];
     row.track = trackOf(row, r, a);
@@ -816,7 +876,7 @@ export function joinRow(t, c) {
     address: getAddress(lc(m.address || c?.address)), symbol: cleanSym(m.symbol || c?.symbol) || null, name: String(m.name || "").slice(0, 60) || null, launchpad: m.launchpad || c?.launchpad || null,
     stock: !!m.stock, mcapUsd: m.mcapUsd ?? null, priceUsd: m.priceUsd ?? null, change1h: m.change1h ?? null, change24h: m.change24h ?? null, volume24hUsd: m.volume24hUsd ?? null,
     txns24h: m.txns24h ?? null, liquidityUsd: m.realLiquidityUsd ?? m.liquidityUsd ?? null, holders: m.holders ?? null, bornAt: m.bornAt ?? m.createdAt ?? null, spark: Array.isArray(m.spark) ? m.spark : null,
-    check: c ? { score: c.score, label: c.label, tone: c.tone, headline: c.reasons?.[0]?.text || null, exit: c.sub?.exit ?? null, holders: c.sub?.holders ?? null, gatePassed: !!c.gatePassed,
+    check: c ? { score: c.score, label: c.label, tone: c.tone, headline: c.reasons?.[0]?.text || null, exit: c.sub?.exit ?? null, holders: c.sub?.holders ?? null, gatePassed: !!c.gatePassed && !(c.reasons || []).some((x) => /liquidity was pulled|pulled (the )?liquidity|pull the pool/i.test(x.text || "")),
       at: c.at, checks: c.checks || 1, sinceCheck: pctChange(m.priceUsd, c.p0) } : null,
   };
 }
@@ -856,8 +916,9 @@ export async function boardView({ sort = "volume", dir = "desc", launchpad = "al
   // side panels
   const live = [...runs.entries()].filter(([, v]) => !v.done).slice(0, 8).map(([a, v]) => { const t = M.indexRow?.(a); return { address: getAddress(a), symbol: cleanSym(t?.symbol) || null, startedAt: v.at }; });
   const seen = new Set();
+  const sm = await storyMap();
   const just = [...rows].reverse().filter((r) => r.kind === "coin" && r.score != null && !seen.has(lc(r.address)) && seen.add(lc(r.address))).slice(0, 8)
-    .map((r) => ({ address: getAddress(lc(r.address)), symbol: r.symbol, score: r.score, label: r.label, tone: r.tone, at: r.at }));
+    .map((r) => ({ address: getAddress(lc(r.address)), symbol: r.symbol, score: r.score, label: r.label, tone: r.tone, at: r.at, story: storyBrief(r, sm) }));
   const mostChecked24h = [...day.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([a, n]) => { const c = latest.get(a); return { address: getAddress(a), symbol: c?.symbol || null, score: c?.score ?? null, label: c?.label || null, tone: c?.tone || "grey", checks: n }; });
   // devs whose coins checked out: only from rows that kept the dev wallet (none before 27 Nov), so the panel can be empty
   const byDev = new Map();
@@ -953,8 +1014,19 @@ export function recordOf(rows, now = Date.now()) {
       smallSample: graded.length < SMALL_SAMPLE };
   });
   const graded = buckets.reduce((s, b) => s + b.graded, 0);
+  // the Story's own record (29 Nov 2026): the same 24-hour grades, grouped by the Story word the check carried, so the page can
+  // show whether HOLLOW, FAKE and SCAM coins really die more often than REAL ones
+  const STORY_ORDER = ["REAL", "MOSTLY REAL", "PARTLY REAL", "UNPROVEN", "HOLLOW", "FAKE", "SCAM"];
+  const byStory = STORY_ORDER.map((word) => {
+    const inW = tracked.filter((x) => x.story?.word === word);
+    const g = inW.filter((x) => x.track.status === "graded");
+    const zero = g.filter((x) => x.track.result === "zero" || x.track.result === "not-sellable").length;
+    const ch = g.map((x) => change24(x.track)).filter((v) => v != null);
+    return { word, tracked: inW.length, graded: g.length, wentToZero: zero, zeroPct: g.length ? Math.round((zero / g.length) * 1000) / 10 : null,
+      median24h: ch.length ? Math.round(median(ch) * 10) / 10 : null, smallSample: g.length < SMALL_SAMPLE };
+  }).filter((x) => x.tracked > 0);
   return {
-    name: "Troya Check record", buckets, graded, watching: buckets.reduce((s, b) => s + b.watching, 0), at: now,
+    name: "Troya Check record", buckets, byStory, graded, watching: buckets.reduce((s, b) => s + b.watching, 0), at: now,
     note: !graded ? "No check has been graded yet: the first grades come 24 hours after the first checks." : graded < SMALL_SAMPLE * 2 ? `Only ${graded} check${graded === 1 ? "" : "s"} graded so far: too few to read much into yet.` : null,
     rules: "Every scored check of a coin is tracked, one per coin per 24 hours (the first). Its price at the check is compared with the price 1 hour and 24 hours later. Went to zero: the 24 h price is 10% of the price at the check or less, or there is no price any more. A coin the Gate could not sell in its test sell counts as a full loss. Checks with no price at the check are left out. Every graded check is counted; nothing is picked. What the price did, not a forecast or advice.",
   };
@@ -1002,7 +1074,8 @@ export async function dashboard(now = Date.now()) {
   const coins = [...latest.values()].filter((r) => r.kind === "coin" && r.score != null);
   const counts = new Map();
   for (const r of week) if (r.kind === "coin" || r.kind === "stock" || r.kind === "major") counts.set(lc(r.address), (counts.get(lc(r.address)) || 0) + 1);
-  const view = (r) => ({ address: r.address, symbol: r.symbol, kind: r.kind, score: r.score, label: r.label, tone: r.tone, reason: r.reasons?.[0]?.text || null, at: r.at, via: r.via });
+  const sm = await storyMap();
+  const view = (r) => ({ address: r.address, symbol: r.symbol, kind: r.kind, score: r.score, label: r.label, tone: r.tone, reason: r.reasons?.[0]?.text || null, at: r.at, via: r.via, story: storyBrief(r, sm) });
   const seen = new Set();
   const recent = [...all].reverse().filter((r) => r.kind !== "unknown" && !seen.has(lc(r.address)) && seen.add(lc(r.address))).slice(0, 30).map(view);
   return {
@@ -1158,7 +1231,12 @@ export async function resolveSite(raw) {
   const M = await import("./market.mjs");
   const CL = await import("./checkclaims.mjs");
   const page = await CL.safeFetch(site.url, { max: 1_500_000, timeoutMs: 9000 }).catch(() => null);
-  const html = page?.ok ? String(page.text || "") : "";
+  let html = page?.ok ? String(page.text || "") : "";
+  // a site built in JavaScript shows its contract only once it runs: read it in the real browser too (troya-render)
+  if (!/0x[0-9a-fA-F]{40}/.test(html)) {
+    const shown = await CL.renderPage(site.url).catch(() => null);
+    if (shown?.ok) html += `\n${shown.text || ""}\n${(shown.links || []).map((l) => l.href).join("\n")}`;
+  }
   const found = [...new Set((html.match(/0x[0-9a-fA-F]{40}/g) || []).map(lc))];
   const coins = (await chainCoins(found, M)).map((r) => r.address);
   if (coins.length === 1) return { address: coins[0], where: "website", site: site.host };
@@ -1186,6 +1264,7 @@ export function handleReplyText(r, res, tok) {
     : r.score == null ? "too few checks could be read just now" : `${lc(r.label)} (${r.score}/100)`;
   const from = res.where === "website" ? `the coin its website (${res.site}) shows` : res.where === "site listing" ? `the coin whose own listing names ${res.site} (the site shows no contract itself)` : res.viaX ? `the coin of @${res.viaX}, the X account ${res.site} links to` : res.where === "listing" ? `the coin whose own listing names this account (the account shows no contract itself${res.others ? `; ${res.others} smaller coin${res.others === 1 ? "" : "s"} also list it` : ""})` : `the coin this account shows in its ${res.where}`;
   const lines = [`${tagOf(r)}, ${from}: ${verdict}.`];
+  const storyAt = r.story?.status === "scored" ? lines.push(`Story: ${lc(r.story.word)} (${r.story.score}/100).`) - 1 : -1;
   const a = res.account;
   if (a) lines.push(`Account: ${[ageOf(a.created), a.followers != null ? `${compact(a.followers)} followers` : null, a.verified ? "verified" : "not verified"].filter(Boolean).join(", ")}.`);
   if (tok) {
@@ -1198,7 +1277,13 @@ export function handleReplyText(r, res, tok) {
   // one cashtag at most; drop the reason, then the chart, until it fits beside the 23-character link
   const fit = (ls) => { let tags = 0; return ls.join("\n").replace(/\$(?=[A-Za-z])/g, () => (tags++ ? "" : "$")); };
   let body = fit(lines);
-  while (body.length > 280 - X_URL_LEN - 1 && lines.length > 1) { lines.pop(); body = fit(lines); }
+  while (body.length > 280 - X_URL_LEN - 1 && lines.length > 1 + (storyAt > 0 ? 1 : 0)) { lines.pop(); body = fit(lines); }
+  // the Story's own sentence fills what room is left (clipped at a word), after the score words that always stay
+  if (storyAt > 0 && r.story.headline) {
+    const room = 280 - X_URL_LEN - 1 - body.length - 1;
+    const h = noDot(r.story.headline);
+    if (room > 30) { lines[storyAt] += ` ${h.length + 1 <= room ? `${h}.` : `${h.slice(0, room - 1).replace(/\s+\S*$/, "")}…`}`; body = fit(lines); }
+  }
   return `${body}\n${link}`;
 }
 
@@ -1213,6 +1298,7 @@ export function xReplyText(r) {
   if (r.kind === "stock" || r.kind === "major") head = `${tagOf(r)} is ${r.kind === "stock" ? "a tokenized stock" : "a major token"} on Robinhood Chain, not a launch, so it gets no meme-coin score.`;
   else if (r.score == null) head = `${tagOf(r)}: too few checks could be read just now. Try again in a minute.`;
   // the verdict in plain words first, then the score (Xivor, 26 Nov 2026)
+  else if (r.story?.status === "scored") head = `${tagOf(r)}: coin ${lc(r.label)} ${r.score}/100 · story ${lc(r.story.word)} ${r.story.score}/100. ${noDot(r.story.headline || r.headline)}.`;
   else head = `${tagOf(r)}: ${lc(r.label)} (${r.score}/100). ${noDot(r.headline)}.`;
   let tags = 0;
   head = head.replace(/\$(?=[A-Za-z])/g, () => (tags++ ? "" : "$"));   // one cashtag at most (X refuses more)
@@ -1276,7 +1362,9 @@ export function tgText(r) {
   const head = r.score != null ? `<b>${tgEsc(r.label)} · ${r.score}/100</b>` : `<b>${tgEsc(r.label)}</b>`;
   const mark = { good: "·", warn: "!", risky: "!", bad: "✕", grey: "·" };
   const lines = (r.reasons || []).slice(0, 3).map((x) => `${mark[x.tone] || "·"} ${tgEsc(x.text)}`);
-  return [`<b>Troya Check</b> · ${name}`, head, ...lines, `<a href="${link}">Full check</a>${r.gatePassed ? ` · <a href="${SITE}/agent#/swap?out=${r.address}">Open in Swap</a> (the Gate runs again before you sign)` : ""}`, "<i>Automated checks, not an audit.</i>"].join("\n");
+  const st = r.story?.status === "scored" ? [`<b>Story: ${tgEsc(r.story.word)} · ${r.story.score}/100</b>`, tgEsc(r.story.headline || "")].filter(Boolean)
+    : r.story?.status === "reading" ? ["<i>Story: still reading the website and X. The page shows it when it is done.</i>"] : [];
+  return [`<b>Troya Check</b> · ${name}`, `Coin: ${head}`, ...lines, ...st, `<a href="${link}">Full check</a>${r.gatePassed ? ` · <a href="${SITE}/agent#/swap?out=${r.address}">Open in Swap</a> (the Gate runs again before you sign)` : ""}`, "<i>Automated checks, not an audit.</i>"].join("\n");
 }
 
 /* ---------- the card: an SVG with the site's own fonts as paths, turned into a PNG by sharp ---------- */
@@ -1385,6 +1473,12 @@ export function cardSvg(r) {
   const ps = fitSize("sans700", label, 20, 300, 13), pw = measure("sans700", label, ps, 2) + 44;
   o.push(`<rect x="${r1(cx - pw / 2)}" y="${cy + R + 30}" width="${r1(pw)}" height="44" rx="22" fill="${tc}" fill-opacity=".12" stroke="${tc}" stroke-opacity=".55" stroke-width="1.4"/>`);
   o.push(textSvg("sans700", label, cx, cy + R + 59, ps, tc, { align: "center", ls: 2 }));
+  // the Story score under the coin's label (29 Nov 2026): is the project what it says it is
+  if (!r.pending && r.story?.status === "scored") {
+    const st = `STORY · ${r.story.word} ${r.story.score}`;
+    const sc = COL[{ REAL: "good", "MOSTLY REAL": "good", "PARTLY REAL": "warn", UNPROVEN: "warn" }[r.story.word] || "bad"] || COL.grey;
+    if (canDraw("mono500", st)) o.push(textSvg("mono500", st, cx, cy + R + 106, fitSize("mono500", st, 19, 330, 13), sc, { align: "center", ls: 2 }));
+  }
   // footer
   o.push(textSvg("sans400", "Automated checks, not an audit.", L, 588, 18, COL.faint));
   o.push(textSvg("mono500", "troya.codes", W - 64, 588, 20, COL.accent, { align: "right", ls: 1 }));
@@ -1408,8 +1502,9 @@ const cards = new Map();                        // address → { key, at, png }
 async function cardFor(A) {
   const run = webRun(A), t0 = Date.now();
   while (!run.done && !settled(run.res) && Date.now() - t0 < CARD_WAIT_MS) await sleep(300);
-  const r = settled(run.res) || (run.done && usable(run.res)) ? run.res : null;
-  const key = r ? `${r.checkedAt}` : "pending";
+  const r0 = settled(run.res) || (run.done && usable(run.res)) ? run.res : null;
+  const r = r0 && r0.kind === "coin" ? { ...r0, story: await storyFor(A, r0).catch(() => null) } : r0;
+  const key = r ? `${r.checkedAt}:${r.story?.status === "scored" ? `${r.story.word}${r.story.score}` : ""}` : "pending";
   const hit = cards.get(lc(A));
   if (hit && hit.key === key && Date.now() - hit.at < TTL) return { png: hit.png, done: !!r };
   const png = await cardPng(r || { address: A, pending: true });
@@ -1429,10 +1524,12 @@ const descOf = (r) => (r ? `${(r.reasons || []).map((x) => noDot(x.short || x.te
 export async function renderPage(html, address) {
   const A = getAddress(String(address).toLowerCase());
   // only a settled answer goes into the page; otherwise the page opens in its "reading" state and check.js polls
+  kickStory(A);
   const run = webRun(A), t0 = Date.now();
   while (!run.done && !settled(run.res) && Date.now() - t0 < PAGE_WAIT_MS) await sleep(250);
-  const r = settled(run.res) || (run.done && usable(run.res)) ? run.res : null;
-  const v = r ? Math.floor((r.checkedAt || 0) / 60_000).toString(36) : "p";
+  const r0 = settled(run.res) || (run.done && usable(run.res)) ? run.res : null;
+  const r = r0 && r0.kind === "coin" ? { ...r0, story: await storyFor(A, r0).catch(() => null) } : r0;
+  const v = r ? Math.floor((r.checkedAt || 0) / 60_000).toString(36) + (r.story?.status === "scored" ? `s${r.story.score}` : "") : "p";
   const url = `${SITE}/check/${A}`, img = `${SITE}/api/check/${A}/card.png?v=${v}`, title = titleOf(r, A), desc = descOf(r);
   const meta = `<title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}">
@@ -1470,6 +1567,7 @@ export function pageLimited(ip, n = 60) {
 
 export async function register(r, ctx) {
   store = ctx.store;
+  import("./story.mjs").then((S) => S.initStory(ctx.store)).catch(() => {});
   if (process.env.CHECK_GRADE !== "0") setInterval(() => gradeTick().catch(() => {}), 5 * 60_000).unref?.();
   r.get("/api/check", async () => dashboard(), { weight: 1, perMin: 60 });
   // before /api/check/:address, which would also match these paths

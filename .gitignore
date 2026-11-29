@@ -50,6 +50,8 @@
 !/tools/autopilot-live-test.mjs
 !/tools/guest-test.mjs
 !/tools/build-proof.mjs
+!/tools/story-test.mjs
+!/render/
 node_modules/
 .DS_Store
 .env

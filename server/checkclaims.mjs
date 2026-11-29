@@ -20,6 +20,7 @@
 // uses (llm.mjs, inside its daily spend cap) and from fixed patterns (always on, so a claim is read even with the model off).
 // Fetching: http(s) only, ports 80/443, every address checked at connect time (private, loopback, link-local and reserved
 // ranges refused, so a DNS answer cannot point it inside), at most 3 redirects, 8 s and 1 MB per page.
+import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import { lookup as dnsLookup } from "node:dns";
@@ -204,6 +205,50 @@ export async function modelClaims(sources, { ask } = {}) {
   }).filter(Boolean).filter((c) => (!["tax", "supply", "burn"].includes(c.type) || c.value != null) && (c.type !== "supply" || c.value >= 1000));
 }
 
+/* ---------- the real browser (troya-render, 29 Nov 2026) ----------
+ * Many coin sites build their text in JavaScript, so the plain fetch above reads an empty shell. troya-render (render/render.mjs,
+ * its own sandboxed service and user) opens the page in headless Chrome and returns what a visitor sees: the text, the links,
+ * the buttons, the calls the page makes and its console errors. null when the service is not on this machine. */
+const RENDER_SOCKET = process.env.RENDER_SOCKET || "/run/troya-render/render.sock";
+export function renderPage(url, { waitMs = 2500, timeoutMs = 32_000 } = {}) {
+  return new Promise((resolve) => {
+    if (!fs.existsSync(RENDER_SOCKET)) return resolve(null);
+    const body = JSON.stringify({ url, waitMs });
+    const req = http.request({ socketPath: RENDER_SOCKET, path: "/render", method: "POST", timeout: timeoutMs, headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) } }, (res) => {
+      let d = "";
+      res.setEncoding("utf8");
+      res.on("data", (c) => { d += c; if (d.length > 3_000_000) req.destroy(); });
+      res.on("end", () => { try { resolve(JSON.parse(d)); } catch { resolve(null); } });
+    });
+    req.on("error", () => resolve(null));
+    req.on("timeout", () => { req.destroy(); resolve(null); });
+    req.end(body);
+  });
+}
+
+/* ---------- the links and the pitch a Pons token keeps on chain (29 Nov 2026) ----------
+ * PonsV2LauncherToken stores socials() (twitter, telegram, discord, website, farcaster) and description() in the contract.
+ * The market listing often has none of them, so Troya Check read TINESIS, NYRA and PONSTIER as bare tickers. */
+const ONCHAIN = new Map();
+export async function onchainSocials(address) {
+  const k = lc(address), hit = ONCHAIN.get(k);
+  if (hit && Date.now() - hit.at < 3600e3) return hit.v;
+  const { Interface } = await import("ethers");
+  const iface = new Interface(["function socials() view returns (string twitter, string telegram, string discord, string website, string farcaster)", "function description() view returns (string)"]);
+  const R = await import("./robinhood.mjs");
+  const call = async (fn) => {
+    const out = await R.rpc("robinhood", "eth_call", [{ to: address, data: iface.encodeFunctionData(fn) }, "latest"], { timeoutMs: 8000 }).catch(() => null);
+    if (typeof out !== "string" || out.length < 66) return null;
+    try { return iface.decodeFunctionResult(fn, out); } catch { return null; }
+  };
+  const [so, de] = await Promise.all([call("socials"), call("description")]);
+  const str = (v) => (String(v || "").trim() || null);
+  const v = so || de ? { twitter: str(so?.[0]), telegram: str(so?.[1]), website: str(so?.[3]), farcaster: str(so?.[4]), description: de?.[0] ? clean(de[0], 1500) || null : null } : null;
+  ONCHAIN.set(k, { at: Date.now(), v });
+  if (ONCHAIN.size > 2000) ONCHAIN.delete(ONCHAIN.keys().next().value);
+  return v;
+}
+
 /* ---------- reading the sources (cached 6 hours per coin) ---------- */
 const TTL = 6 * 3600e3;
 const memo = new Map(), inflight = new Map();
@@ -246,26 +291,54 @@ export async function readClaims(address, { token = null, hints = [], deps = {} 
   if (hit && Date.now() - hit.at < TTL && !hints.length) return hit;
   if (inflight.has(k)) return inflight.get(k);
   const p = (async () => {
-    const { website, x } = sourcesOf(token, hints);
+    // the listing first, then what the token contract itself says (a Pons token keeps its links and its pitch on chain)
+    const oc = deps.onchain !== undefined ? (deps.onchain ? await deps.onchain(address).catch(() => null) : null) : await onchainSocials(address).catch(() => null);
+    const { website, x } = sourcesOf({ ...(token || {}), website: token?.website || oc?.website || null, twitter: token?.twitter || oc?.twitter || null }, hints);
     const fetchPage = deps.fetch || safeFetch;
     const sources = [], texts = [];
-    let siteLinks = [];
-    if (website) {
-      const page = await fetchPage(website).catch((e) => ({ ok: false, status: 0, why: e.message }));
-      if (page.ok && /html|text\/plain/i.test(page.type || "text/html")) {
-        const pt = pageText(page.text, page.url);
-        siteLinks = pt.links;
-        sources.push({ kind: "website", url: page.url, ok: true });
-        if (pt.text.length >= 40) texts.push({ kind: "website", url: page.url, text: pt.text, links: pt.links });
-      } else sources.push({ kind: "website", url: website, ok: false, why: page.why || `answered ${page.status}` });
-    }
+    let siteLinks = [], sitePage = null, xProfile = null, siteUsed = website;
+    const readSite = async (website) => {
+      // the plain fetch and the real browser side by side; the richer reading is the one used (the browser sees text that
+      // JavaScript builds; the fetch still reads a site the browser could not open)
+      const [page, shown] = await Promise.all([
+        fetchPage(website).catch((e) => ({ ok: false, status: 0, why: e.message })),
+        (deps.render || renderPage)(website).catch(() => null),
+      ]);
+      const pt = page.ok && /html|text\/plain/i.test(page.type || "text/html") ? pageText(page.text, page.url) : null;
+      const st = shown?.ok && shown.status !== 404 ? { text: [shown.title, shown.meta?.description, shown.text].filter(Boolean).join("\n").slice(0, 20_000), links: shown.links || [] } : null;
+      const use = st && st.text.length > (pt?.text.length || 0) * 1.1 ? st : pt || st;
+      if (use) {
+        const url = use === st ? shown.url || website : page.url;
+        siteLinks = [...use.links, ...((use === st ? pt?.links : st?.links) || [])];
+        sources.push({ kind: "website", url, ok: true, rendered: use === st });
+        if (use.text.length >= 40) texts.push({ kind: "website", url, text: use.text, links: use.links });
+        sitePage = { url, status: shown?.status ?? page.status ?? null, rendered: use === st, title: shown?.title || pt?.title || "", text: use.text.slice(0, 15_000),
+          links: siteLinks.slice(0, 200), buttons: (shown?.buttons || []).slice(0, 40), calls: (shown?.calls || []).slice(0, 40), errors: (shown?.errors || []).slice(0, 10), browser: !!shown?.ok };
+        return true;
+      }
+      sources.push({ kind: "website", url: website, ok: false, why: shown?.why || page.why || `answered ${page.status}` });
+      return false;
+    };
+    if (website) await readSite(website);
     if (x) {
       const posts = await (deps.xPosts || xPostsOf)(x).catch((e) => ({ error: e.message }));
+      xProfile = posts?.profile || null;
       if (posts?.items?.length) {
         sources.push({ kind: "x", url: `https://x.com/${x}`, ok: true, posts: posts.items.length });
         for (const it of posts.items) texts.push({ kind: "x", url: it.url, text: it.text, links: [] });
       } else sources.push({ kind: "x", url: `https://x.com/${x}`, ok: false, why: posts?.error || "X posts not read" });
     }
+    // the listing's website is dead or missing (PONS lists pons.family, which no longer resolves): the project's own X account
+    // names its site, so that one is read instead
+    // a launchpad's or a tool's own home page (ponsfamily.com/launchpad for $PONS, troya.codes for $TROYA) is that project's site
+    // when its X account names it (the domain or one page); a coin's listing under it (a path with a contract) never is
+    const ownRoot = (u) => { try { const v = new URL(/^https?:/i.test(u) ? u : `https://${u}`); return v.pathname.split("/").filter(Boolean).length <= 1 && !/0x[0-9a-f]{40}/i.test(v.href) && !hostIs(u, ["x.com", "twitter.com", "t.me", "telegram.me", "discord.gg", "discord.com", "facebook.com", "instagram.com", "tiktok.com", "youtube.com", "linktr.ee", "linkedin.com", "reddit.com", "medium.com", "github.com"]); } catch { return false; } };
+    const xSite = xProfile?.website && (!isSocialLink(xProfile.website) || ownRoot(xProfile.website)) ? allowedUrl(xProfile.website)?.href || null : null;
+    if (!sitePage && xSite && lc(new URL(xSite).hostname) !== lc(website ? new URL(website).hostname : "") && !deps.noXSite) {
+      if (await readSite(xSite)) { siteUsed = xSite; sources.at(-1).from = "x-profile"; }
+    }
+    // the description written into the token contract is the project's own pitch too
+    if (oc?.description && oc.description.length >= 40) texts.push({ kind: "chain", url: `${EXPLORER}/token/${address}`, text: oc.description, links: [] });
     const found = [];
     for (const s of texts) for (const c of patternClaims(s.text, s.url, { links: s.links })) found.push(c);
     const model = texts.length ? await modelClaims(texts, { ask: deps.ask }) : null;
@@ -277,7 +350,9 @@ export async function readClaims(address, { token = null, hints = [], deps = {} 
       const prev = seen.get(key);
       if (!prev || (prev.source === "pattern" && c.source === "model")) seen.set(key, c);
     }
-    const res = { at: Date.now(), website, x, sources, siteLinks: siteLinks.map((l) => l.href).slice(0, 200), claims: [...seen.values()].slice(0, 10), model: model != null };
+    const res = { at: Date.now(), website: siteUsed, listedWebsite: website, x, sources, siteLinks: siteLinks.map((l) => l.href).slice(0, 200), claims: [...seen.values()].slice(0, 10), model: model != null,
+      // for the Story score (story.mjs): the page as read, and the X account's own details and posts
+      onchain: oc || null, page: sitePage, xProfile, xPosts: texts.filter((t) => t.kind === "x").map((t) => ({ url: t.url, text: clean(t.text, 400) })).slice(0, 12) };
     if (!hints.length) { memo.set(k, res); if (memo.size > 1000) memo.delete(memo.keys().next().value); }
     return res;
   })().finally(() => inflight.delete(k));
@@ -288,11 +363,20 @@ export async function readClaims(address, { token = null, hints = [], deps = {} 
 async function xPostsOf(handle) {
   const X = await import("./xsocial.mjs").catch(() => null);
   if (!X) return { error: "X is not connected here" };
-  const [prof, found] = await Promise.all([X.userProfile(handle).catch(() => null), X.searchRecent(`from:${handle}`, 10).catch(() => null)]);
+  // the profile (the "users" budget), then its newest posts from the timeline (the "reads" budget, 3,000 a day); the search
+  // ("search" budget, 30 a day) only when the timeline did not answer
+  // the last 20 profile lookups of the day stay for people's own "check @account" requests (29 Nov 2026: a calibration run
+  // nearly used them all); the Story then reads the website without the X posts
+  const kept = X.keptProfile ? await X.keptProfile(handle).catch(() => null) : null;
+  if (!kept && X.budgetLeft && (await X.budgetLeft("users").catch(() => 0)) < 20) return { error: "today's X profile lookups are kept for people's own check requests" };
+  const prof = kept || (await X.userProfile(handle).catch(() => null));
+  let found = prof?.id && X.userTimeline ? await X.userTimeline(prof.id, 10).catch(() => null) : null;
+  if (!found?.posts?.length) found = await X.searchRecent(`from:${handle}`, 10).catch(() => null);
   const items = [];
   if (prof?.bio) items.push({ url: `https://x.com/${handle}`, text: prof.bio });
   for (const p of found?.posts || []) if (p.id && p.text) items.push({ url: `https://x.com/${handle}/status/${p.id}`, text: p.text });
-  return items.length ? { items } : { error: found?.capped ? "the daily X search cap is reached" : !process.env.X_BEARER_TOKEN ? "X is not connected here" : "no recent posts found" };
+  const profile = prof ? { handle: prof.handle, name: prof.name, followers: prof.followers, posts: prof.posts, created: prof.created, website: prof.website, bio: prof.bio } : null;
+  return items.length ? { items, profile } : { error: found?.capped ? "the daily X search cap is reached" : !process.env.X_BEARER_TOKEN ? "X is not connected here" : "no recent posts found" };
 }
 
 /* ---------- checking each claim ---------- */

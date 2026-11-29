@@ -197,8 +197,10 @@ async function tick() {
       // the liquidity-pulled cap (method v3): a non-Pons pool down 90%+ from its high; lifted once half of it is back
       if (next.pons === false && cur.liq !== undefined) {
         next.liqHigh = Math.max(old.liqHigh || 0, cur.liq);
-        if (old.pulled && cur.liq >= old.pulled.from * 0.5) { delete next.pulled; next.liqHigh = cur.liq; }
-        else if (old.pulled) next.pulled = { ...old.pulled, to: cur.liq };
+        // lifted only after three reads in a row back at half the high (audit, 29 Nov 2026: MOW's liquidity swung between about
+        // $900 and $9K and its score flipped 60 <-> 35 five times in a day)
+        if (old.pulled && cur.liq >= old.pulled.from * 0.5) { const back = (old.pulled.back || 0) + 1; if (back >= 3) { delete next.pulled; next.liqHigh = cur.liq; } else next.pulled = { ...old.pulled, to: cur.liq, back }; }
+        else if (old.pulled) next.pulled = { ...old.pulled, to: cur.liq, back: 0 };
         else if (next.liqHigh >= LIQ_MIN_USD && cur.liq <= next.liqHigh * 0.1) {
           next.pulled = { from: next.liqHigh, to: cur.liq, at: now };
           if (!list.some((c) => c.kind === "liquidity")) list.push({ kind: "liquidity", text: `Pool liquidity was pulled: ${usd(next.liqHigh)} → ${usd(cur.liq)} (90% or more gone)` });

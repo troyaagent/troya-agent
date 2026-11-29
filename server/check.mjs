@@ -704,7 +704,9 @@ export async function troyaCheck(address, { via = "web", by = null, record = tru
     res = await h.p;
   }
   // every check asked from X or Telegram is kept; from the web, once per fresh computation (a reload is not a new check)
-  if (record && store && complete(res) && (fresh || via === "x" || via === "telegram")) await saveRow(res, via, by).catch((e) => console.warn("[check] save", e.message));
+  // a coin whose liquidity was pulled is kept even when the re-read is incomplete (CINU 0x3c6f still showed 74 after its pull)
+  const pulledNow = (res?.caps || []).some((c) => c.part === "market" && /pulled/i.test(c.why || ""));
+  if (record && store && (complete(res) || (pulledNow && res.score != null)) && (fresh || via === "x" || via === "telegram")) await saveRow(res, via, by).catch((e) => console.warn("[check] save", e.message));
   return { ...res, cached: !fresh };
 }
 
@@ -914,7 +916,7 @@ export function trackOf(row, r, rows = []) {
   return r.priceUsd ? { status: "watching", p0: r.priceUsd } : { status: "no-price" };
 }
 /** One grading step for a tracked row (pure but for priceFn): fills p1h at 1 hour and grades at 24 hours. */
-export async function gradeStep(row, now, priceFn) {
+export async function gradeStep(row, now, priceFn, exitFn = null) {
   const t = row.track;
   if (!t || t.status !== "watching") return false;
   const age = now - row.at;
@@ -923,7 +925,11 @@ export async function gradeStep(row, now, priceFn) {
   if (t.p1h == null && !t.tried1h && age >= H) { t.tried1h = true; t.p1h = await priceFn(row.address).catch(() => null); changed = true; }
   if (age >= DAY) {
     const p = await priceFn(row.address).catch(() => null);
-    Object.assign(t, { p24h: p, status: "graded", gradedAt: now, result: t.notSellable ? "not-sellable" : !p || p <= t.p0 * GRADE_ZERO ? "zero" : p > t.p0 ? "up" : "down" });
+    // a pool that was pulled (Check Watch) or holds under $1k of real liquidity is "zero", whatever its last price says
+    // (audit, 29 Nov 2026: DragonRiders was graded "up" after its liquidity was pulled)
+    const exit = exitFn ? await exitFn(row.address).catch(() => null) : null;
+    const gone = !!exit && (exit.pulled || (exit.liquidityUsd != null && exit.liquidityUsd < 1000));
+    Object.assign(t, { p24h: p, status: "graded", gradedAt: now, ...(gone ? { exitAtGrade: exit } : {}), result: t.notSellable ? "not-sellable" : gone || !p || p <= t.p0 * GRADE_ZERO ? "zero" : p > t.p0 ? "up" : "down" });
     changed = true;
   }
   return changed;
@@ -962,6 +968,12 @@ async function priceNow(a) {
   return v > 0 ? v : null;
 }
 let grading = false;
+// what is left to sell into at grading time: Check Watch's pulled mark and the real liquidity now
+async function exitNow(a) {
+  const pulled = await import("./checkwatch.mjs").then((m) => m.pulledOf(a)).catch(() => null);
+  const tok = await import("./market.mjs").then((M) => M.getRobinhoodToken(a)).then((x) => x?.token || x).catch(() => null);
+  return { pulled: !!(pulled && pulled.from > 0), liquidityUsd: tok ? (tok.realLiquidityUsd ?? tok.liquidityUsd ?? null) : null };
+}
 async function gradeTick(now = Date.now()) {
   if (grading || !store) return;
   grading = true;
@@ -973,7 +985,7 @@ async function gradeTick(now = Date.now()) {
     for (const row of Array.isArray(rows) ? rows : []) {
       if (row.track?.status !== "watching") continue;
       const copy = { ...row, track: { ...row.track } };
-      if (await gradeStep(copy, now, price)) results.set(`${row.address}:${row.at}`, copy.track);
+      if (await gradeStep(copy, now, price, exitNow)) results.set(`${row.address}:${row.at}`, copy.track);
     }
     if (results.size) await store.update(FILE, [], (a) => { for (const x of Array.isArray(a) ? a : []) { const t = results.get(`${x.address}:${x.at}`); if (t) x.track = t; } return a; });
   } catch (e) { console.warn("[check] grade", e.message); }

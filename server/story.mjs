@@ -374,6 +374,17 @@ export async function storyFromDisk(A) {
   if (!memo.has(k)) { memo.set(k, s); if (memo.size > 800) memo.delete(memo.keys().next().value); }
   return s;
 }
+/** "check again" (owner, 30 Nov 2026: a project that fixed its site after a 40 must be able to show the 60): the cached story is
+ *  dropped when it is older than minAgeMs, so the next read is a new one. Not while a read is running. */
+export async function forgetStory(A, minAgeMs = 30 * 60e3) {
+  const k = lc(A);
+  if (!/^0x[0-9a-f]{40}$/.test(k) || inflight.has(k)) return false;
+  const h = memo.get(k) || (store ? await store.readJson(`stories/${k}.json`, null).catch(() => null) : null);
+  if (!h || Date.now() - (h.at || 0) < minAgeMs) return false;
+  memo.delete(k);
+  if (store && h.status === "scored") await store.writeJson(`stories/${k}.json`, { ...h, at: 0 }).catch(() => {});
+  return true;
+}
 export async function readStory(A, { coin = {}, claims = null, deps = {} } = {}) {
   const k = lc(A);
   const hit = storyCached(k) || (await storyFromDisk(k));

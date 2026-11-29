@@ -264,6 +264,7 @@ async function handleMention(t, { users, media, bot, m, L }) {
     }
     if (req) {
       entry.kind = "check";
+      if (C.wantsFresh?.(ctext)) { req.fresh = true; entry.fresh = true; }   // "check again" / "recheck": read afresh, say what moved
       const lastHour = log.filter((x) => x.authorId === t.author_id && x.kind === "check" && Date.now() - x.at < 3600_000).length;
       if (recent >= 12) { entry.why = `${recent} answers to this account in 6 hours`; return entry; }
       if (lastHour >= 5) { entry.why = `${lastHour} checks for this account in the last hour`; return entry; }

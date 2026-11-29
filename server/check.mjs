@@ -1103,7 +1103,7 @@ export function publicResult(r) {
 /* ---------- X and Telegram ---------- */
 const ADDR_RE = /0x[0-9a-fA-F]{40}/;
 const TICKER_RE = /\$([A-Za-z][A-Za-z0-9]{0,15})\b/;
-const CHECK_WORD = /\b(?:check|cek|scan)\b/i;   // "cek" for the Indonesian members, "scan" as people write it
+const CHECK_WORD = /\b(?:re-?check|check|cek|scan)\b/i;   // "cek" for the Indonesian members, "scan" as people write it
 // a safety question names the coin or the account itself: "is @account safe?", "is $TICKER legit?", "is 0x… a rug?"
 const SAFE_Q = /\bis\s+(?:@[A-Za-z0-9_]{1,15}|\$[A-Za-z][A-Za-z0-9]{0,15}|0x[0-9a-fA-F]{40})\s+(?:safe|legit|a\s+scam|a\s+rug|rugging|a\s+honeypot|ok)\b/i;
 const HANDLE_RE = /\b(?:check|cek|scan)\s+(?:this\s+|out\s+|on\s+)?@([A-Za-z0-9_]{1,15})\b|\bis\s+@([A-Za-z0-9_]{1,15})\s+(?:safe|legit|a\s+scam|a\s+rug|rugging|a\s+honeypot|ok)\b/i;
@@ -1118,7 +1118,7 @@ export function parseCheckRequest(text, parent = null) {
   // a request, not a sentence that happens to hold the word (a review saying "let Troya check the route… $TROYA" got a
   // score reply, 27 Nov 2026): "check" opens the post after its @mentions, follows @Troyaagent, or sits right before the coin
   const lead = t.replace(/^(?:\s*@\w+)+/, "").trim();
-  const asked = /^(?:check|cek|scan)\b/i.test(lead) || /@troyaagent\s+(?:check|cek|scan)\b/i.test(t) || /\b(?:check|cek|scan)\s+(?:this\s+|out\s+|on\s+)?(?:\$[A-Za-z]|0x[0-9a-fA-F]{40}|@[A-Za-z0-9_])/i.test(t)
+  const asked = /^(?:re-?check|check|cek|scan)\b/i.test(lead) || /@troyaagent\s+(?:re-?check|check|cek|scan)\b/i.test(t) || /\b(?:check|cek|scan)\s+(?:this\s+|out\s+|on\s+)?(?:\$[A-Za-z]|0x[0-9a-fA-F]{40}|@[A-Za-z0-9_])/i.test(t)
     || /\b(?:(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+|pls\s+)?|please\s+|pls\s+|plz\s+)(?:check|cek|scan)\b/i.test(t) || SAFE_Q.test(t);
   if (!asked) return null;
   const a = ADDR_RE.exec(t)?.[0];
@@ -1128,6 +1128,9 @@ export function parseCheckRequest(text, parent = null) {
   // "check @account" (owner, 28 Nov 2026): a ticker can be copied by anyone, an X account cannot
   const hm = HANDLE_RE.exec(t), hd = hm?.[1] || hm?.[2];
   if (hd && !OWN_X.has(hd.toLowerCase())) return { handle: hd };
+  // under Troya's own check reply: the coin of its troya.codes/check link (its $TICKER may be shared by other contracts)
+  const own = /troya\.codes\/check\/(0x[0-9a-fA-F]{40})/i.exec(String(parent || ""))?.[1];
+  if (own) return { address: getAddress(own.toLowerCase()), fromParent: true };
   const pa = ADDR_RE.exec(String(parent || "").replace(/https?:\/\/\S+/g, " "))?.[0];
   if (pa) return { address: getAddress(pa.toLowerCase()), fromParent: true };
   return null;
@@ -1367,12 +1370,59 @@ async function cardPicture(A, r) {
   const c = await Promise.race([cardFor(getAddress(lc(A))), sleep(30_000).then(() => null)]).catch(() => null);
   return c?.done ? c.png : null;
 }
+/* ---------- "check again" (owner, 30 Nov 2026) ----------
+ * A card on X never changes after it is posted, so a project that fixes things after a 40 needs a new answer that says what
+ * moved. "check again" / "recheck" reads the coin and the story afresh (once per coin per 10 minutes; the story only when it
+ * is over 30 minutes old, it costs AI), and any answer that follows an earlier check of the same coin says what moved since. */
+const AGAIN_RE = /\b(?:again|re-?check|refresh|re-?scan|updated?\s+score|new\s+score)\b/i;
+export const wantsFresh = (text) => AGAIN_RE.test(String(text || ""));
+const freshAt = new Map();
+async function freshen(A) {
+  const k = lc(A);
+  if (Date.now() - (freshAt.get(k) || 0) < 10 * 60_000) return false;
+  freshAt.set(k, Date.now());
+  if (freshAt.size > 2000) freshAt.delete(freshAt.keys().next().value);
+  const h = memo.get(k);
+  if (h && Date.now() - h.at > 60_000) forget(A);
+  await import("./story.mjs").then((S) => S.forgetStory?.(A, 30 * 60_000)).catch(() => {});
+  return true;
+}
+const agoText = (ms) => (ms < 3600e3 ? `${Math.max(1, Math.round(ms / 60e3))} min` : ms < 172800e3 ? `${Math.round(ms / 3600e3)} h` : `${Math.round(ms / 864e5)} days`);
+/** the coin's last saved check before this one (more than 90 s earlier, so a double mention is not "a change") */
+async function checkBefore(A) {
+  const rows = await cachedRows().catch(() => []);
+  let prev = null;
+  for (const x of rows) if (x.kind === "coin" && x.score != null && lc(x.address) === lc(A) && x.at < Date.now() - 90_000) prev = x;
+  return prev;
+}
+/** "Re-checked: TOTAL 40 → 60 since 2 days ago", with the red flags that went away and the new ones, or null */
+export function changeBlock(r, prev, fresh = false) {
+  if (!prev || r?.score == null) return null;
+  const st = r.story?.status === "scored" ? r.story : null;
+  const tNow = totalOf(r), tThen = prev.story?.score != null ? Math.round((prev.score + prev.story.score) / 2) : null;
+  const moved = prev.score !== r.score || (!!st && prev.story?.score != null && prev.story.score !== st.score);
+  if (!moved && !fresh) return null;
+  const since = agoText(Date.now() - prev.at);
+  const head = !moved ? `Re-checked: no change since the last check ${since} ago.`
+    : tNow != null && tThen != null ? `Re-checked: TOTAL ${tThen} → ${tNow} since the last check ${since} ago (coin ${prev.score} → ${r.score}, story ${prev.story.score} → ${st.score}).`
+    : `Re-checked: coin ${prev.score} → ${r.score} since the last check ${since} ago.`;
+  // a flag is the same flag when its words match without the numbers ("$0.02 of liquidity" and "$5.3K of liquidity")
+  const key = (x) => String(x || "").toLowerCase().replace(/\$?\d[\d.,]*\s*[kmb%]?/g, "").replace(/[^a-z]+/g, "").slice(0, 40);
+  const bad = (xs) => (xs || []).filter((x) => x.tone === "bad" || x.tone === "risky").map((x) => String(x.short || x.text || ""));
+  const nowK = new Set(bad(r.reasons).map(key)), thenK = new Set(bad(prev.reasons).map(key));
+  const gone = bad(prev.reasons).filter((x) => !nowK.has(key(x))).map((x) => firstSentence(x, 90)).slice(0, 2);
+  const added = bad(r.reasons).filter((x) => !thenK.has(key(x))).map((x) => firstSentence(x, 90)).slice(0, 2);
+  return [head, gone.length ? `Gone: ${gone.join("; ")}` : null, added.length ? `New: ${added.join("; ")}` : null].filter(Boolean).join("\n");
+}
 /** A check request from X → { reply, address?, result?, card?, project? } (the caller posts it within its own caps). */
 export async function xCheckReply(req, opts = {}) {
   const out = await xCheckReplyText(req, opts);
   if (!out?.reply || !out.result || !out.address) return out;
-  const [card, project] = await Promise.all([cardPicture(out.address, out.result), out.project || projectHandleOf(out.address).catch(() => null)]);
-  return { ...out, card, project };
+  const [card, project, prev] = await Promise.all([cardPicture(out.address, out.result), out.project || projectHandleOf(out.address).catch(() => null), LONG_X ? checkBefore(out.address) : null]);
+  const change = LONG_X ? changeBlock(out.result, prev, !!req.fresh) : null;
+  let reply = out.reply;
+  if (change) { const b = reply.split("\n\n"); b.splice(1, 0, change); reply = b.join("\n\n"); }
+  return { ...out, reply, card, project };
 }
 async function xCheckReplyText(req, { by = null, hints = [] } = {}) {
   let address = req.address || null;
@@ -1394,6 +1444,7 @@ async function xCheckReplyText(req, { by = null, hints = [] } = {}) {
     if (res.many) return { reply: `${what[0].toUpperCase()}${what.slice(1)} shows ${res.many} Robinhood Chain contracts, so Troya won't pick one. Reply "check" with the address you mean.\n${SITE}/check/${res.list[0]}`, many: res.many };
     if (res.listed) return { reply: `${what[0].toUpperCase()}${what.slice(1)} shows no contract itself, and ${res.listed.length} Robinhood Chain coins of about the same size name it in their listing, so Troya won't pick one. Reply "check" with the address you mean.` };
     const hintLinks = req.site ? [req.site] : [`https://x.com/${req.handle}`];
+    if (req.fresh) await freshen(res.address);
     const r = await checkForChat(res.address, { via: "x", by, hints: [...hintLinks, ...hints].slice(0, 4), budgetMs: X_BUDGET_MS, firstWaitMs: WAIT_CHAT_MS });
     if (!complete(r)) return xAnswer(r);
     if (r.score != null) await Promise.race([cardFor(getAddress(lc(r.address || res.address))), sleep(30_000)]).catch(() => {});
@@ -1402,6 +1453,7 @@ async function xCheckReplyText(req, { by = null, hints = [] } = {}) {
   }
   // X has time: a reply a minute or two later is fine, a silent skip is not (28 Nov 2026: $TROYA asked from @AgentSentry
   // right after a restart stayed silent because The Assay took longer than the 40 s chat budget). Up to 150 s here.
+  if (req.fresh) await freshen(address);
   const r = await checkForChat(address, { via: "x", by, hints, budgetMs: X_BUDGET_MS, firstWaitMs: WAIT_CHAT_MS });
   // render the card before the reply goes out, so X's crawler finds it ready (a cold render took ~20 s, 27 Nov 2026)
   if (r && r.score != null) await Promise.race([cardFor(getAddress(lc(r.address || address))), sleep(30_000)]).catch(() => {});

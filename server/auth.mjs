@@ -61,18 +61,25 @@ export function makeChallenge(req, address, purpose = "sign-in", statement, chai
   return message;
 }
 
-// Verifies and consumes a challenge. Returns the checksummed address.
-export function consumeChallenge(address, purpose, message, signature) {
+// Verifies and consumes a challenge. Returns the checksummed address. A key signature (65 bytes) is read with ecrecover;
+// anything else is a contract wallet's (Coinbase Smart Wallet, Safe: ERC-1271, or ERC-6492 before it is deployed) and
+// is checked on chain by sigcheck.mjs.
+export async function consumeChallenge(address, purpose, message, signature) {
   const addr = normAddress(address);
   const key = `${purpose}:${addr.toLowerCase()}`;
   const c = challenges.get(key);
   if (!c || c.message !== String(message || "")) throw new HttpError(401, "This sign-in request is unknown or was replaced. Request a new one.");
   if (c.exp < Date.now()) { challenges.delete(key); throw new HttpError(401, "This sign-in request expired. Request a new one."); }
-  let recovered;
-  try { recovered = verifyMessage(c.message, String(signature || "")); } catch { throw new HttpError(401, "The signature could not be read."); }
-  if (recovered.toLowerCase() !== addr.toLowerCase()) throw new HttpError(401, "The signature does not match this wallet.");
-  challenges.delete(key);
-  return addr;
+  const sig = String(signature || "").trim();
+  let recovered = null;
+  try { recovered = verifyMessage(c.message, sig); } catch { /* not a key signature */ }
+  if (recovered?.toLowerCase() === addr.toLowerCase()) { challenges.delete(key); return addr; }
+  // a contract wallet: its signature is longer than 65 bytes, or it is 65 bytes signed by the wallet's owner key
+  const chainId = /\nChain ID: (\d+)\n/.exec(c.message)?.[1];
+  const { contractWalletSigned } = await import("./sigcheck.mjs");
+  if (/^0x[0-9a-fA-F]+$/.test(sig) && (await contractWalletSigned(addr, c.message, sig, chainId))) { challenges.delete(key); return addr; }
+  if (!recovered) throw new HttpError(401, "The signature could not be read.");
+  throw new HttpError(401, "The signature does not match this wallet.");
 }
 
 async function persist() {
@@ -107,7 +114,7 @@ export async function register(r, ctx) {
   r.post("/api/auth/nonce", ({ req, body }) => ({ message: makeChallenge(req, body.address, "sign-in", undefined, body.chainId) }));
 
   r.post("/api/auth/verify", async ({ req, res, body }) => {
-    const address = consumeChallenge(body.address, "sign-in", body.message, body.signature);
+    const address = await consumeChallenge(body.address, "sign-in", body.message, body.signature);
     const id = randomBytes(32).toString("base64url");
     const since = Date.now();
     sessions[sha(id)] = { address, since, exp: since + SESSION_DAYS * 86400_000 };

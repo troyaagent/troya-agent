@@ -11,6 +11,7 @@ import { join } from "node:path";
 
 const data = mkdtempSync(join(tmpdir(), "troya-check-"));
 process.env.DATA_DIR = data;
+process.env.X_LONG_POSTS = "0";   // these tests check the short X reply; the full one (Premium) has its own test
 const C = await import("../server/check.mjs");
 const { initStore } = await import("../server/store.mjs");
 
@@ -272,6 +273,22 @@ if (li > 0) {
   }
   console.log("cards saved to", out);
 }
+
+await t("the full X reply (Premium): total, story and coin on one line, then red flags, what was not confirmed, what was seen, the link last", () => {
+  const r = { address: "0x1111111111111111111111111111111111111111", kind: "coin", symbol: "VANE", score: 18, label: "Red flags", tone: "bad", headline: "Thin liquidity: $328",
+    reasons: [{ tone: "bad", short: "Thin liquidity: $328." }, { tone: "warn", short: "Only 1 hour old." }],
+    findings: [{ kind: "risk", title: "Troya Gate", text: "Passed with notes. Pool depth 0.2 ETH." }, { kind: "risk", title: "Dev side", text: "The dev side has sold 90% of what it got." }],
+    story: { status: "scored", word: "PARTLY REAL", score: 57, headline: "The Gate answers live, but no oath has been sworn yet.", checked: [{ status: "pass", text: "The website names this exact contract." }, { status: "warn", text: "/api/oaths returns an empty list." }] },
+    coin: { holders: 15, liquidityUsd: 328, mcapUsd: 3400 } };
+  const x = C.xRichText(r, ["Found: the coin this account shows in its bio."]);
+  assert.match(x, /^\$VANE · TOTAL 38\/100 · STORY: PARTLY REAL 57 · COIN: RED FLAGS 18\n/);
+  assert.match(x, /Red flags:\n- Thin liquidity: \$328\n- The dev side has sold 90%/);
+  assert.ok(!/Passed with notes/.test(x), "a passing note is not a red flag");
+  assert.match(x, /Couldn't confirm yet:\n- \/api\/oaths returns an empty list/);
+  assert.match(x, /Seen working:\n- The website names this exact contract/);
+  assert.match(x, /\nhttps:\/\/troya\.codes\/check\/0x1111111111111111111111111111111111111111$/);
+  assert.equal((x.match(/\$[A-Za-z]/g) || []).length, 1, "one cashtag at most");
+});
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exitCode = fail ? 1 : 0;

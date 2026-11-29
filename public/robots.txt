@@ -15,3 +15,5 @@ Disallow: /api/
 Disallow: /agent/api/
 
 Sitemap: https://troya.codes/sitemap.xml
+# every coin Troya has checked (Kleos, Xivor70, 30 Nov 2026)
+Sitemap: https://troya.codes/sitemap-checks.xml

@@ -171,7 +171,9 @@ export async function register(r, ctx) {
     if (!(Math.abs(Date.now() - Date.parse(m[3])) < 15 * 60_000)) throw new HttpError(400, "The signature is too old. Sign again.");
     let signer = "";
     try { signer = verifyMessage(message, sig); } catch {}
-    if (lc(signer) !== lc(m[1])) throw new HttpError(400, "The signature does not come from that wallet.");
+    // a smart wallet (Coinbase Smart Wallet, Safe) answers through ERC-1271 / ERC-6492 (Roq, 30 Nov 2026)
+    if (lc(signer) !== lc(m[1]) && !(/^0x[0-9a-fA-F]+$/.test(sig) && (await (await import("./sigcheck.mjs")).contractWalletSigned(m[1], message, sig))))
+      throw new HttpError(400, "The signature does not come from that wallet.");
     await store.update("track-links.json", {}, (all) => { const c = lc(s.address), l = (all[c] || []).filter((x) => lc(x.address) !== lc(m[1])); l.push({ address: lc(m[1]), at: Date.now() }); all[c] = l.slice(-5); return all; });
     return { ok: true, linked: lc(m[1]) };
   }, { perMin: 6 });

@@ -80,6 +80,23 @@ export async function docxText(buf) {
 const clip = (t) => { const v = String(t || "").replace(/\r/g, "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim(); return v.length > MAX_TEXT ? `${v.slice(0, MAX_TEXT)}\n[the rest of the file was trimmed by Troya]` : v; };
 
 /** → { images: [data: URL], notes: [line] } for one message (its own attachments only) */
+/* the member's latest picture, clip or file in this chat (30 Nov 2026). Roq sent a screenshot of a sign-in error, then
+ * "Still not working I'm on Coinbase" without replying to it; the assistant saw no picture with that message and took back
+ * its correct reading of the screenshot ("I can't actually see your screenshot"). lynx_evo's "look at the arrow" went the
+ * same way. A message with nothing attached and no reply now brings the same member's last media from the 15 minutes before. */
+const recent = new Map();            // `${chat}:${user}` → { at, m }
+const RECENT_MS = 15 * 60_000;
+export const hasMedia = (m) => !!(m && (m.photo || m.video || m.video_note || m.animation || m.document));
+export function remember(m) {
+  if (!hasMedia(m) || !m.chat?.id || !m.from?.id) return;
+  recent.set(`${m.chat.id}:${m.from.id}`, { at: Date.now(), m });
+  if (recent.size > 2000) for (const [k, v] of recent) if (Date.now() - v.at > RECENT_MS) recent.delete(k);
+}
+export function recentOf(m) {
+  const v = m?.chat?.id && m.from?.id ? recent.get(`${m.chat.id}:${m.from.id}`) : null;
+  if (!v || Date.now() - v.at > RECENT_MS || v.m.message_id === m.message_id || v.m.message_id === m.reply_to_message?.message_id) return null;
+  return { m: v.m, minutes: Math.max(1, Math.round((Date.now() - v.at) / 60_000)) };
+}
 export async function mediaFor(m, tg) {
   const images = [], notes = [];
   if (!m) return { images, notes };

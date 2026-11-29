@@ -1104,7 +1104,18 @@ async function trendingOn(gtNet, chain) {
   }
   return out;
 }
+// never holds a visitor: the last list is served at once and refreshed behind it; before the first list exists (a restart),
+// the answer waits at most 8 s and is otherwise empty, so the page keeps its Busiest cards (29 Nov 2026: a cold read behind
+// the GeckoTerminal queue ran past Cloudflare's 100 s and answered 524)
+let trendLast = null, trendBusy = null;
 export async function trendingMix() {
+  const fresh = trendLast && Date.now() - trendLast.at < 10 * 60_000;
+  if (!fresh && !trendBusy) trendBusy = buildTrendingMix().then((v) => { if (v?.coins?.length) trendLast = v; return v; }).catch(() => null).finally(() => { trendBusy = null; });
+  if (trendLast) return trendLast;
+  const v = await Promise.race([trendBusy, new Promise((r) => setTimeout(() => r(null), 8000))]);
+  return v?.coins?.length ? v : { at: Date.now(), coins: [], warming: true, networks: ["robinhood", ...TREND_NETS.map(([, c]) => c)] };
+}
+async function buildTrendingMix() {
   return memo("trend:mix", 10 * 60_000, async () => {
     const rh = await getRobinhoodTokens({ cat: "all", sort: "volume", dir: "desc", limit: 12, tradable: 1 }).catch(() => null);
     const lists = [(rh?.tokens || []).slice(0, 8).map((t) => ({ chain: "robinhood", address: t.address, symbol: t.symbol, name: t.name, image: t.image || null,
@@ -2218,6 +2229,8 @@ export async function register(r) {
   }, { weight: 2, perMin: 60 });
   r.get("/api/market/robinhood", ({ query }) => getRobinhoodTokens(query), { weight: 1 });
   r.get("/api/market/trending-mix", () => trendingMix(), { weight: 1 });
+  // warm the cross-network strip a minute after a start, so the first visitor already gets it
+  setTimeout(() => trendingMix().catch(() => {}), 60_000).unref?.();
   // now: the server's clock, so a page can say how old a price is even when the viewer's clock is off
   r.get("/api/market/robinhood/token", async ({ query }) => ({ ...(await getRobinhoodToken(query.address)), now: Date.now() }), { weight: 2 });
   r.get("/api/market/queue", () => ({ gecko: geckoQueue(), at: Date.now() }), { perMin: 30 });

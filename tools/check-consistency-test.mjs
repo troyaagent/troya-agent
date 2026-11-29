@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "troya-consistency-"));
+process.env.X_LONG_POSTS = "0";   // these tests check the short X reply; the full one (Premium) has its own test
 const C = await import("../server/check.mjs");
 const { getAddress } = await import("ethers");
 let pass = 0, fail = 0;

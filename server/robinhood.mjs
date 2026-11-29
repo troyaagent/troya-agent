@@ -216,25 +216,35 @@ async function post(url, payload, timeoutMs, opts = {}) {
 /** the broker's queue right now (tests and /api/infra) */
 export const rpcBroker = () => ({ rps: B_RPS, inFlight: broker.busy, waiting: { user: broker.fg.q.length, background: broker.bg.q.length }, paused: { user: Math.max(0, broker.fg.until - Date.now()), background: Math.max(0, broker.bg.until - Date.now()) } });
 
+// a node that said its quota or credits are used up (Chainstack's monthly Request Units ran out on 29 Nov 2026 and every
+// read pinned to it failed) rests for an hour: it is left out of the order while others can answer
+const restUntil = new Map();
+const resting = (u) => (restUntil.get(u) || 0) > Date.now();
 function ordered(chain) {
   const ups = CHAINS[chain]?.upstreams;
   if (!ups?.length) throw new HttpError(404, `Unknown chain: ${chain}`);
-  return [...ups].sort((a, b) => ((failedAt.get(a) || 0) > Date.now() - 60_000 ? 1 : 0) - ((failedAt.get(b) || 0) > Date.now() - 60_000 ? 1 : 0));
+  const awake = ups.filter((u) => !resting(u));
+  return [...(awake.length ? awake : ups)].sort((a, b) => ((failedAt.get(a) || 0) > Date.now() - 60_000 ? 1 : 0) - ((failedAt.get(b) || 0) > Date.now() - 60_000 ? 1 : 0));
 }
 // an answer that means "not here, ask another node": a log range this upstream refuses (Chainstack: 10,000 blocks; a free
 // mirror: 100 blocks, "ranges over 100 blocks are not supported on free plan"), or a node over its quota
 const TRY_NEXT = /block range|range limit|too many blocks|more than \d+ (blocks|results)|ranges? over [0-9]+ blocks|not supported on (the )?free (plan|tier)|freetier|limit exceeded|quota|credits/i;
 async function forward(chain, payload, { noRetry = false, timeoutMs = Number(process.env.RPC_TIMEOUT_MS) || 9000, only, ...opts } = {}) {
   let lastErr;
-  const urls = only ? [only] : ordered(chain);
+  // a pinned node that is resting (out of quota) hands the call to the others
+  const urls = only ? (resting(only) ? [...ordered(chain).filter((u) => u !== only), only] : [only, ...ordered(chain).filter((u) => u !== only)]) : ordered(chain);
   for (const [i, url] of urls.entries()) {
+    // a pinned call moves on only when its node is out of quota or its own queue here is full (busy)
+    if (only && i > 0 && !resting(only) && !lastErr?.quota && !lastErr?.busy) break;
     try {
       const r = await post(url, payload, timeoutMs, { ...opts, hasNext: i < urls.length - 1 });
+      if (r?.error && /quota|credits|request units/i.test(String(r.error.message || ""))) { restUntil.set(url, Date.now() + 3600_000); lastErr = Object.assign(new Error(r.error.message), { quota: true }); continue; }
       if (r?.error && i < urls.length - 1 && TRY_NEXT.test(String(r.error.message || ""))) { lastErr = new Error(r.error.message); continue; }
       return r;
     }
     catch (e) {
       lastErr = e;
+      if (e.status === 402 || e.status === 403) { restUntil.set(url, Date.now() + 3600_000); e.quota = true; }
       if (!e.busy) failedAt.set(url, Date.now()); // our own queue being full says nothing about the node
       if (noRetry && !(e.transient || e.name === "TimeoutError" || e.cause)) break;
     }

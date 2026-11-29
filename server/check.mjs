@@ -1259,6 +1259,13 @@ const ageOf = (iso) => { const d = (Date.now() - Date.parse(iso || "")) / 86400_
 /** The X answer for "check @account": the coin's verdict, then the account and the chart in one line each, the link last. */
 export function handleReplyText(r, res, tok) {
   const link = `${SITE}/check/${r.address}`;
+  if (LONG_X && r.kind === "coin" && r.score != null) {
+    const from = res.where === "website" ? `the coin its website (${res.site}) shows` : res.where === "site listing" ? `the coin whose own listing names ${res.site}` : res.viaX ? `the coin of @${res.viaX}, the X account ${res.site} links to` : res.where === "listing" ? "the coin whose own listing names this account" : `the coin this account shows in its ${res.where}`;
+    const a = res.account;
+    const acct = a ? `Account: ${[ageOf(a.created), a.followers != null ? `${compact(a.followers)} followers` : null, a.verified ? "verified" : "not verified"].filter(Boolean).join(", ")}` : null;
+    const ch = tok?.change24h != null ? `${tok.change24h > 0 ? "+" : ""}${Number(tok.change24h).toFixed(1)}% in 24 h` : null;
+    return xRichText(r, [`Found: ${from}.`, acct, ch ? `Chart: ${ch}` : null].filter(Boolean));
+  }
   if (r.kind === "unknown") return `The contract ${res.where === "listing" ? "that lists this account" : `this account shows in its ${res.where}`} is not a coin Troya can read on Robinhood Chain.\n${link}`;
   const verdict = r.kind === "stock" ? "a tokenized stock, so it gets no meme-coin score" : r.kind === "major" ? "a major token, so it gets no meme-coin score"
     : r.score == null ? "too few checks could be read just now" : `${lc(r.label)} (${r.score}/100)`;
@@ -1291,7 +1298,39 @@ export function handleReplyText(r, res, tok) {
 const tagOf = (r) => (/^[A-Za-z][A-Za-z0-9]{0,15}$/.test(r.symbol || "") ? `$${r.symbol}` : short(r.address));
 const X_URL_LEN = 23;                          // X counts every link as 23 characters
 /** The one-line reply on X (under 280 characters, at most one cashtag, the link on its own line, no media). */
+/* ---------- the full reply on X (owner, 29 Nov 2026: "lengkap dan asik", the way larpcheck answers) ----------
+ * @Troyaagent has X Premium (blue), so a reply may run past 280 characters. One line with the total, the story and the coin,
+ * one sentence, then what Troya found (red flags, what it could not confirm, what it saw working), the story's own sentence,
+ * the holders and the chart, and the full check last (X draws the card from that link). One cashtag at most (X refuses more). */
+const LONG_X = process.env.X_LONG_POSTS !== "0";
+export const totalOf = (r) => (r?.score != null && r.story?.status === "scored" ? Math.round((r.score + r.story.score) / 2) : null);
+const firstSentence = (t, n = 110) => { const v = String(t || "").replace(/\s+/g, " ").trim(); const m = /^(.+?[.!?])(\s|$)/.exec(v); const x = (m ? m[1] : v).replace(/[.!?]$/, ""); return x.length > n ? `${x.slice(0, n - 1).replace(/\s+\S*$/, "")}…` : x; };
+export function xRichText(r, extras = []) {
+  const link = `${SITE}/check/${r.address}`;
+  const st = r.story?.status === "scored" ? r.story : null, total = totalOf(r);
+  const head = st ? `${tagOf(r)} · TOTAL ${total}/100 · STORY: ${st.word} ${st.score} · COIN: ${String(r.label || "").toUpperCase()} ${r.score}`
+    : `${tagOf(r)} · COIN: ${String(r.label || "").toUpperCase()} ${r.score}/100`;
+  const f = r.findings || [];
+  const uniq = (xs) => { const seen = new Set(); return xs.map((x) => firstSentence(x)).filter((x) => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase())); };
+  const flags = uniq([...(r.reasons || []).filter((x) => x.tone === "bad" || x.tone === "risky").map((x) => x.short || x.text), ...f.filter((x) => x.kind === "risk" && !/^(passed|clear|no )/i.test(String(x.text || "").trim())).map((x) => x.text)]).slice(0, 3);
+  const unsure = uniq([...(st?.checked || []).filter((c) => c.status === "warn").map((c) => c.text), ...f.filter((x) => x.kind === "missing").map((x) => x.text)]).slice(0, 2);
+  const seen = uniq([...(st?.checked || []).filter((c) => c.status === "pass").map((c) => c.text), ...f.filter((x) => x.kind === "works").map((x) => x.text)]).slice(0, 2);
+  const k = r.coin || {};
+  const facts = [k.holders != null ? `${compact(k.holders)} holders` : null, k.liquidityUsd != null ? `liquidity $${compact(k.liquidityUsd)}` : null, k.mcapUsd != null ? `market cap $${compact(k.mcapUsd)}` : null].filter(Boolean);
+  const blocks = [
+    [head, `${noDot(st?.headline ? firstSentence(st.headline, 200) : r.headline)}.`],
+    flags.length ? ["Red flags:", ...flags.map((x) => `- ${x}`)] : null,
+    unsure.length ? ["Couldn't confirm yet:", ...unsure.map((x) => `- ${x}`)] : null,
+    seen.length ? ["Seen working:", ...seen.map((x) => `- ${x}`)] : null,
+    extras.length ? extras : null,
+    facts.length ? [`On chain: ${facts.join(" · ")}`] : null,
+    ["Two reads: the story (is the project real) and the coin (can you exit, who holds it). Automated checks, not an audit.", link],
+  ].filter(Boolean);
+  let tags = 0;
+  return blocks.map((b) => b.join("\n")).join("\n\n").replace(/\$(?=[A-Za-z])/g, () => (tags++ ? "" : "$")).slice(0, 3800);
+}
 export function xReplyText(r) {
+  if (LONG_X && r.kind === "coin" && r.score != null) return xRichText(r);
   const link = `${SITE}/check/${r.address}`;
   if (r.kind === "unknown") return `${noDot(r.headline)}.`;
   let head;
@@ -1419,7 +1458,69 @@ function stamp(t) {
 }
 
 /** The card as SVG (1200 × 630). r = a check result, or { address, pending: true } while it runs. */
+/* the card with the Story (owner, 29 Nov 2026: "the picture too"): three columns, STORY · COIN · TOTAL, each with its word,
+   its score and a bar, the coin above and the sentence below. Troya's own palette and type, not larpcheck's. */
+const STORY_TONE_C = { REAL: "good", "MOSTLY REAL": "good", "PARTLY REAL": "warn", UNPROVEN: "warn", HOLLOW: "bad", FAKE: "bad", SCAM: "bad" };
+function storyCardSvg(r) {
+  const W = 1200, H = 630, A = r.address, st = r.story, total = totalOf(r);
+  const tone = (t) => COL[t] || COL.grey;
+  const sc = tone(STORY_TONE_C[st.word] || "grey"), cc = tone(r.tone || "grey"), tc = tone(total >= 75 ? "good" : total >= 50 ? "warn" : total >= 25 ? "risky" : "bad");
+  const o = [];
+  o.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`);
+  o.push(`<defs><radialGradient id="g1" cx="170" cy="60" r="760" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#5fd3ef" stop-opacity=".18"/><stop offset=".45" stop-color="#5fd3ef" stop-opacity=".05"/><stop offset="1" stop-color="#5fd3ef" stop-opacity="0"/></radialGradient>`
+    + `<radialGradient id="g2" cx="1010" cy="330" r="380" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${tc}" stop-opacity=".16"/><stop offset="1" stop-color="${tc}" stop-opacity="0"/></radialGradient>`
+    + `<linearGradient id="bar" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${COL.bad}"/><stop offset=".3" stop-color="${COL.risky}"/><stop offset=".55" stop-color="${COL.warn}"/><stop offset="1" stop-color="${COL.good}"/></linearGradient>`
+    + `<linearGradient id="tg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="${tc}"/><stop offset="1" stop-color="${tc}"/></linearGradient></defs>`);
+  o.push(`<rect width="${W}" height="${H}" fill="${COL.bg}"/><rect width="${W}" height="${H}" fill="url(#g1)"/><rect width="${W}" height="${H}" fill="url(#g2)"/>`);
+  for (let y = 0; y < H; y += 7) o.push(`<rect x="0" y="${y}" width="${W}" height="1" fill="#ffffff" fill-opacity=".014"/>`);
+  o.push(`<rect x="16.75" y="16.75" width="${W - 33.5}" height="${H - 33.5}" rx="28" fill="none" stroke="#ffffff" stroke-opacity=".08" stroke-width="1.5"/>`);
+  const logo = logoUri();
+  if (logo) o.push(`<image x="60" y="44" width="52" height="52" href="${logo}"/>`);
+  const hx = logo ? 126 : 64;
+  o.push(textSvg("mono500", "TROYA CHECK", hx, 79, 18, COL.accent, { ls: 4 }));
+  o.push(textSvg("mono500", `checked ${stamp(r.checkedAt)}`, W - 64, 78, 15, COL.muted, { align: "right" }));
+  // the coin
+  const L = 64;
+  const sym = r.symbol && canDraw("sans600", `$${r.symbol}`) ? `$${r.symbol}` : short(A);
+  const hs = fitSize("sans600", sym, 56, 560, 34);
+  o.push(textSvg("sans600", clipText("sans600", sym, hs, 560), L, 168, hs, COL.fg, { ls: -1 }));
+  const k = r.coin || {};
+  const meta = [short(A), k.mcapUsd != null ? `MC $${compact(k.mcapUsd)}` : null, k.liquidityUsd != null ? `liq $${compact(k.liquidityUsd)}` : null].filter(Boolean).join("  ·  ");
+  o.push(textSvg("mono500", meta, L, 204, 17, COL.muted));
+  // three columns
+  const top = 244, colH = 196;
+  const cols = [{ x: L, w: 372, label: "STORY", word: st.word, v: st.score, c: sc, sub: st.core ? `core: ${st.core}` : "" },
+    { x: L + 396, w: 372, label: "COIN", word: String(r.label || "").toUpperCase(), v: r.score, c: cc, sub: (r.reasons || [])[0]?.short || "" }];
+  for (const c of cols) {
+    o.push(`<rect x="${c.x}" y="${top}" width="${c.w}" height="${colH}" rx="18" fill="#ffffff" fill-opacity=".03" stroke="#ffffff" stroke-opacity=".08"/>`);
+    o.push(textSvg("mono500", c.label, c.x + 22, top + 36, 15, COL.muted, { ls: 3 }));
+    o.push(textSvg("mono500", `${c.v}/100`, c.x + c.w - 22, top + 36, 18, COL.fg2, { align: "right" }));
+    o.push(`<rect x="${c.x + 22}" y="${top + 54}" width="6" height="38" rx="3" fill="${c.c}"/>`);
+    const ws = fitSize("sans700", c.word, 40, c.w - 64, 22);
+    if (canDraw("sans700", c.word)) o.push(textSvg("sans700", c.word, c.x + 40, top + 88, ws, c.c, { ls: 0.5 }));
+    const bx = c.x + 22, bw = c.w - 44, by = top + 116;
+    o.push(`<rect x="${bx}" y="${by}" width="${bw}" height="8" rx="4" fill="url(#bar)" fill-opacity=".85"/>`);
+    o.push(`<rect x="${r1(bx + (bw * Math.max(0, Math.min(100, c.v))) / 100 - 2.5)}" y="${by - 6}" width="5" height="20" rx="2.5" fill="#ffffff"/>`);
+    const subTxt = String(c.sub || "").replace(/[^ -~ -ÿ·–—…→’‘“”×−•]/g, "");
+    if (subTxt) wrap2("sans500", subTxt, 17, c.w - 44).forEach((ln, i) => o.push(textSvg("sans500", ln, c.x + 22, top + 156 + i * 22, 17, COL.fg2)));
+  }
+  // total
+  const tx = L + 792, tw = W - 64 - tx;
+  o.push(`<rect x="${tx}" y="${top}" width="${tw}" height="${colH}" rx="18" fill="${tc}" fill-opacity=".06" stroke="${tc}" stroke-opacity=".35"/>`);
+  o.push(textSvg("mono500", "TOTAL", tx + 22, top + 36, 15, COL.muted, { ls: 3 }));
+  o.push(textSvg("sans700", String(total), tx + 22, top + 140, 104, "url(#tg)", { ls: -3 }));
+  o.push(textSvg("mono500", "/100", tx + 22 + measure("sans700", String(total), 104, -3) + 8, top + 140, 20, COL.muted));
+  o.push(textSvg("mono500", "story and coin, 50/50", tx + 22, top + 176, 14, COL.faint));
+  // the sentence
+  const line = String(st.headline || r.headline || "").replace(/[^ -~ -ÿ·–—…→’‘“”×−•]/g, "");
+  wrap2("sans500", line, 25, W - 128).forEach((ln, i) => o.push(textSvg("sans500", ln, L, 494 + i * 33, 25, i ? COL.fg2 : COL.fg)));
+  o.push(textSvg("sans400", "Automated checks, not an audit.", L, 590, 17, COL.faint));
+  o.push(textSvg("mono500", "troya.codes", W - 64, 590, 20, COL.accent, { align: "right", ls: 1 }));
+  o.push("</svg>");
+  return o.join("");
+}
 export function cardSvg(r) {
+  if (!r.pending && r.kind === "coin" && r.score != null && r.story?.status === "scored") return storyCardSvg(r);
   const W = 1200, H = 630, A = r.address;
   const tone = r.pending ? "grey" : r.tone || "grey", tc = COL[tone] || COL.grey;
   const o = [];
@@ -1520,20 +1621,42 @@ const titleOf = (r, A) => {
   return `${name}: ${r.label} · Troya Check`;
 };
 const descOf = (r) => (r ? `${(r.reasons || []).map((x) => noDot(x.short || x.text)).join(". ")}. Automated checks, not an audit.` : "Troya Gate, Ring Radar, the dev side, The Assay and Heel are reading this coin now. Automated checks, not an audit.").slice(0, 300);
+/* ---------- Kleos (Xivor70, 30 Nov 2026): the checks can be found ----------
+ * Coin pages were all noindex and the sitemap named none of them, so no check Troya made could show in a search or in an AI
+ * assistant that searches the web. Now a coin page with a finished check is indexable and /sitemap-checks.xml lists every coin
+ * Troya has checked. A page still reading stays noindex, and /t/<coin> (the share page, canonical to itself) stays noindex.
+ * Search engines and AI crawlers are served the last finished check and never start a new one: a new check reads the chain
+ * and asks the Story judges (paid AI), and a crawler walking the sitemap must not start hundreds. The link-preview bots of X
+ * and Telegram are not in this list, so a fresh link still gets a fresh card. */
+export const SEARCH_BOT = /googlebot|google-inspectiontool|googleother|bingbot|bingpreview|duckduckbot|yandex|baiduspider|applebot|petalbot|seznambot|qwantify|gptbot|oai-searchbot|chatgpt-user|claudebot|claude-searchbot|claude-user|anthropic-ai|perplexitybot|perplexity-user|ccbot|amazonbot|bytespider|meta-externalagent|ahrefsbot|semrushbot|mj12bot|dotbot|dataforseobot/i;
+/** every coin Troya has checked, newest check first (at most 5,000), as a sitemap */
+export async function sitemapXml() {
+  const list = [...latestChecks(await cachedRows().catch(() => [])).values()].filter((x) => isAddress(String(x.address || ""))).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 5000);
+  const urls = list.map((x) => `<url><loc>${SITE}/check/${getAddress(lc(x.address))}</loc>${x.at ? `<lastmod>${new Date(x.at).toISOString()}</lastmod>` : ""}</url>`);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`;
+}
 /** html = public/check.html; address = the coin. Replaces the dashboard's meta block and fills the first answer. */
-export async function renderPage(html, address) {
+export async function renderPage(html, address, { crawler = false } = {}) {
   const A = getAddress(String(address).toLowerCase());
   // only a settled answer goes into the page; otherwise the page opens in its "reading" state and check.js polls
-  kickStory(A);
-  const run = webRun(A), t0 = Date.now();
-  while (!run.done && !settled(run.res) && Date.now() - t0 < PAGE_WAIT_MS) await sleep(250);
-  const r0 = settled(run.res) || (run.done && usable(run.res)) ? run.res : null;
+  let r0 = null;
+  if (crawler) { const hit = cached(A); r0 = settled(hit) || usable(hit) ? hit : null; }
+  else {
+    kickStory(A);
+    const run = webRun(A), t0 = Date.now();
+    while (!run.done && !settled(run.res) && Date.now() - t0 < PAGE_WAIT_MS) await sleep(250);
+    r0 = settled(run.res) || (run.done && usable(run.res)) ? run.res : null;
+  }
   const r = r0 && r0.kind === "coin" ? { ...r0, story: await storyFor(A, r0).catch(() => null) } : r0;
   const v = r ? Math.floor((r.checkedAt || 0) / 60_000).toString(36) + (r.story?.status === "scored" ? `s${r.story.score}` : "") : "p";
-  const url = `${SITE}/check/${A}`, img = `${SITE}/api/check/${A}/card.png?v=${v}`, title = titleOf(r, A), desc = descOf(r);
+  // no finished check in memory: the latest saved one (for the page text, and for a crawler also the title)
+  const last = r ? null : latestChecks(await cachedRows().catch(() => [])).get(lc(A)) || null;
+  const shown = r || (crawler ? last : null);
+  const url = `${SITE}/check/${A}`, img = `${SITE}/api/check/${A}/card.png?v=${v}`, title = titleOf(shown, A), desc = descOf(shown);
+  const indexable = (r && r.kind === "coin" && r.score != null) || (!!last && last.score != null);
   const meta = `<title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}">
-<meta name="robots" content="noindex, follow">
+<meta name="robots" content="${indexable ? "index, follow, max-image-preview:large" : "noindex, follow"}">
 <link rel="canonical" href="${esc(url)}">
 <meta property="og:type" content="website"><meta property="og:site_name" content="Troya Agent">
 <meta property="og:url" content="${esc(url)}">
@@ -1547,9 +1670,9 @@ export async function renderPage(html, address) {
   const data = JSON.stringify({ address: A, result: r ? publicResult(await enrich(r)) : null }).replace(/</g, "\\u003c");
   // no finished check yet: the latest saved one goes into the HTML, marked as such (holder review, 27 Nov 2026: readers
   // without JavaScript saw "Checking…" only)
-  const last = r ? null : latestChecks(await cachedRows().catch(() => [])).get(lc(A)) || null;
-  const noscript = r ? `<p class="ck-ssr"><b>${esc(title)}</b><br>${(r.reasons || []).map((x) => esc(x.text)).join("<br>")}</p>`
-    : last ? `<p class="ck-ssr"><b>${esc(`${last.symbol ? `$${last.symbol}` : short(A)}: ${last.label}, ${last.score}/100`)}</b> (last check ${esc(new Date(last.at).toISOString().slice(0, 16).replace("T", " "))} UTC; a new one is running)<br>${(last.reasons || []).map((x) => esc(x.text)).join("<br>")}</p>`
+  const storyLine = r?.story?.status === "scored" && r.story.headline ? `<br>Story: ${esc(r.story.word)} ${r.story.score}/100. ${esc(r.story.headline)}` : "";
+  const noscript = r ? `<p class="ck-ssr"><b>${esc(title)}</b>${storyLine}<br>${(r.reasons || []).map((x) => esc(x.text)).join("<br>")}</p>`
+    : last ? `<p class="ck-ssr"><b>${esc(`${last.symbol ? `$${last.symbol}` : short(A)}: ${last.label}, ${last.score}/100`)}</b> (last check ${esc(new Date(last.at).toISOString().slice(0, 16).replace("T", " "))} UTC${crawler ? "" : "; a new one is running"})<br>${(last.reasons || []).map((x) => esc(x.text)).join("<br>")}</p>`
     : `<p class="ck-ssr">Checking ${esc(A)}…</p>`;
   return { html: html.replace(/<!--meta-->[\s\S]*?<!--\/meta-->/, meta).replace("<!--check-data-->", `<script type="application/json" id="check-data">${data}</script>`).replace("<!--check-ssr-->", noscript), pending: !r };
 }

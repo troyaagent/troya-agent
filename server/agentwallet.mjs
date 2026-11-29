@@ -781,7 +781,7 @@ export async function register(r, ctx) {
   });
   r.post("/api/agent-wallet/export", async ({ req, body }) => {
     const s = requireSession(req);
-    consumeChallenge(s.address, "export Agent Wallet key", body.message, body.signature);
+    await consumeChallenge(s.address, "export Agent Wallet key", body.message, body.signature);
     const w = await rec(s.address);
     if (!w) throw new HttpError(404, "No Agent Wallet yet.");
     await store.update("agentwallets.json", {}, (all) => { all[k(s.address)].exportedAt = Date.now(); });

@@ -6,6 +6,7 @@ Every answer is a reading of the chain at that moment, not advice. Token names, 
 
 ## Proof (no key, no wallet)
 
+- [Troya Check](https://troya.codes/check): one score for any Robinhood Chain coin (0 to 100), the coin side (can you exit, who holds it, the dev side) and the Story (is the project what it says it is). Each coin has its own page at https://troya.codes/check/<address>; every coin Troya has checked is listed in [sitemap-checks.xml](https://troya.codes/sitemap-checks.xml)
 - [Proof](https://troya.codes/proof): the $TROYA burn (1,000,000,000 minus totalSupply() on chain), Troya Gate run live on any coin with each check explained, every real trade by Troya's agents with its transaction, the contracts read on chain, live vs planned
 - [proof.json](https://troya.codes/proof.json): every claim on the site with status live or planned and its evidence (transaction hashes, contract addresses, API URLs, eth_call bodies for https://rpc.mainnet.chain.robinhood.com)
 - [Burn](https://troya.codes/api/proof/burn): burned = 1,000,000,000 minus totalSupply() at the latest block, every burn transaction and its signer

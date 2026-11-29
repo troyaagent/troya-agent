@@ -231,13 +231,21 @@ async function serve(req, res) {
   // Troya Check (server/check.mjs): /check?address=0x… (the dashboard form without JavaScript) goes to /check/<address>, and
   // /check/<address> is public/check.html with that coin's title, description and card image, so X and Telegram show its card
   if (url.pathname === "/check" && /^0x[0-9a-fA-F]{40}$/.test(url.searchParams.get("address") || "")) { res.writeHead(302, { location: `/check/${url.searchParams.get("address")}` }).end(); return; }
+  // Kleos (Xivor70, 30 Nov 2026): every coin Troya has checked, for search engines (robots.txt names it)
+  if (url.pathname === "/sitemap-checks.xml" && (req.method === "GET" || req.method === "HEAD")) {
+    const C = await import("./server/check.mjs");
+    const data = Buffer.from(await C.sitemapXml(), "utf8");
+    res.writeHead(200, { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=3600", "content-length": data.length });
+    res.end(req.method === "HEAD" ? undefined : data);
+    return;
+  }
   const ck = /^\/check\/(0x[0-9a-fA-F]{40})\/?$/.exec(url.pathname);
   if (ck && (req.method === "GET" || req.method === "HEAD")) {
     const C = await import("./server/check.mjs");
     const { ipOf } = await import("./server/api.mjs");
     if (C.pageLimited(ipOf(req))) { res.writeHead(429, { "content-type": "text/plain; charset=utf-8", "retry-after": "60" }).end("Too many requests, slow down."); return; }
     const tpl = await readFile(join(ROOT, "check.html"), "utf8");
-    const out = await C.renderPage(tpl, ck[1]);
+    const out = await C.renderPage(tpl, ck[1], { crawler: C.SEARCH_BOT.test(String(req.headers["user-agent"] || "")) });
     const data = Buffer.from(out.html, "utf8");
     res.writeHead(200, { ...headers(TYPES[".html"], "/check.html", data), "cache-control": out.pending ? "no-cache" : "public, max-age=60", "content-length": data.length });
     res.end(req.method === "HEAD" ? undefined : data);

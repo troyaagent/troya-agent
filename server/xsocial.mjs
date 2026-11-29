@@ -229,7 +229,7 @@ async function handleMention(t, { users, media, bot, m, L }) {
   }
   // Troya Check (check.mjs): "@Troyaagent check 0x…" or "check $TICKER", or "@Troyaagent check" under a post that carries a
   // contract, gets the full answer with the troya.codes/check link and the card attached as a picture (a long reply shows no
-  // link card on X), starting with @caller @project (owner, 30 Nov 2026).
+  // link card on X). X itself addresses the reply to the caller and the project above them in the thread.
   // Behind CHECK_X: off by default; "draft" logs the reply without posting; "1" (or "live") posts it within the daily post
   // cap. The same per-account limit as AI replies applies, plus at most 5 checks an hour per account.
   if (checkMode()) {
@@ -241,7 +241,6 @@ async function handleMention(t, { users, media, bot, m, L }) {
     // links handed to the check (the coin's site or X account in the mention, or in the post it replies to): X writes them
     // as t.co, so the mention's own expanded links are used; the parent's t.co links are followed by the safe fetcher
     let hints = (t.entities?.urls || []).map((x) => x.unwound_url || x.expanded_url || x.url).filter(Boolean);
-    let parentAuthor = null, parentText = "";
     // "check x.com/account": X writes the link as t.co, so the profile comes from the mention's own expanded links
     if (C && !req && C.mentionsCheck(ctext)) {
       const prof = hints.map((u) => /^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/?(?:\?.*)?$/i.exec(u)?.[1]).find((h) => h && !/^(?:home|i|search|explore|intent|share|hashtag|settings)$/i.test(h));
@@ -253,8 +252,7 @@ async function handleMention(t, { users, media, bot, m, L }) {
     // account, its bio, pinned post and recent posts (one read, only when the word is there)
     if (C && !req && C.mentionsCheck(ctext) && (t.referenced_tweets || []).some((x) => x.type === "replied_to" || x.type === "quoted")) {
       const parent = await parentPost(t, { quoted: true }).catch(() => null);
-      if (parent?.author) parentAuthor = parent.author;
-      if (parent?.text) { entry.parent = parent.text.slice(0, 200); parentText = parent.text; req = C.parseCheckRequest(ctext, parent.text); hints = [...hints, ...(parent.text.match(/https?:\/\/\S+/g) || [])]; }
+      if (parent?.text) { entry.parent = parent.text.slice(0, 200); req = C.parseCheckRequest(ctext, parent.text); hints = [...hints, ...(parent.text.match(/https?:\/\/\S+/g) || [])]; }
       const asked = !req && C.parseCheckRequest(ctext, "0x0000000000000000000000000000000000000001");
       const own = parent?.author && /^(?:troyaagent|agentsentry)$/i.test(parent.author);
       // the post names one coin by ticker ("$troy 300k now", 28 Nov 2026): that ticker first, then the post's account
@@ -272,13 +270,9 @@ async function handleMention(t, { users, media, bot, m, L }) {
       entry.token = out.address || null; entry.why = out.error || out.why || null;
       if (out.result) entry.score = out.result.score;
       if (out.reply) {
-        // @caller @project first: X shows them as "Replying to @caller and @project" and both are told. The project only when its
-        // handle is already in the conversation (named in the mention, in the post it answers, or that post's author), so a
-        // coin whose listing names some big account never makes Troya tag that account
-        const said = `${ctext} ${parentText} ${parentAuthor ? `@${parentAuthor}` : ""}`.toLowerCase();
-        const proj = out.project && /^[A-Za-z0-9_]{1,15}$/.test(out.project) && new RegExp(`@${out.project.toLowerCase()}(?![a-z0-9_])`).test(said) ? out.project : null;
-        const ats = [u.username, proj].filter((h, i, a) => h && /^[A-Za-z0-9_]{1,15}$/.test(h) && !/^(?:troyaagent|agentsentry)$/i.test(h) && a.findIndex((x) => x && x.toLowerCase() === h.toLowerCase()) === i);
-        entry.reply = oneCashtag(`${ats.map((h) => `@${h}`).join(" ")} ${out.reply}`.trim());
+        // no @mentions written in: X already adds the caller and everyone in the thread above (the project) as "Replying to"
+        // (30 Nov 2026: writing "@caller @project" too showed them twice, "@Roqfam2319 @ZKEdgeMarkets @Roqfam2319 @ZKEdgeMarkets")
+        entry.reply = oneCashtag(out.reply);
         if (checkMode() === "draft") { entry.status = "draft"; entry.why = "CHECK_X=draft: reply drafted, not posted"; }
         else if (await spend("posts")) {
           // the card as a picture; if the upload fails the reply still goes out and X shows the link's card where it can

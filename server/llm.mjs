@@ -69,8 +69,11 @@ export async function ask({ system, user, model, maxTokens = 700, temperature = 
 }
 
 // Runs the model, executes the tool calls it asks for (exec(name, args) → result object), and repeats until it answers.
-export async function chatWithTools({ system, history = [], user, tools = [], exec, maxSteps = 5, onTool, model, maxTokens, temperature, noFallback }) {
-  const messages = [{ role: "system", content: system }, ...history, { role: "user", content: user }];
+export async function chatWithTools({ system, history = [], user, images = [], tools = [], exec, maxSteps = 5, onTool, model, maxTokens, temperature, noFallback }) {
+  // images (data: URLs): a screenshot the member sent goes to the model with the words (29 Nov 2026: the group assistant guessed
+  // what lynx_evo's red boxes pointed at, because it never saw the picture)
+  const content = images.length ? [{ type: "text", text: user }, ...images.slice(0, 3).map((url) => ({ type: "image_url", image_url: { url } }))] : user;
+  const messages = [{ role: "system", content: system }, ...history, { role: "user", content }];
   for (let step = 0; step < maxSteps; step++) {
     const lastStep = step === maxSteps - 1;
     const msg = await call(messages, lastStep ? [] : tools, { model, maxTokens, temperature, noFallback });   // model: a caller may pick its own (Heel Hunt runs a stronger one)

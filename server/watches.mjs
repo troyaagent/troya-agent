@@ -1,6 +1,9 @@
 // Playbooks = server watches checked every 20 s.
 //   stop_loss   {coin, triggerPx, direction: "below"|"above", sizePct}   → close the perp position
+//               {token, symbol, triggerPx (USD), direction, sizePct}     → sell that share of the coin the Agent Wallet holds
+//               for ETH (29 Nov 2026, lynx_evo: "TP/SL so users don't have to keep watching the chart")
 //   take_profit {coin, levels:[{px, sizePct}], direction}                → close part of the position at each level
+//               {token, symbol, levels:[{px (USD), sizePct}], direction}  → sell part of the coin at each level
 //   dca         {token, symbol, amountEth, everyHours, runs, smart}      → swap ETH into a Robinhood Chain token on a schedule;
 //               smart: each buy is 0.5×–1.5× the base, more when the price is under its 7-day average, within the budget
 //   twap        {token, symbol, side, total, slices, everyMinutes, maxImpactPct} → F15 silent execution: a big order in
@@ -30,6 +33,21 @@ const coinOf = (c) => String(c || "").toUpperCase().replace(/-PERP$/, "").replac
 function normalize(input) {
   const type = String(input.type || "");
   const p = input.params || input;
+  // a Robinhood Chain coin (an address in token or coin): the Agent Wallet sells it for ETH when the USD price crosses
+  const spot = isAddress(String(p.token || "")) ? String(p.token) : isAddress(String(p.coin || "")) ? String(p.coin) : null;
+  if (spot && (type === "stop_loss" || type === "take_profit")) {
+    const token = spot.toLowerCase(), symbol = String(p.symbol || "").replace(/[^A-Za-z0-9]/g, "").slice(0, 16) || `${token.slice(0, 6)}…`;
+    if (type === "stop_loss") {
+      const px = num(p.triggerPx);
+      if (!(px > 0)) throw new HttpError(400, "A stop-loss needs a trigger price in USD.");
+      const direction = p.direction === "above" ? "above" : "below";
+      return { type, params: { token, symbol, triggerPx: px, direction, sizePct: Math.min(100, Math.max(1, num(p.sizePct) || 100)), unit: "USD" }, title: `Stop-loss $${symbol} ${direction === "below" ? "≤" : "≥"} $${px}` };
+    }
+    const levels = (Array.isArray(p.levels) ? p.levels : []).map((l) => ({ px: num(l.px), sizePct: Math.min(100, Math.max(1, num(l.sizePct) || 25)), done: false })).filter((l) => l.px > 0).slice(0, 6);
+    if (!levels.length) throw new HttpError(400, "A take-profit ladder needs at least one price level in USD.");
+    const direction = p.direction === "below" ? "below" : "above";
+    return { type, params: { token, symbol, levels, direction, unit: "USD" }, title: `Take-profit $${symbol} · ${levels.length} level${levels.length > 1 ? "s" : ""}` };
+  }
   if (type === "stop_loss") {
     const coin = coinOf(p.coin), px = num(p.triggerPx);
     if (!coin || !(px > 0)) throw new HttpError(400, "A stop-loss needs a perp and a trigger price.");
@@ -97,8 +115,15 @@ function normalize(input) {
   throw new HttpError(400, "Unknown playbook type. Use stop_loss, take_profit, dca, twap, rebalance, loan_guard, lp_range or alert.");
 }
 
+export const _test = { normalize };
 export async function createWatch(address, input) {
   const w = normalize(input);
+  // a coin given by its address only: its ticker for the title ("Stop-loss $TROYA <= $0.00002")
+  if (w.params?.token && String(w.params.symbol || "").endsWith("\u2026") && (w.type === "stop_loss" || w.type === "take_profit")) {
+    const t = await robinhoodToken(w.params.token).catch(() => null);
+    const sym = String(t?.symbol || "").replace(/[^A-Za-z0-9]/g, "").slice(0, 16);
+    if (sym) { w.title = w.title.split("$" + w.params.symbol).join("$" + sym); w.params.symbol = sym; }
+  }
   if (w.type === "lp_range") {
     const { lpPositionStatus } = await import("./liquidity.mjs");
     const s = await lpPositionStatus(address, w.params.tokenId);
@@ -122,6 +147,24 @@ export async function createWatch(address, input) {
   return rec;
 }
 
+// a share of the coin the Agent Wallet holds, as the swap's amountIn (human units), or null when it holds none
+async function spotSellAmount(owner, token, pct) {
+  const aw = await (await import("./agentwallet.mjs")).getAgentWallet(owner);
+  if (!aw?.address) return null;
+  const { rpc } = await import("./robinhood.mjs");
+  const { formatUnits } = await import("ethers");
+  const raw = BigInt(await rpc("robinhood", "eth_call", [{ to: token, data: "0x70a08231" + aw.address.slice(2).toLowerCase().padStart(64, "0") }, "latest"]).catch(() => "0x0") || "0x0");
+  if (raw <= 0n) return null;
+  const dec = Number(BigInt(await rpc("robinhood", "eth_call", [{ to: token, data: "0x313ce567" }, "latest"]).catch(() => "0x12") || "0x12"));
+  const part = (raw * BigInt(Math.round(Math.min(100, Math.max(1, pct)) * 100))) / 10000n;
+  return part > 0n ? formatUnits(part, dec) : null;
+}
+const spotPrice = async (token) => { const t = await robinhoodToken(token).catch(() => null); const v = Number(t?.priceUsd); return v > 0 ? v : null; };
+async function fireSpotSell(w, px, pct, note) {
+  const amountIn = await spotSellAmount(w.address, w.params.token, pct);
+  if (!amountIn) return fire(w, px, null, `${note} The Agent Wallet holds no $${w.params.symbol}, so there was nothing to sell.`);
+  return fire(w, px, { kind: "swap", params: { tokenIn: w.params.token, tokenOut: "native", amountIn, slippagePct: 3 } }, note);
+}
 async function fire(w, price, action, note) {
   const aw = await import("./agentwallet.mjs");
   const wallet = await aw.getAgentWallet(w.address);
@@ -268,13 +311,29 @@ async function tick() {
     const active = list.filter((w) => w.status === "active");
     if (!active.length) return;
     let mids = null;
-    const needPerp = active.some((w) => !["dca", "twap", "loan_guard", "rebalance", "lp_range"].includes(w.type) && !(w.type === "alert" && isAddress(w.params.target)));
+    const needPerp = active.some((w) => !["dca", "twap", "loan_guard", "rebalance", "lp_range"].includes(w.type) && !(w.type === "alert" && isAddress(w.params.target)) && !w.params.token);
     if (needPerp) mids = Object.fromEntries((await hlMarkets()).map((m) => [m.coin.toUpperCase(), m.midPx || m.markPx]));
     const updates = new Map();
     for (const w of active) {
       try {
         const u = { lastCheck: Date.now() };
-        if (w.type === "stop_loss") {
+        if ((w.type === "stop_loss" || w.type === "take_profit") && w.params.token) {
+          const px = await spotPrice(w.params.token);
+          u.lastPrice = px;
+          if (px && w.type === "stop_loss" && (w.params.direction === "below" ? px <= w.params.triggerPx : px >= w.params.triggerPx)) {
+            const o = await fireSpotSell(w, px, w.params.sizePct, `$${w.params.symbol} crossed $${w.params.triggerPx}: sell ${w.params.sizePct}%.`);
+            u.status = "done"; u.fires = [...w.fires, { t: Date.now(), px, outcome: o }];
+          } else if (px && w.type === "take_profit") {
+            const levels = w.params.levels.map((l) => ({ ...l }));
+            let fired = false;
+            for (const l of levels) {
+              if (l.done || !(w.params.direction === "above" ? px >= l.px : px <= l.px)) continue;
+              const o = await fireSpotSell(w, px, l.sizePct, `$${w.params.symbol} reached $${l.px}: sell ${l.sizePct}%.`);
+              l.done = true; fired = true; u.fires = [...(u.fires || w.fires), { t: Date.now(), px, level: l.px, outcome: o }];
+            }
+            if (fired) { u.params = { ...w.params, levels }; if (levels.every((l) => l.done)) u.status = "done"; }
+          }
+        } else if (w.type === "stop_loss") {
           const px = mids?.[w.params.coin];
           u.lastPrice = px;
           if (px && (w.params.direction === "below" ? px <= w.params.triggerPx : px >= w.params.triggerPx)) {

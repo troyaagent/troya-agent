@@ -191,3 +191,5 @@ html[data-theme="light"] .sw-gstrip { background: var(--bg-2); }
   .tp-row { min-height: 48px; }
   .sw-gstrip { min-height: 44px; }
 }
+/* the share-of-balance, dollar and SL/TP picks (29 Nov 2026) */
+.sw-quick .sw-chip-sltp { text-decoration: none; display: inline-flex; align-items: center; border-style: dashed; color: var(--accent, #5fd3ef); }

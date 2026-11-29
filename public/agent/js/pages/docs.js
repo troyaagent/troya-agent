@@ -145,7 +145,7 @@ export async function mount(view, ctx = {}) {
       ]),
     ]],
     ["playbooks", "Playbooks and Autopilot", [
-      P("Playbooks are rules the server checks every 20 seconds: stop-loss guards, take-profit ladders, DCA schedules and price alerts. When one fires, the Agent Wallet executes it if it is on and inside its caps; otherwise you get a ticket in your inbox (valid 10 minutes)."),
+      P("Playbooks are rules the server checks every 20 seconds: stop-loss guards, take-profit ladders, DCA schedules and price alerts. A stop-loss or take-profit works on a Hyperliquid perp or on a Robinhood Chain coin the Agent Wallet holds: for a coin, it sells that share for ETH when its USD price crosses your level (the Add SL/TP button on Swap opens it with the coin filled in). When one fires, the Agent Wallet executes it if it is on and inside its caps; otherwise you get a ticket in your inbox (valid 10 minutes)."),
       P("Autopilot is opt-in and runs in your browser tab. It picks up due tickets and runs them with the Agent Wallet, so you do not have to click each one. Close the tab and it stops."),
     ]],
     ["mcp", "MCP setup", [

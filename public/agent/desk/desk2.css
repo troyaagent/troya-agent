@@ -459,7 +459,8 @@ html[data-theme="light"] .mk-filters .chip[aria-pressed="true"] .ct { color: var
   .sw2-gh [data-gate-age] { order: 3; flex-basis: 100%; }
   .sw2-gh .dk-v { white-space: nowrap; }
   /* the four quick amounts share one row */
-  .sw2-l .sw-quick { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+  /* four picks a row: the ETH amounts, then Max, the shares of the balance and the dollar amounts (29 Nov 2026) */
+  .sw2-l .sw-quick { display: grid; grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
   .sw2-l .sw-quick .chip { padding: 0 6px; font-size: 12px; justify-content: center; min-width: 0; white-space: nowrap; }
 }
 html[data-theme="light"] .sw2-l .sw-leg { background: var(--bg-2); }

@@ -517,6 +517,10 @@ export async function mount(view, ctx) {
   const cancelQuote = () => { try { quoteAbort?.abort(); } catch {} quoteAbort = null; };
   function reset() { cancelQuote(); st.quote = null; st.quoteAt = 0; st.quoteErr = null; st.gate = null; st.gateAt = 0; st.gateKey = ""; st.gating = false; st.refreshing = false; st.seq++; }
 
+  // the ETH price before any quote, so the dollar picks ($5, $10, $50) show at once (29 Nov 2026)
+
+  if (!st.ethUsd) api.get("price/eth").then((r) => { if (r?.usd > 0 && !st.ethUsd) { st.ethUsd = r.usd; paint(); } }).catch(() => {});
+
   function paint() {
     tokBtn(sellTok, st.sell);
     tokBtn(buyTok, st.buy);
@@ -530,7 +534,12 @@ export async function mount(view, ctx) {
     const on = (v) => String(!!st.amount && v === st.amount);
     clear(quick, isNative(st.sell)
       ? [...(isSolNet() ? ["0.05", "0.1", "0.5", "1"] : ["0.005", "0.01", "0.05", "0.1"]).map((v) => h("button", { type: "button", class: "chip", "aria-pressed": String(!!st.amount && Number(st.amount) === Number(v)), onclick: () => { sellInput.value = v; sellInput.dispatchEvent(new Event("input")); } }, `${v} ${nativeOf().symbol}`)),
-        who() && st.bal?.raw > keep ? h("button", { type: "button", class: "chip", "aria-pressed": on(maxStr()), title: `Everything but a little ${nativeOf().symbol} kept for fees`, onclick: () => setMax() }, "Max") : null]
+        who() && st.bal?.raw > keep ? h("button", { type: "button", class: "chip", "aria-pressed": on(maxStr()), title: `Everything but a little ${nativeOf().symbol} kept for fees`, onclick: () => setMax() }, "Max") : null,
+        // a share of the balance and a dollar amount, the way buy screens elsewhere work (lynx_evo, 29 Nov 2026)
+        ...(who() && st.bal?.raw > keep ? [25, 50, 75].map((p) => h("button", { type: "button", class: "chip sw-chip-pct", "aria-pressed": on(pctNativeStr(p, keep)), title: `${p}% of your ${nativeOf().symbol} (a little kept for fees)`, onclick: () => setInput(pctNativeStr(p, keep)) }, `${p}%`)) : []),
+        ...(!isSolNet() && st.ethUsd > 0 ? [5, 10, 50].map((u) => h("button", { type: "button", class: "chip sw-chip-usd", "aria-pressed": on(usdStr(u)), title: `About $${u} of ${nativeOf().symbol}`, onclick: () => setInput(usdStr(u)) }, `$${u}`)) : []),
+        // stop-loss and take-profit run as Playbooks on the Agent Wallet (your own wallet signs every trade, so it cannot sell for you)
+        !isSolNet() && st.buy && !isNative(st.buy) ? h("a", { class: "chip sw-chip-sltp", href: `#/agent/playbooks?token=${encodeURIComponent(st.buy?.address || "")}`, title: "Stop-loss and take-profit run as Playbooks on your Agent Wallet: Troya sells for you when the price hits them" }, "Add SL/TP") : null]
       : who() && st.bal?.raw > 0n ? [25, 50, 75, 100].map((p) => h("button", { type: "button", class: "chip", "aria-pressed": on(pctStr(p)), onclick: () => setPct(p) }, p === 100 ? "Max" : `${p}%`)) : []);
     // output
     const q = st.quote;
@@ -989,6 +998,10 @@ export async function mount(view, ctx) {
     sellInput.value = maxStr();
     sellInput.dispatchEvent(new Event("input"));
   }
+  // a share of the native balance with a little kept for fees, and a dollar amount at the quote's ETH price
+  const pctNativeStr = (p, keep) => (st.bal && st.bal.raw > keep ? rawInput(((st.bal.raw - keep) * BigInt(p)) / 100n, 18, 6) : "");
+  const usdStr = (u) => (st.ethUsd > 0 ? String(Number((u / st.ethUsd).toFixed(6))) : "");
+  function setInput(v) { if (!v) return; sellInput.value = v; sellInput.dispatchEvent(new Event("input")); }
   function setPct(p) {
     if (!st.bal) return;
     sellInput.value = pctStr(p);

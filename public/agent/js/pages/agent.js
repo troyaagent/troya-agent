@@ -813,7 +813,7 @@ function mountPlaybooks(box) {
         needSignIn(main, "Playbooks belong to the wallet you sign in with."),
         h("div", { class: "panel ag-panel" }, h("h3", {}, "What you get"),
           h("ul", { class: "ag-points" },
-            h("li", {}, "Stop-loss guards and take-profit ladders on your Hyperliquid perps"),
+            h("li", {}, "Stop-loss guards and take-profit ladders on your Hyperliquid perps, and on the Robinhood Chain coins your Agent Wallet holds (it sells them for ETH at your price)"),
             h("li", {}, "DCA and TWAP into Robinhood Chain coins and tokenized stocks, plus price alerts"),
             h("li", {}, "Checked on the server every 20 seconds: a trigger runs inside your Agent Wallet caps, or comes to your inbox as a ticket to approve")),
           h("p", { class: "note", style: { margin: 0 } }, "Ask in chat: ", h("a", { class: "link", href: `#/agent?q=${encodeURIComponent(PB_HINT)}` }, `“${PB_HINT}”`))));
@@ -823,6 +823,9 @@ function mountPlaybooks(box) {
     const journalBox = h("div", {});
     const form = h("div", { class: "panel ag-panel" });
     let type = "stop_loss";
+    // from Swap's "Add SL/TP": the coin comes in the link (#/agent/playbooks?token=0x…)
+    const pre = Object.fromEntries(new URLSearchParams(String(location.hash).split("?")[1] || ""));
+    if (pre.token && !/^0x[0-9a-fA-F]{40}$/.test(pre.token)) delete pre.token;
     const typeSeg = h("div", { class: "seg" });
     const fields = h("div", { class: "ag-grid2" });
     const drawType = () => {
@@ -830,8 +833,10 @@ function mountPlaybooks(box) {
       const inp = (name, ph, t = "text") => h("label", { class: "field" }, h("span", {}, ph), h("input", { class: "input", name, type: t, step: "any", placeholder: ph }));
       const coinInp = (name, ph) => { const el = h("input", { class: "input", name, type: "text", placeholder: ph }); return h("label", { class: "field" }, h("span", {}, ph), coinSuggest(el, (c) => { el.value = c.address; })); };
       const dir = (def) => h("label", { class: "field" }, h("span", {}, "Fires when price is"), h("select", { class: "select", name: "direction" }, h("option", { value: "below", selected: def === "below" }, "at or below"), h("option", { value: "above", selected: def === "above" }, "at or above")));
-      if (type === "stop_loss") clear(fields, inp("coin", "Perp, e.g. ETH"), inp("triggerPx", "Trigger price (USD)", "number"), dir("below"), inp("sizePct", "Close % of position (default 100)", "number"));
-      if (type === "take_profit") clear(fields, inp("coin", "Perp, e.g. ETH"), inp("levels", "Levels price:% e.g. 4000:25, 4200:25"), dir("above"));
+      // a perp (ETH, BTC) or a Robinhood Chain coin by its address: the Agent Wallet then sells the coin for ETH (29 Nov 2026)
+      const target = (ph) => { const el = h("input", { class: "input", name: "coin", type: "text", placeholder: ph, value: pre.token || "" }); return h("label", { class: "field" }, h("span", {}, ph), coinSuggest(el, (c) => { el.value = c.address; })); };
+      if (type === "stop_loss") clear(fields, target("Perp (e.g. ETH) or a Robinhood Chain coin: name, ticker or address"), inp("triggerPx", "Trigger price (USD)", "number"), dir("below"), inp("sizePct", "Sell or close % (default 100)", "number"));
+      if (type === "take_profit") clear(fields, target("Perp (e.g. ETH) or a Robinhood Chain coin: name, ticker or address"), inp("levels", "Levels price:% e.g. 4000:25, 4200:25 (USD)"), dir("above"));
       if (type === "dca") clear(fields, coinInp("token", "Token: type a name or ticker, or paste its address"), inp("amountEth", "ETH per buy", "number"),
         h("label", { class: "field" }, h("span", {}, "Every"), h("select", { class: "select", name: "everyHours" }, [[1, "hour"], [4, "4 hours"], [24, "day"], [168, "week"]].map(([v, t]) => h("option", { value: v, selected: v === 24 }, t)))), inp("runs", "Number of buys (default 10)", "number"),
         h("label", { class: "row ag-smart" }, h("input", { type: "checkbox", name: "smart" }), h("span", {}, h("b", {}, "Smart DCA"), " · buy up to 1.5× when the price is under its 7-day average, as little as 0.5× when over it. Never more than ETH per buy × number of buys in total.")));
@@ -850,8 +855,17 @@ function mountPlaybooks(box) {
       h("button", { class: "btn primary", type: "button", onclick: async () => {
         try {
           let params = {};
-          if (type === "stop_loss") params = { coin: val("coin"), triggerPx: Number(val("triggerPx")), direction: val("direction"), sizePct: Number(val("sizePct")) || 100 };
-          if (type === "take_profit") params = { coin: val("coin"), direction: val("direction"), levels: String(val("levels") || "").split(/[,;\n]+/).map((s) => { const [px, pct] = s.split(":").map((x) => Number(x.trim())); return { px, sizePct: pct || 25 }; }).filter((l) => l.px > 0) };
+          // a coin name or ticker (not a perp) is looked up to its address, so the Agent Wallet sells that coin
+          let slTarget = val("coin") || "";
+          if ((type === "stop_loss" || type === "take_profit") && !/^0x[0-9a-fA-F]{40}$/.test(slTarget) && /^\$/.test(slTarget)) {
+            const r = await api.get(`/api/tools/robinhood_tokens?q=${encodeURIComponent(slTarget.replace(/^\$/, ""))}&limit=5`);
+            const t = r.result.tokens.find((x) => x.symbol.toLowerCase() === slTarget.replace(/^\$/, "").toLowerCase()) || r.result.tokens[0];
+            if (!t) throw new Error(`No Robinhood Chain coin matches "${slTarget}".`);
+            slTarget = t.address;
+          }
+          const tgt = /^0x[0-9a-fA-F]{40}$/.test(slTarget) ? { token: slTarget } : { coin: slTarget };
+          if (type === "stop_loss") params = { ...tgt, triggerPx: Number(val("triggerPx")), direction: val("direction"), sizePct: Number(val("sizePct")) || 100 };
+          if (type === "take_profit") params = { ...tgt, direction: val("direction"), levels: String(val("levels") || "").split(/[,;\n]+/).map((s) => { const [px, pct] = s.split(":").map((x) => Number(x.trim())); return { px, sizePct: pct || 25 }; }).filter((l) => l.px > 0) };
           if (type === "dca" || type === "twap") {
             let token = val("token"), symbol = token;
             if (!/^0x[0-9a-fA-F]{40}$/.test(token || "")) {

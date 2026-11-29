@@ -125,7 +125,7 @@ async function pumpGecko() {
       }
       gq.last = Date.now();
       gq.lastLo = !job.hi;
-      try { const v = await getJson(`${GECKO}/networks/${NET}/${job.pathQs}`, { timeout: 15000 }); for (const w of job.waiters) w.resolve(v); }
+      try { const v = await getJson(job.pathQs.startsWith("@") ? `${GECKO}/networks/${job.pathQs.slice(1)}` : `${GECKO}/networks/${NET}/${job.pathQs}`, { timeout: 15000 }); for (const w of job.waiters) w.resolve(v); }
       catch (e) {
         if (e.status === 429 && (job.tries || 0) < 2) {
           job.tries = (job.tries || 0) + 1;
@@ -1068,6 +1068,54 @@ async function bornOf(addrs) {
   return Promise.all(addrs.map((a) => m.bornAt(a, { waitMs: 0 }).catch(() => null)));
 }
 // getRobinhoodTokens({q, launchpad, sort, dir, offset, limit, tradable}) → {tokens,total,counts,updatedAt,stale,ethUsd,source,...}
+/* ---------- trending across Troya's networks (lynx_evo, 29 Nov 2026) ----------
+ * The Market page's top strip: up to 20 coins mixing Robinhood Chain (the board's busiest, tradable) with the trending pools
+ * GeckoTerminal lists on Base, Arbitrum and Solana, the other networks Troya trades on. Each with price, 24 h change, market
+ * cap, volume and its X account (DexScreener's token info for the other networks). Taken in turn from each network so every
+ * one shows. Cached 10 minutes; the GeckoTerminal calls go through the same paced queue as the board. */
+const TREND_NETS = [["base", "base"], ["arbitrum", "arbitrum"], ["solana", "solana"]];   // [GeckoTerminal id, our chain key]
+const QUOTE_SYM = /^(w?eth|w?sol|usdc(\.e)?|usdt|usdg|dai|cbbtc|wbtc|weeth|steth|wsteth|cbeth)$/i;
+const xUrl = (v) => { const s = String(v || "").trim(); if (!s) return null; if (/^https?:\/\/(www\.)?(x|twitter)\.com\/[A-Za-z0-9_]{1,15}\/?$/i.test(s)) return s; const m = /^@?([A-Za-z0-9_]{1,15})$/.exec(s); return m ? `https://x.com/${m[1]}` : null; };
+async function trendingOn(gtNet, chain) {
+  const j = await gecko(`@${gtNet}/trending_pools?include=base_token&page=1`).catch(() => null);
+  const toks = new Map((j?.included || []).filter((x) => x.type === "token").map((x) => [x.id, x.attributes || {}]));
+  const out = [];
+  for (const p of j?.data || []) {
+    const a = p.attributes || {}, bt = toks.get(p.relationships?.base_token?.data?.id) || {};
+    if (!bt.address || QUOTE_SYM.test(bt.symbol || "")) continue;
+    const address = chain === "solana" ? String(bt.address) : String(bt.address).toLowerCase();
+    if (out.some((x) => x.address === address)) continue;
+    const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+    out.push({ chain, address, symbol: String(bt.symbol || "").slice(0, 16), name: String(bt.name || "").slice(0, 40),
+      image: bt.image_url && /^https:/.test(bt.image_url) ? bt.image_url : null, priceUsd: num(a.base_token_price_usd),
+      change24h: num(a.price_change_percentage?.h24), volume24hUsd: num(a.volume_usd?.h24), mcapUsd: num(a.market_cap_usd) ?? num(a.fdv_usd),
+      liquidityUsd: num(a.reserve_in_usd), x: null });
+    if (out.length >= 7) break;
+  }
+  if (out.length) {
+    const ds = await memo(`ds:info:${chain}:${out.map((x) => x.address).join(",")}`, 30 * 60_000, () => getJson(`https://api.dexscreener.com/tokens/v1/${chain}/${out.map((x) => x.address).join(",")}`, { timeout: 8000 })).catch(() => []);
+    for (const pr of Array.isArray(ds) ? ds : []) {
+      const t = out.find((x) => x.address.toLowerCase() === String(pr.baseToken?.address || "").toLowerCase());
+      if (!t) continue;
+      t.x ||= xUrl((pr.info?.socials || []).find((s) => s.type === "twitter")?.url);
+      if (t.mcapUsd == null && pr.marketCap) t.mcapUsd = Number(pr.marketCap) || null;
+      t.image ||= pr.info?.imageUrl && /^https:/.test(pr.info.imageUrl) ? pr.info.imageUrl : null;
+    }
+  }
+  return out;
+}
+export async function trendingMix() {
+  return memo("trend:mix", 10 * 60_000, async () => {
+    const rh = await getRobinhoodTokens({ cat: "all", sort: "volume", dir: "desc", limit: 12, tradable: 1 }).catch(() => null);
+    const lists = [(rh?.tokens || []).slice(0, 8).map((t) => ({ chain: "robinhood", address: t.address, symbol: t.symbol, name: t.name, image: t.image || null,
+      priceUsd: t.priceUsd ?? null, change24h: t.change24h ?? null, volume24hUsd: t.volume24hUsd ?? null, mcapUsd: t.mcapUsd ?? null,
+      liquidityUsd: t.realLiquidityUsd ?? t.liquidityUsd ?? null, x: xUrl(t.socials?.x) }))];
+    for (const [g, c] of TREND_NETS) lists.push(await trendingOn(g, c).catch(() => []));
+    const coins = [];
+    for (let i = 0; coins.length < 20 && lists.some((l) => l[i]); i++) for (const l of lists) if (l[i] && coins.length < 20) coins.push(l[i]);
+    return { at: Date.now(), coins, networks: ["robinhood", ...TREND_NETS.map(([, c]) => c)], source: "Robinhood Chain: Troya's board (busiest, tradable). Base, Arbitrum, Solana: GeckoTerminal trending pools; X accounts from DexScreener." };
+  }, { swr: 3 });
+}
 export async function getRobinhoodTokens(opts = {}) {
   const o = cleanOpts(opts);
   await ensureBoard();
@@ -2169,6 +2217,7 @@ export async function register(r) {
     return { count: g.count, top10: g.top10, holders: [], source: "GeckoTerminal", note: "The list of top wallets is unavailable right now; the holder count and the top-10 share are live." };
   }, { weight: 2, perMin: 60 });
   r.get("/api/market/robinhood", ({ query }) => getRobinhoodTokens(query), { weight: 1 });
+  r.get("/api/market/trending-mix", () => trendingMix(), { weight: 1 });
   // now: the server's clock, so a page can say how old a price is even when the viewer's clock is off
   r.get("/api/market/robinhood/token", async ({ query }) => ({ ...(await getRobinhoodToken(query.address)), now: Date.now() }), { weight: 2 });
   r.get("/api/market/queue", () => ({ gecko: geckoQueue(), at: Date.now() }), { perMin: 30 });

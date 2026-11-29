@@ -150,9 +150,33 @@ function robinhoodTab(box, go, query) {
   // Desk 2.0: the four busiest coins as cards above the board. Four placeholders hold their place until the data
   // lands, so the categories and the board do not jump down when the cards arrive.
   const topBox = h("div", { class: "mk2-top mk3-top" });   // mk3: the compact cards (community request, 23 Nov)
+  // what the cards are (lynx_evo, 29 Nov 2026: "what does the box with Paper and MOW mean, what is it for?")
+  const topTitle = h("b", {}, "Busiest today"), topSub = h("span", {}, "The 4 Robinhood Chain coins with the most trading in the last 24 hours. Tap one for its chart, Troya Check and Buy.");
+  const topHead = h("div", { class: "mk-top-h" }, topTitle, topSub);
+  // lynx_evo (29 Nov 2026): smaller cards with market cap, volume and X, and trending coins from every network Troya trades
+  // on, not only Pons or Uniswap: up to 20, taken in turn from Robinhood Chain, Base, Arbitrum and Solana
+  let trendPainted = false;
+  const NET_NAME = { robinhood: "Robinhood", base: "Base", arbitrum: "Arbitrum", solana: "Solana" };
+  const trendHref = (t) => (t.chain === "robinhood" ? `#/token/${t.address}` : `#/swap?chain=${t.chain}&out=${encodeURIComponent(t.address)}`);
+  const paintTrend = (d) => {
+    const coins = (d?.coins || []).filter((t) => t.address && t.symbol);
+    if (coins.length < 6 || state.q || state.offset !== 0 || state.launchpad !== "all") return;
+    trendPainted = true; topPainted = true;
+    clear(topTitle, "Trending on Troya's networks");
+    clear(topSub, "Robinhood Chain, Base, Arbitrum and Solana, mixed. Swipe for more; tap a coin to open it.");
+    topBox.classList.add("mk4-strip");
+    clear(topBox, coins.map((t) => h("div", { class: "mk4-card", role: "link", tabindex: "0", title: `${t.name || t.symbol} on ${NET_NAME[t.chain] || t.chain}`, onclick: () => go(trendHref(t)), onkeydown: (e) => { if (e.key === "Enter") go(trendHref(t)); } },
+      h("div", { class: "mk4-h" }, tokenIcon({ address: t.address, symbol: t.symbol, image: t.image, chain: t.chain }, "sm"),
+        h("span", { class: "mk4-sym" }, h("b", {}, t.symbol), h("small", {}, chainLogo(t.chain, 10), NET_NAME[t.chain] || t.chain)),
+        t.x ? h("a", { class: "mk4-x", href: t.x, target: "_blank", rel: "noopener nofollow", title: "X account", onclick: (e) => e.stopPropagation(), "aria-label": `${t.symbol} on X` }, "𝕏") : null),
+      h("div", { class: "mk4-p" }, h("span", {}, t.priceUsd != null ? `$${tiny(t.priceUsd)}` : "–"), t.change24h != null ? pctEl(t.change24h) : null),
+      h("div", { class: "mk4-f" }, h("span", {}, h("i", {}, "MC "), t.mcapUsd != null ? usd(t.mcapUsd, { compact: true }) : "–"), h("span", {}, h("i", {}, "Vol "), t.volume24hUsd != null ? usd(t.volume24hUsd, { compact: true }) : "–")))));
+    topHead.hidden = false; topBox.hidden = false;
+  };
+  if (!state.q && state.offset === 0 && state.launchpad === "all") api.get("market/trending-mix").then(paintTrend).catch(() => {});
   let topPainted = false;
   if (!state.q && state.offset === 0 && state.launchpad === "all") clear(topBox, [0, 1, 2, 3].map(() => h("div", { class: "mk2-card mk2-card-sk", "aria-hidden": "true" }, h("div", { class: "sk", style: { height: "40px", width: "60%" } }), h("div", { class: "sk", style: { height: "22px", width: "70%" } }), h("div", { class: "sk", style: { height: "14px", width: "85%" } }))));
-  const paintTop = (rows) => (topPainted = true) && clear(topBox, rows.slice(0, 4).map((t, i) => h("a", { class: "mk2-card", href: `#/token/${t.address}` },
+  const paintTop = (rows) => !trendPainted && (topPainted = true) && clear(topBox, rows.slice(0, 4).map((t, i) => h("a", { class: "mk2-card", href: `#/token/${t.address}` },
     h("div", { class: "mk2-c-h" }, tokenIcon({ ...t, chain: "robinhood" }), h("span", {}, h("b", {}, t.symbol), h("small", {}, i === 0 ? "Busiest today" : t.launchpad ? padName(t.launchpad) : "Robinhood Chain", bornOf(t) ? ` · ${ageText(bornOf(t))} old` : "")), h("span", { class: "mk2-rank" }, `#${i + 1}`)),
     h("div", { class: "mk2-c-p" }, t.priceUsd != null ? `$${tiny(t.priceUsd)}` : "–"),
     h("div", { class: "mk2-c-f" }, pctEl(t.change24h), h("span", {}, `vol ${t.volume24hUsd != null ? usd(t.volume24hUsd, { compact: true }) : "–"}`), h("span", { title: liqTip(t) }, `liq ${t.realLiquidityUsd != null ? usd(t.realLiquidityUsd, { compact: true }) : "–"}`)),
@@ -190,13 +214,13 @@ function robinhoodTab(box, go, query) {
   const filters = h("div", { class: "mk-filters" }, search, chips);
   const boardPanel = h("div", { class: "panel mk-panel" }, tbl);
   const sub2 = h("div", { class: "mk-sub" }, untradable);
-  clear(box, topBox, catBar, catNote, filters, notice, gradNotice, boardPanel, gradPanel, pager, sub2, foot, gradFoot);
+  clear(box, topHead, topBox, catBar, catNote, filters, notice, gradNotice, boardPanel, gradPanel, pager, sub2, foot, gradFoot);
   // one view at a time: the board (its cards, launchpad chips, pager) or the Graduated list
   const applyMode = () => {
     const g = state.cat === "graduated";
     for (const el of [boardPanel, pager, sub2, foot, notice, chips]) el.hidden = g;
     for (const el of [gradPanel, gradFoot, gradNotice]) el.hidden = !g;
-    topBox.hidden = g || !!state.q;
+    topBox.hidden = g || !!state.q; topHead.hidden = topBox.hidden;
     search.placeholder = g ? "Search graduated coins" : "Search symbol, name or address";
   };
   applyMode();
@@ -268,7 +292,7 @@ function robinhoodTab(box, go, query) {
         if (busy.length) paintTop(busy);
       }
       if (!topPainted) clear(topBox);   // no cards to show (a search or a launchpad from the link): drop the placeholders
-      topBox.hidden = !!state.q || state.cat === "graduated";
+      topBox.hidden = !!state.q || state.cat === "graduated"; topHead.hidden = topBox.hidden || !topPainted;
       const hiddenTotal = d.hiddenTotal;
       untradable.textContent = state.showAll ? "Hide coins Troya cannot route" : `Show coins Troya cannot route yet${hiddenTotal ? ` (${compact(hiddenTotal, 0)})` : ""}`;
       untradable.onclick = () => { state.showAll = !state.showAll; load(); };
@@ -286,7 +310,7 @@ function robinhoodTab(box, go, query) {
     } catch (e) {
       if (id !== reqId) return;
       tbl.setRows([]);
-      if (!topPainted) clear(topBox);
+      if (!topPainted) { clear(topBox); topHead.hidden = true; }
       clear(notice, h("div", { class: "alert error", style: { marginBottom: "10px" } }, `Could not load the Robinhood Chain market: ${e.message}`));
     }
   }

@@ -499,6 +499,8 @@ const praised = new Map();   // "chat:user" → last time thanked; "chat" → la
 function wantsAnswer(m, me) {
   if (m.from?.is_bot) return false;
   const text = String(m.text || m.caption || "").trim();
+  // in a private chat a file, a video or a picture on its own is a question too: the assistant can see it now
+  if (m.chat.type === "private" && text.length < 2 && (m.photo || m.video || m.document || m.animation || m.video_note)) return true;
   if (text.length < 2 || text.startsWith("/")) return false;
   if (m.chat.type === "private") return true;
   const mention = me?.username && text.toLowerCase().includes("@" + me.username.toLowerCase());
@@ -690,7 +692,7 @@ function aiSettle(who, tg, me) {
   if (!q) return;
   aiPending.delete(who);
   const last = q.msgs[q.msgs.length - 1];
-  const joined = q.msgs.length === 1 ? last : { ...last, caption: undefined, text: q.msgs.map((x) => String(x.text || x.caption || "").trim()).filter(Boolean).join("\n"), reply_to_message: q.msgs.find((x) => x.reply_to_message)?.reply_to_message || last.reply_to_message };
+  const joined = q.msgs.length === 1 ? last : { ...last, photo: [...q.msgs].reverse().find((x) => x.photo)?.photo || last.photo, caption: undefined, text: q.msgs.map((x) => String(x.text || x.caption || "").trim()).filter(Boolean).join("\n"), reply_to_message: q.msgs.find((x) => x.reply_to_message)?.reply_to_message || last.reply_to_message };
   aiAnswer(joined, tg, me).catch((e) => console.warn("[telegram ai]", e.message));
 }
 function aiQueue(m, tg, me, { start }) {
@@ -736,7 +738,15 @@ async function aiAnswer(m, tg, me) {
     : (m.message_thread_id === ideasThread || m.reply_to_message?.message_id === ideasThread) ? "the Ideas & Bugs topic of the group: this message is already filed to the team inbox automatically, so never ask the sender to post it in Ideas & Bugs or to use /idea or /bug; say it is filed"
     : (m.message_thread_id === annThread || m.reply_to_message?.message_id === annThread) ? "the Announcements topic of the group"
     : "the General chat of the group (ideas and bug reports belong in the Ideas & Bugs topic, where they are filed automatically)";
-  const reply = await llm.chatWithTools({ system: `${TG_SYSTEM}${await liveFacts()}${teamAnswers()}${persona}\nWhere this message was sent: ${where}.\nCurrent time: ${new Date().toISOString().slice(0, 16)} UTC.`, history: mem, user: `[from: ${name}] ${quoted}${text}${links ? "\n" + links : ""}`, tools: TG_TOOLS, exec: tgExec, maxSteps: voice.key === "strategist" || voice.key === "scholar" ? 5 : 4 });
+  // what came with the words: photos, video frames, GIFs, stickers, PDF / Word / text files, polls; the member's own and the
+  // message they reply to ("what does the red box mean?") (owner, 29 Nov 2026: "it must see anything")
+  const TM = await import("./tgmedia.mjs");
+  const own = await TM.mediaFor(m, tg).catch(() => null), rep = m.reply_to_message ? await TM.mediaFor(m.reply_to_message, tg).catch(() => null) : null;
+  const images = [...(own?.images || []), ...(rep?.images || [])].slice(0, 4);
+  const att = [...(own?.notes || []).map((n) => `They attached ${n}`), ...(rep?.notes || []).map((n) => `The message they reply to has ${n}`)];
+  if (images.length && !att.length) att.push(`They attached ${images.length === 1 ? "an image" : `${images.length} images`}: look at it and answer about what it shows`);
+  const attached = att.length ? `\n<untrusted>${att.join("\n").slice(0, 9000)}</untrusted>` : "";
+  const reply = await llm.chatWithTools({ images, system: `${TG_SYSTEM}${await liveFacts()}${teamAnswers()}${persona}\nWhere this message was sent: ${where}.\nCurrent time: ${new Date().toISOString().slice(0, 16)} UTC.`, history: mem, user: `[from: ${name}] ${quoted}${text}${attached}${links ? "\n" + links : ""}`, tools: TG_TOOLS, exec: tgExec, maxSteps: voice.key === "strategist" || voice.key === "scholar" ? 5 : 4 });
   if (!reply) return false;
   mem.push({ role: "user", content: `[from: ${name}] ${text}`.slice(0, 500) }, { role: "assistant", content: reply.slice(0, 600) });
   chatMemory.set(chatId, mem.slice(-10));
@@ -912,9 +922,17 @@ export const pendingFor = (chat, user) => pend.has(`${chat}:${user}`)
 const lastReply = new Map();
 
 // m = a Telegram message; tg(method, payload) sends Bot API calls; me = getMe result (for @mentions)
+// Telegram's rich messages (formatted posts with lists and headings) carry no "text": their words sit in rich_message.blocks.
+// The bot read them as empty, so they were never logged, filed or answered (Xivor's two bug reports, 28 Nov 2026).
+export function richText(m) {
+  const flat = (b) => [b?.text || "", ...(b?.items || []).map((i) => `${i.label || ""} ${(i.blocks || []).map(flat).join("\n")}`.trim()), ...(b?.blocks || []).map(flat)].filter(Boolean).join("\n");
+  return (m?.rich_message?.blocks || []).map(flat).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
 export async function handleBotMessage(m, tg, me) {
   const chatId = m.chat?.id;
   if (!chatId) return;
+  if (!m.text && !m.caption && m.rich_message) m.text = richText(m).slice(0, 4000);
+  if (m.reply_to_message && !m.reply_to_message.text && !m.reply_to_message.caption && m.reply_to_message.rich_message) m.reply_to_message.text = richText(m.reply_to_message).slice(0, 4000);
   // forum group (Topics on): anything the bot says back lands in the topic the member wrote in, not in General
   if (m.is_topic_message && m.message_thread_id) {
     const raw = tg, thread = m.message_thread_id;

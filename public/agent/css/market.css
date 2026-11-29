@@ -269,3 +269,24 @@ html[data-theme="light"] .mk-grad-links a:hover, html[data-theme="light"] .mk-gr
   .mk-grad-links { gap: 8px; font-size: 10.5px; }
 }
 /* under 370 px the actions column hides with Buy (see above); the row still opens the coin page */
+
+/* what the busiest-coin cards are (29 Nov 2026) */
+.mk-top-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 2px 2px 8px; }
+.mk-top-h b { font-weight: 650; font-size: 13.5px; color: var(--fg, inherit); }
+.mk-top-h span { font-size: 12px; line-height: 1.45; color: var(--muted, #8b99a2); }
+.mk-top-h[hidden] { display: none; }
+
+/* trending on Troya's networks: a swipeable strip of small cards (29 Nov 2026) */
+.mk4-strip { display: flex !important; grid-template-columns: none !important; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; padding: 2px 2px 8px; margin: 0 0 12px; scrollbar-width: thin; }
+.mk4-card { flex: 0 0 150px; scroll-snap-align: start; display: flex; flex-direction: column; gap: 6px; padding: 9px 10px; border-radius: 14px; border: 1px solid var(--line, rgba(255,255,255,.1)); background: var(--glass, rgba(255,255,255,.03)); cursor: pointer; min-width: 0; }
+.mk4-card:hover { border-color: var(--line-2, rgba(255,255,255,.2)); }
+.mk4-h { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.mk4-h .tok-ico { width: 24px; height: 24px; flex: 0 0 24px; }
+.mk4-sym { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.mk4-sym b { font-size: 13px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk4-sym small { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; color: var(--muted, #8b99a2); }
+.mk4-x { flex: 0 0 auto; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; font-size: 12px; text-decoration: none; color: var(--fg, inherit); border: 1px solid var(--line, rgba(255,255,255,.12)); }
+.mk4-p { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-size: 12.5px; font-weight: 600; }
+.mk4-p > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk4-f { display: flex; justify-content: space-between; gap: 6px; font-size: 10.5px; color: var(--muted, #8b99a2); white-space: nowrap; }
+.mk4-f i { font-style: normal; opacity: .75; }

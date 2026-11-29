@@ -124,7 +124,8 @@ async function laterRead(c, now) {
     const g = await Promise.race([gateCheck({ tokenIn: "ETH", tokenOut: c.token, amountIn: RETEST_ETH, slippageBps: 100 }), sleep(45_000).then(() => null)]);
     const ch = Array.isArray(g?.checks) ? g.checks : [];
     if (ch.some((x) => ["sell", "sim", "route"].includes(x.key) && x.status === "fail")) sellable = false;
-    else if (ch.some((x) => x.key === "sell" && (x.status === "pass" || x.status === "warn"))) sellable = true;
+    // only a sell that went through is "sellable"; a test sell that could not run ("warn") stays unknown (Xivor, 29 Nov 2026)
+    else if (ch.some((x) => x.key === "sell" && x.status === "pass")) sellable = true;
   } catch { /* the Gate could not run: sellable stays unknown */ }
   const gone = !p || (num(c.p0) && p <= c.p0 * ZERO);
   const stuck = sellable === false || (c.notSellable && sellable !== true);

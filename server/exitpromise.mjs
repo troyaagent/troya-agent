@@ -23,6 +23,7 @@ export const PER_CLAIM_USD = 10;
 const WINDOW = 7 * 86400e3;
 const RETEST_EVERY = 6 * 3600e3;
 const CONFIRM_GAP = 3 * 3600e3;
+const GRACE = 12 * 3600e3;   // a coin whose first failed sell fell inside a buy's 7 days is still re-tested this long after them
 const TICK_MS = 10 * 60_000;
 const RETEST_ETH = "0.001";
 export const RULES = "Exit Promise (pilot): if Troya Gate passed a coin, you bought it through Troya (the Swap page on Robinhood Chain, your Agent Wallet, or a trade in Telegram or on X), and within 7 days Troya's own re-test cannot sell it, you get your buy back, up to $10 per wallet per coin, while the 0.1 ETH pilot fund lasts. Price drops are not covered: only a coin that cannot be sold. The re-test runs every 6 hours; two failed sells at least 3 hours apart open a claim. Team wallets, the coin's deployer, wallets tied to its dev and the launch ring (wallets the creator exempted from the launch tax, as Ring Radar reads them) are not covered. The payout is an ETH transfer from the team Safe, confirmed by two of its three owners, and each one is listed as a Gate miss. The fund is ETH held by the team Safe 0xbF418C9e3a56acae5Bf5AeA7905Ea127763D7Fbb. The pilot can be changed or ended with 48 hours' notice on troya.codes/safety and in the Telegram group; a buy made before a change keeps the rules it was made under for its 7 days, and claims already open are still paid from the fund.";
@@ -105,8 +106,72 @@ async function sellable(token) {
   const ch = Array.isArray(g?.checks) ? g.checks : [];
   const failed = ch.filter((x) => ["sell", "sim", "route"].includes(x.key) && x.status === "fail");
   if (failed.length) return { ok: false, detail: failed.map((x) => `${x.name || x.key}: ${x.detail || "failed"}`).join("; ").slice(0, 300) };
-  if (ch.some((x) => x.key === "sell" && (x.status === "pass" || x.status === "warn"))) return { ok: true, detail: null };
-  return { ok: null, detail: "the Gate could not finish" };
+  // only a sell that went through counts as sellable; "warn" means the test sell could not run (an RPC error, no route back),
+  // which says nothing either way (Xivor, 29 Nov 2026: one RPC error used to wipe a two-fail streak)
+  if (ch.some((x) => x.key === "sell" && x.status === "pass")) return { ok: true, detail: null };
+  const w = ch.find((x) => x.key === "sell" && x.status === "warn");
+  return { ok: null, detail: w ? `the test sell could not run: ${String(w.detail || "").slice(0, 160)}` : "the Gate could not finish" };
+}
+
+/* ---------- the sell as the buyer (Xivor's idea, 29 Nov 2026) ----------
+ * The re-test sells from a throwaway wallet, so a block aimed at certain wallets (a blacklist, a per-wallet sell lock) passes
+ * it. Each covered buyer's own coins are therefore also tried: a transfer of 10% of what the wallet holds, simulated from the
+ * buyer's address (10% so a max-transaction limit is not read as a block). If the throwaway sells but the buyer's transfer
+ * reverts twice, at least 3 hours apart, a claim opens as "needs review" and the owner is told: a wallet block is real money
+ * and the owner decides; nothing is paid on its own. */
+const TRANSFER_TO = "0x000000000000000000000000000000000000dEaD";
+export async function buyerBlocked(token, wallet, { rpc = null } = {}) {
+  const call = rpc || (async (method, params) => (await import("./robinhood.mjs")).rpc("robinhood", method, params, { timeoutMs: 12_000 }));
+  const w = lc(wallet).slice(2).padStart(64, "0");
+  const bal = await call("eth_call", [{ to: token, data: "0x70a08231" + w }, "latest"]).then((r) => (r && r !== "0x" ? BigInt(r) : 0n)).catch(() => null);
+  if (bal == null) return { known: false };
+  if (bal === 0n) return { known: false, empty: true };          // nothing held any more: nothing to try
+  const amt = bal / 10n > 0n ? bal / 10n : bal;
+  const data = "0xa9059cbb" + TRANSFER_TO.slice(2).toLowerCase().padStart(64, "0") + amt.toString(16).padStart(64, "0");
+  try {
+    const r = await call("eth_call", [{ from: lc(wallet), to: token, data }, "latest"]);
+    // a transfer that returns false (some tokens do not revert) is a block as well
+    if (typeof r === "string" && r.length >= 66 && BigInt(r.slice(0, 66)) === 0n) return { known: true, blocked: true, detail: "the transfer returned false" };
+    return { known: true, blocked: false };
+  } catch (e) {
+    const msg = String(e?.message || e);
+    if (/timeout|timed out|network|fetch failed|ECONN|429|rate/i.test(msg)) return { known: false };
+    return { known: true, blocked: true, detail: `the transfer reverts: ${msg.slice(0, 140)}` };
+  }
+}
+/** two wallet-block reads at least 3 hours apart, with no clean read in between → those reads, else null */
+export function confirmedBlocks(reads) {
+  const known = (reads || []).filter((x) => x.blocked != null);
+  const lastClean = Math.max(0, ...known.filter((x) => x.blocked === false).map((x) => x.at));
+  const bad = known.filter((x) => x.blocked === true && x.at > lastClean);
+  return bad.length >= 2 && bad[bad.length - 1].at - bad[0].at >= CONFIRM_GAP ? bad : null;
+}
+async function checkBuyers(token, now) {
+  const c = state.coins[token];
+  c.buyers ||= {};
+  const wallets = [...new Set(Object.values(state.buys).filter((b) => b.token === token && b.covered && now - b.at <= WINDOW + GRACE).map((b) => b.wallet))].slice(0, 12);
+  for (const w of wallets) {
+    if (state.claims.some((x) => x.token === token && x.wallet === w)) continue;
+    const r = await buyerBlocked(token, w).catch(() => ({ known: false }));
+    if (!r.known) continue;
+    const reads = [...(c.buyers[w] || []), { at: now, blocked: r.blocked, detail: r.detail || null }].slice(-8);
+    c.buyers[w] = reads;
+    const bad = confirmedBlocks(reads);
+    if (!bad) continue;
+    const b = Object.values(state.buys).filter((x) => x.token === token && x.wallet === w && x.covered).sort((p, q) => q.at - p.at)[0];
+    if (!b || bad[0].at - b.at > WINDOW) continue;
+    const why = await excludedFor(token, w);
+    const claim = { id: `${token.slice(2, 10)}-${w.slice(2, 10)}`, at: now, wallet: w, token, buyAt: b.at, buyEth: b.eth, buyUsd: b.usd, source: b.source, buyHash: b.hash,
+      refundUsd: null, refundEth: null, evidence: bad.map((x) => ({ at: x.at, detail: `Troya's throwaway wallet could sell, but this buyer's own coins could not move (${x.detail || "blocked"})` })),
+      status: why ? "not covered" : "needs review", why: why || "a block aimed at this wallet: the owner reviews it before any refund" };
+    state.claims.push(claim);
+    console.log(`[exitpromise] wallet block ${claim.id}: ${short(w)} on ${short(token)} · ${claim.status}`);
+    if (!why) {
+      const { tellOwner } = await import("./infrawatch.mjs").catch(() => ({}));
+      await tellOwner?.(`<b>Exit Promise: a wallet block to review</b>
+The Gate's throwaway wallet can still sell ${short(token)}, but the covered buyer ${short(w)} could not move their own coins at two re-tests 3 hours or more apart. Nothing is paid on its own: decide on troya.codes/safety#exit-promise (claim ${claim.id}).`).catch(() => {});
+    }
+  }
 }
 
 /** the re-tests that confirm a coin cannot be sold: two failed sells at least 3 hours apart, no passing sell in between */
@@ -124,8 +189,11 @@ async function openClaims(token, evidence) {
   const now = Date.now();
   const ethUsd = await (await import("./market.mjs")).getEthUsd().catch(() => null);
   const seen = new Set(state.claims.filter((c) => c.token === token).map((c) => c.wallet));
+  // covered when the first failed sell fell inside the buy's 7 days (the confirming one may come after), and the buy came
+  // before the coin was confirmed unsellable
+  const firstFail = Number(evidence?.[0]?.at) || now, lastFail = Number(evidence?.[evidence.length - 1]?.at) || now;
   for (const b of Object.values(state.buys)) {
-    if (b.token !== token || !b.covered || now - b.at > WINDOW || seen.has(b.wallet)) continue;
+    if (b.token !== token || !b.covered || firstFail - b.at > WINDOW || b.at > lastFail || seen.has(b.wallet)) continue;
     seen.add(b.wallet);
     const why = await excludedFor(token, b.wallet);
     const refundUsd = Math.min(PER_CLAIM_USD, Number(b.usd) || (b.eth && ethUsd ? b.eth * ethUsd : 0));
@@ -174,15 +242,22 @@ async function tick() {
   try {
     await readJournal();
     const now = Date.now();
-    const tokens = new Set(Object.values(state.buys).filter((b) => b.covered && now - b.at <= WINDOW).map((b) => b.token));
+    // a coin is re-tested while a covered buy is inside its 7 days, and up to 12 hours past them when a sell already failed
+    // inside them (Xivor, 29 Nov 2026: a coin that died after about day 6.5 could never get its confirming second fail)
+    const failedInside = (t, b) => (state.coins[t]?.checks || []).some((x) => x.ok === false && x.at >= b.at && x.at - b.at <= WINDOW);
+    const tokens = new Set(Object.values(state.buys).filter((b) => b.covered && (now - b.at <= WINDOW || (now - b.at <= WINDOW + GRACE && failedInside(b.token, b)))).map((b) => b.token));
     for (const t of tokens) {
       const c = state.coins[t] || (state.coins[t] = { checks: [] });
-      if (now - (c.lastAt || 0) < RETEST_EVERY) continue;
+      // after a failed sell the confirming read comes 3 hours later, the shortest gap a claim accepts
+      const last = (c.checks || []).filter((x) => x.ok !== null).slice(-1)[0];
+      if (now - (c.lastAt || 0) < (last?.ok === false ? CONFIRM_GAP : RETEST_EVERY)) continue;
       const r = await sellable(t);
       c.lastAt = now;
       c.checks = [...c.checks, { at: now, ok: r.ok, detail: r.detail }].slice(-12);
       const fails = confirmedFails(c.checks);
       if (fails) await openClaims(t, fails.map((x) => ({ at: x.at, detail: x.detail })));
+      // the throwaway sold: try each covered buyer's own coins too (a block aimed at certain wallets)
+      else if (r.ok === true) await checkBuyers(t, now).catch((e) => console.warn("[exitpromise] buyers", e.message));
     }
     await proposePayouts();
     await trackPaid();
@@ -219,4 +294,4 @@ export async function register(r, ctx) {
   setInterval(() => tick().catch(() => {}), TICK_MS).unref?.();
 }
 
-export const _test = { confirmedFails, setStore: (s) => { store = s; }, setState: (s) => { state = s; }, getState: () => state, openClaims, usedEth, readJournal };
+export const _test = { confirmedBlocks, buyerBlocked, confirmedFails, setStore: (s) => { store = s; }, setState: (s) => { state = s; }, getState: () => state, openClaims, usedEth, readJournal };

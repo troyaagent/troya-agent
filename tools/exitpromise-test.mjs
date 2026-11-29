@@ -17,6 +17,19 @@ await t("two fails 3 h or more apart: confirmed", () => assert.equal(_test.confi
 await t("a passing sell in between resets it", () => assert.equal(_test.confirmedFails([F(12 * H, false), F(6 * H, true), F(0, false)]), null));
 await t("unknown reads are ignored", () => assert.equal(_test.confirmedFails([F(7 * H, false), F(5 * H, null), F(0, false)]).length, 2));
 await t("pilot limits", () => { assert.equal(PER_CLAIM_USD, 10); assert.equal(FUND_CAP_ETH, 0.1); });
+await t("wallet block: one blocked read is not enough; two 3 h apart are; a clean read resets", () => {
+  const B = (h, blocked) => ({ at: now - h, blocked });
+  assert.equal(_test.confirmedBlocks([B(1 * H, true)]), null);
+  assert.equal(_test.confirmedBlocks([B(6 * H, true), B(0, true)]).length, 2);
+  assert.equal(_test.confirmedBlocks([B(12 * H, true), B(6 * H, false), B(0, true)]), null);
+});
+await t("wallet block: a reverting transfer from the buyer is a block, a passing one is not, an empty wallet is unknown", async () => {
+  const tok = "0x" + "ab".repeat(20), wal = "0x" + "11".repeat(20);
+  const rpc = (revert, bal = "0x" + (1000n).toString(16)) => async (m, [tx]) => { if (tx.data.startsWith("0x70a08231")) return bal; if (revert) throw new Error("execution reverted: blacklisted"); return "0x" + "1".padStart(64, "0"); };
+  assert.equal((await _test.buyerBlocked(tok, wal, { rpc: rpc(true) })).blocked, true);
+  assert.equal((await _test.buyerBlocked(tok, wal, { rpc: rpc(false) })).blocked, false);
+  assert.equal((await _test.buyerBlocked(tok, wal, { rpc: rpc(false, "0x0") })).known, false);
+});
 
 const store = await initStore(mkdtempSync(join(tmpdir(), "ep-")));
 _test.setStore(store);
@@ -33,6 +46,17 @@ await _test.openClaims(T, [{ at: now - 6 * H, detail: "Test sell: reverted" }, {
 const claims = _test.getState().claims;
 await t("one claim per covered wallet inside 7 days", () => assert.deepEqual(claims.map((c) => c.wallet).sort(), [W1, W2, CREATOR].sort()));
 await t("a buy older than 7 days is not covered", () => assert.ok(!claims.some((c) => c.wallet === "0x" + "33".repeat(20))));
+await t("the first fail inside the 7 days, the confirming one after: covered (Xivor, 29 Nov 2026)", async () => {
+  const st = _test.getState(); const keep = st.claims; st.claims = [];
+  const L = "0x" + "cd".repeat(20), W5 = "0x" + "55".repeat(20);
+  st.buys.late = { wallet: W5, token: L, at: now - (7 * 86400e3 + 2 * H), eth: 0.01, usd: 16.6, covered: true, source: "swap page" };
+  await _test.openClaims(L, [{ at: now - 4 * H, detail: "Test sell: reverted" }, { at: now, detail: "Test sell: reverted" }]);   // first fail at day 6.9
+  assert.ok(_test.getState().claims.some((c) => c.wallet === W5));
+  st.claims = []; st.buys.late.at = now - (7 * 86400e3 + 6 * H);
+  await _test.openClaims(L, [{ at: now - 4 * H, detail: "x" }, { at: now, detail: "x" }]);                                    // first fail after day 7
+  assert.ok(!_test.getState().claims.some((c) => c.wallet === W5));
+  delete st.buys.late; st.claims = keep;
+});
 await t("a buy the Gate did not pass is not covered", () => assert.ok(!claims.some((c) => c.wallet === "0x" + "44".repeat(20))));
 await t("refund capped at $10", () => assert.equal(claims.find((c) => c.wallet === W1).refundUsd, 10));
 await t("a small buy is refunded in full", () => assert.equal(claims.find((c) => c.wallet === W2).refundUsd, 4.98));

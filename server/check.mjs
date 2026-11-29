@@ -1260,14 +1260,14 @@ const HANDLE_TAIL = /(?:dotso|dotfamily|dotxyz|dotfun|dotai|dotapp|dot[a-z]{2,6}
 const compact = (n) => { if (n == null) return null; const f = (v, u) => `${v.toFixed(1).replace(/\.0$/, "")}${u}`; return n >= 1e12 ? f(n / 1e12, "T") : n >= 1e9 ? f(n / 1e9, "B") : n >= 1e6 ? f(n / 1e6, "M") : n >= 1e3 ? f(n / 1e3, "K") : String(Math.round(n)); };
 const ageOf = (iso) => { const d = (Date.now() - Date.parse(iso || "")) / 86400_000; if (!(d >= 0)) return null; const n = d < 60 ? Math.max(1, Math.round(d)) : d < 730 ? Math.round(d / 30.4) : Math.round(d / 365); const u = d < 60 ? "day" : d < 730 ? "month" : "year"; return `${n} ${u}${n === 1 ? "" : "s"} old`; };
 /** The X answer for "check @account": the coin's verdict, then the account and the chart in one line each, the link last. */
-export function handleReplyText(r, res, tok) {
+export function handleReplyText(r, res, tok, opts = {}) {
   const link = `${SITE}/check/${r.address}`;
   if (LONG_X && r.kind === "coin" && r.score != null) {
     const from = res.where === "website" ? `the coin its website (${res.site}) shows` : res.where === "site listing" ? `the coin whose own listing names ${res.site}` : res.viaX ? `the coin of @${res.viaX}, the X account ${res.site} links to` : res.where === "listing" ? "the coin whose own listing names this account" : `the coin this account shows in its ${res.where}`;
     const a = res.account;
     const acct = a ? `Account: ${[ageOf(a.created), a.followers != null ? `${compact(a.followers)} followers` : null, a.verified ? "verified" : "not verified"].filter(Boolean).join(", ")}` : null;
     const ch = tok?.change24h != null ? `${tok.change24h > 0 ? "+" : ""}${Number(tok.change24h).toFixed(1)}% in 24 h` : null;
-    return xRichText(r, [`Found: ${from}.`, acct, ch ? `Chart: ${ch}` : null].filter(Boolean));
+    return xRichText(r, [`Found: ${from}.`, acct, ch ? `Chart: ${ch}` : null].filter(Boolean), opts);
   }
   if (r.kind === "unknown") return `The contract ${res.where === "listing" ? "that lists this account" : `this account shows in its ${res.where}`} is not a coin Troya can read on Robinhood Chain.\n${link}`;
   const verdict = r.kind === "stock" ? "a tokenized stock, so it gets no meme-coin score" : r.kind === "major" ? "a major token, so it gets no meme-coin score"
@@ -1308,7 +1308,31 @@ const X_URL_LEN = 23;                          // X counts every link as 23 char
 const LONG_X = process.env.X_LONG_POSTS !== "0";
 export const totalOf = (r) => (r?.score != null && r.story?.status === "scored" ? Math.round((r.score + r.story.score) / 2) : null);
 const firstSentence = (t, n = 110) => { const v = String(t || "").replace(/\s+/g, " ").trim(); const m = /^(.+?[.!?])(\s|$)/.exec(v); const x = (m ? m[1] : v).replace(/[.!?]$/, ""); return x.length > n ? `${x.slice(0, n - 1).replace(/\s+\S*$/, "")}…` : x; };
-export function xRichText(r, extras = []) {
+/* the real contract in the reply's second line (owner, 30 Nov 2026: replies that carry a coin's CA show in GMGN's X Tracker,
+ * and people want to know the CA is the right one). Second line, not last: for a long post X hands other apps only the first
+ * 280 characters as the post's text. Each "same as" is only what was read: the website naming this exact contract (the
+ * Story), the project's X account showing it (bio, pinned or recent posts), and the launchpad the coin was born on. */
+const PAD_NAME = { pons: "Pons", bankr: "Bankr", clanker: "Clanker", long: "Long", uniswap: "Uniswap" };
+export function caLine(r, xShows = false) {
+  if (!r?.address) return null;
+  const st = r.story?.status === "scored" ? r.story : null;
+  const site = !!(st?.checked || []).some((c) => c.status === "pass" && /names this exact contract/i.test(c.text || ""));
+  const copy = !!(st?.checked || []).some((c) => c.status === "fail" && /names a different .* contract/i.test(c.text || ""));
+  const same = [site ? "its website" : null, xShows ? "its X" : null].filter(Boolean);
+  const lp = String(r.coin?.launchpad || "").toLowerCase(), pad = PAD_NAME[lp] || null;
+  const bits = [copy ? "careful: its website names a different contract" : null, same.length ? `same CA as on ${same.join(" and ")}` : null,
+    pad ? (lp === "uniswap" ? "trades on Uniswap" : `launched on ${pad}`) : null].filter(Boolean);
+  return `CA ${getAddress(lc(r.address))}${bits.length ? ` · ${bits.join(" · ")}` : ""}`;
+}
+/** does the coin's own X account show this contract (from the profile Troya already keeps; no extra X call) */
+async function xShowsCa(A, handle = null) {
+  const h = handle || (await projectHandleOf(A).catch(() => null));
+  if (!h) return false;
+  const X = await import("./xsocial.mjs").catch(() => null);
+  const prof = X?.keptProfile ? await X.keptProfile(h).catch(() => null) : null;
+  return !!prof && JSON.stringify(prof).toLowerCase().includes(lc(A));
+}
+export function xRichText(r, extras = [], opts = {}) {
   const link = `${SITE}/check/${r.address}`;
   const st = r.story?.status === "scored" ? r.story : null, total = totalOf(r);
   const head = st ? `${tagOf(r)} · TOTAL ${total}/100 · STORY: ${st.word} ${st.score} · COIN: ${String(r.label || "").toUpperCase()} ${r.score}`
@@ -1328,7 +1352,7 @@ export function xRichText(r, extras = []) {
   const k = r.coin || {};
   const facts = [k.holders != null ? `${compact(k.holders)} holders` : null, k.liquidityUsd != null ? `liquidity $${compact(k.liquidityUsd)}` : null, k.mcapUsd != null ? `market cap $${compact(k.mcapUsd)}` : null].filter(Boolean);
   const blocks = [
-    [head, `${noDot(st?.headline ? firstSentence(st.headline, 200) : r.headline)}.`],
+    [head, caLine(r, !!opts.xShows), `${noDot(st?.headline ? firstSentence(st.headline, 200) : r.headline)}.`].filter(Boolean),
     flags.length ? ["Red flags:", ...flags.map((x) => `- ${x}`)] : null,
     unsure.length ? ["Couldn't confirm yet:", ...unsure.map((x) => `- ${x}`)] : null,
     seen.length ? ["Seen working:", ...seen.map((x) => `- ${x}`)] : null,
@@ -1339,8 +1363,8 @@ export function xRichText(r, extras = []) {
   let tags = 0;
   return blocks.map((b) => b.join("\n")).join("\n\n").replace(/\$(?=[A-Za-z])/g, () => (tags++ ? "" : "$")).slice(0, 3800);
 }
-export function xReplyText(r) {
-  if (LONG_X && r.kind === "coin" && r.score != null) return xRichText(r);
+export function xReplyText(r, opts = {}) {
+  if (LONG_X && r.kind === "coin" && r.score != null) return xRichText(r, [], opts);
   const link = `${SITE}/check/${r.address}`;
   if (r.kind === "unknown") return `${noDot(r.headline)}.`;
   let head;
@@ -1449,7 +1473,8 @@ async function xCheckReplyText(req, { by = null, hints = [] } = {}) {
     if (!complete(r)) return xAnswer(r);
     if (r.score != null) await Promise.race([cardFor(getAddress(lc(r.address || res.address))), sleep(30_000)]).catch(() => {});
     const tok = await (await import("./market.mjs")).getRobinhoodToken(res.address).then((x) => x?.token || x).catch(() => null);
-    return { reply: handleReplyText(r, res, tok), address: r.address, result: r, project: res.viaX || req.handle || null };
+    const xShows = ["bio", "pinned post", "recent posts"].includes(res.where) || (await xShowsCa(r.address, res.viaX || req.handle).catch(() => false));
+    return { reply: handleReplyText(r, res, tok, { xShows }), address: r.address, result: r, project: res.viaX || req.handle || null };
   }
   // X has time: a reply a minute or two later is fine, a silent skip is not (28 Nov 2026: $TROYA asked from @AgentSentry
   // right after a restart stayed silent because The Assay took longer than the 40 s chat budget). Up to 150 s here.
@@ -1457,12 +1482,12 @@ async function xCheckReplyText(req, { by = null, hints = [] } = {}) {
   const r = await checkForChat(address, { via: "x", by, hints, budgetMs: X_BUDGET_MS, firstWaitMs: WAIT_CHAT_MS });
   // render the card before the reply goes out, so X's crawler finds it ready (a cold render took ~20 s, 27 Nov 2026)
   if (r && r.score != null) await Promise.race([cardFor(getAddress(lc(r.address || address))), sleep(30_000)]).catch(() => {});
-  return xAnswer(r);
+  return xAnswer(r, { xShows: complete(r) ? await xShowsCa(r.address || address).catch(() => false) : false });
 }
 /** What X gets for a finished check: never "not enough read" (no score on a coin = no reply; logged, the next mention reads again). */
-export function xAnswer(r) {
+export function xAnswer(r, opts = {}) {
   if (!complete(r)) return { reply: null, silent: true, why: r.score == null ? "no score yet (not enough read): stayed silent" : "not every check was read in time (provisional score): stayed silent", address: r.address, result: r };
-  return { reply: xReplyText(r), address: r.address, result: r };
+  return { reply: xReplyText(r, opts), address: r.address, result: r };
 }
 
 const tgEsc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

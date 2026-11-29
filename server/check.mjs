@@ -61,7 +61,7 @@ let store = null;
 // claims 10 → 8)
 export const WEIGHTS = { gate: 27, ring: 14, devside: 14, holders: 14, powers: 10, market: 5, heel: 2, clash: 3, age: 3, claims: 8 };
 // the scoring method's version: bump it with a line whenever weights or caps change, so old and new scores can be told apart
-export const METHOD = { version: "v3", note: "v3, 28 Nov 2026: liquidity-pulled cap 35 (a non-Pons pool whose liquidity fell 90% or more from its high, as Check Watch reads it; lifted once half of it is back). v2, 27 Nov 2026: Contract powers added (10 points; caps 40 mint, 45 blacklist/pause/trading, 60 upgradeable proxy), other weights rebalanced. v1, 26 Nov 2026: first public weights." };
+export const METHOD = { version: "v4", note: "v4, 29 Nov 2026: rebuilt for accuracy after an audit of 90 checked coins (86 sat exactly on a cap): a warning no longer caps at 74, only a red flag in the Gate, Ring Radar, the dev side, the holders, contract powers or a ticker copy does; dev selling, wash trading and a fee setter cost points instead of capping; a capped coin keeps its place under the cap instead of sitting on it; new caps for dead and thin liquidity (under $100: 20, under $1k: 40, under $5k: 60), under 24 hours old (60) and insiders (50%+: 30, 30%+: 50); fees are graded (10-25%: 40, 25-50%: 25, over 50% or no sell: 15); a busy node or API is unread, never a fail; holder contracts are judged by who filled them. v3, 28 Nov 2026: liquidity-pulled cap 35 (a non-Pons pool whose liquidity fell 90% or more from its high, as Check Watch reads it; lifted once half of it is back). v2, 27 Nov 2026: Contract powers added (10 points; caps 40 mint, 45 blacklist/pause/trading, 60 upgradeable proxy), other weights rebalanced. v1, 26 Nov 2026: first public weights." };
 export const CAPS = {
   gateFail: 15,       // the Gate failed a check that decides a buy: the test sell, the exact swap, the transfer tax or the fees
   ringRed: 20,        // Ring Radar: a rigged launch pattern
@@ -83,7 +83,24 @@ export const CAPS = {
   devSoldBoth: 60,    // both of those
   washHigh: 74,       // 50%+ of all trades come from wallets trading the same amounts back and forth (bots or wash trading)
   washVeryHigh: 60,   // 70%+ of them
+  // v4 (29 Nov 2026)
+  liqDead: 20,        // under $100 of real liquidity: nothing to sell into
+  liqTiny: 40,        // under $1k of real liquidity
+  liqThin: 60,        // under $5k: selling even a few hundred dollars moves the price hard (VEIL read 92 on $3k of liquidity)
+  tooEarly: 60,       // under 24 hours old: too early to call it clean (larpcheck reads such coins as "too early" / neutral)
+  insidersMost: 30,   // the dev side (with what it parked in contracts) holds 50%+ of the supply
+  insidersMany: 50,   // 30%+
+  feeVeryHigh: 25,    // 25-50% lost on a buy and sell
+  feeHigh: 40,        // 10-25%
 };
+// v4: the soft lines that used to cap at 74 or 60 now cost points (the audit: one warning flattened raw scores of 78-97 to 74)
+export const PENALTIES = { devSoldSome: 12, devSold: 18, devSoldBoth: 25, washHigh: 10, washVeryHigh: 20, powersFees: 10, concentrated: 8 };
+// these Assay flags are counted once, as the penalties above, never again as a red flag that caps (PONS: wash cost 20 points and
+// then scaled the score by 0.74 on top, 90 → 52 against larpcheck's 72)
+const PENALIZED_FLAGS = new Set(["wash", "dev-sold"]);
+// a red flag in one of these parts caps the number at 74 (never "No major flags"); a warning in any part only costs its points.
+// Liquidity, age, claims and Heel never cap by tone: they have their own explicit caps where it matters
+const FLAG_PARTS = new Set(["gate", "ring", "devside", "holders", "powers", "clash"]);
 // enough read to give a number: 35 of the weight with the Gate among it (the Gate plus liquidity is 36), or 45 without it.
 // A non-Pons coin has no Ring Radar or dev-side reading, so a flat 45 left it unscored whenever The Assay was still reading
 // (HOOKR, Ibex in the 27 Nov calibration). The unread cap (74) still keeps such a score out of "No major flags".
@@ -182,6 +199,15 @@ export function gatePart(g, A) {
     if (fail.key === "depth") return score(p, 0.2, `Blocked: the pool is too thin for a 0.01 ETH buy (only ${d} on the ETH side).`, { cap: { at: CAPS.thinFail, why: "the pool is too thin for a small buy" }, short: `The pool is too thin for even a small buy (${d}).` });
     if (fail.key === "impact") { const depth = core.find((c) => c.key === "depth"); return score(p, 0.3, `A 0.01 ETH buy would move the price ${d}${depth?.status === "pass" ? `, although the pool reads ${noDot(depth.detail)} deep` : ""}. Troya will not offer that buy.`, { short: `A small buy would move the price ${d}.` }); }
     p.notSellable = fail.key === "sell" || fail.key === "sim";
+    // fees and taxes are graded (v4): 20% is costly, not a honeypot (JIMMY read 15 like an unsellable coin)
+    if (fail.key === "fee" || fail.key === "tax") {
+      const pctLost = Number((/(\d+(?:\.\d+)?)\s*%/.exec(String(fail.detail || "")) || [])[1]);
+      if (pctLost > 0 && pctLost < 50) {
+        const at = pctLost >= 25 ? CAPS.feeVeryHigh : CAPS.feeHigh;
+        const what = fail.key === "tax" ? `too much is lost on every transfer (${d})` : `fees and taxes are high (${d})`;
+        return score(p, pctLost >= 25 ? 0.15 : 0.35, `Blocked: ${what}.`, { cap: { at, why: `the Gate failed: ${what}` }, short: `${cap1(what)}.` });
+      }
+    }
     const what = { sell: "the test sell failed, so it could not be sold back", sim: "the exact swap fails when simulated", tax: `too much is lost on every transfer (${d})`, fee: `fees and taxes are too high (${d})` }[fail.key] || `${lc(fail.label)} failed`;
     return score(p, 0, `Blocked: ${what}.${fail.key === "sell" || fail.key === "sim" ? ` ${d}.` : ""}`, { cap: { at: CAPS.gateFail, why: `the Gate failed: ${what}` }, short: `${cap1(what)}.` });
   }
@@ -229,7 +255,16 @@ export function devsidePart(g, dl, A) {
   p.evidence = [{ text: noDot(line.detail) }];
   const said = (done && devsideSentence(dl)) || `${noDot(line.detail)}.`;
   if (line.status === "fail") return score(p, 0, `${dl?.label ? `${dl.label}. ` : ""}${said}`, { cap: { at: CAPS.devsideFail, why: "the dev side holds most of it or is selling" }, short: /selling now/i.test(line.detail) ? "The dev and wallets tied to it are selling now." : "The dev and wallets tied to it hold most of it." });
-  if (line.status === "warn") return score(p, 0.4, said, { short: "The dev side wallets need a look." });
+  // v4: a past dump by the dev side counts even when the wallets are empty now (status "pass"): scaled by what they got, nothing
+  // under 1% of the supply (audit, 29 Nov 2026: SIGIL's linked wallets got 17.2% and sold 94% within seconds, yet it read 97)
+  const got = Number(dl?.devSide?.gotPct) || 0, soldOfGot = Number(dl?.devSide?.soldOfGotPct) || 0;
+  const penalties = [];
+  if (got >= 1 && soldOfGot >= 50) {
+    const pts = Math.round((soldOfGot >= 80 ? PENALTIES.devSold : PENALTIES.devSoldSome) * Math.min(1, got / 5));
+    if (pts > 0) penalties.push({ pts, why: `the dev side got ${got.toFixed(1)}% of the supply and sold ${Math.round(soldOfGot)}% of it` });
+  }
+  if (line.status === "warn") return score(p, 0.4, said, { short: "The dev side wallets need a look.", ...(penalties.length ? { penalties } : {}) });
+  if (penalties.length) return score(p, 0.7, said, { short: plainText(`the dev and the wallets tied to it sold ${Math.round(soldOfGot)}% of the coins they received (the dev wallet itself ${Math.round(Number(dl?.dev?.[0]?.soldPct) || 0)}%)`), penalties });
   return score(p, 1, said, { short: "The dev side wallets hold little and aren't selling." });
 }
 
@@ -251,21 +286,35 @@ export function holdersPart(d, A) {
   const caps = [];
   if (red.find((f) => f.key === "lp-pulled")) caps.push({ at: CAPS.lpPulled, why: "the dev pulled liquidity" });
   const devSold = Number(d.dev?.soldPct) || 0, sideSold = Number(d.devSide?.soldOfGotPct) || 0;
-  if (devSold >= 80 && sideSold >= 80) caps.push({ at: CAPS.devSoldBoth, why: `the dev wallet sold ${Math.round(devSold)}% of its coins and the wallets linked to it sold ${Math.round(sideSold)}% of what they got` });
-  else if (devSold >= 80) caps.push({ at: CAPS.devSold, why: `the dev wallet sold ${Math.round(devSold)}% of its coins` });
-  else if (sideSold >= 80) caps.push({ at: CAPS.devSold, why: `the wallets linked to the dev sold ${Math.round(sideSold)}% of what they got` });
+  const penalties = [];
+  // the dev wallet's own selling here; the wallets linked to it are counted once, in the dev-side part (from devlinks itself)
+  void sideSold;
+  if (devSold >= 80) penalties.push({ pts: PENALTIES.devSold, why: `the dev wallet sold ${Math.round(devSold)}% of its coins` });
+  else if (devSold >= 50) penalties.push({ pts: PENALTIES.devSoldSome, why: `the dev wallet sold ${Math.round(devSold)}% of its coins` });
   const wash = Number(d.wash?.washPct) || 0;
-  if ((d.wash?.trades || 0) >= 50 && wash >= 70) caps.push({ at: CAPS.washVeryHigh, why: `${Math.round(wash)}% of all trades look like bots or wash trading` });
-  else if ((d.wash?.trades || 0) >= 50 && wash >= 50) caps.push({ at: CAPS.washHigh, why: `${Math.round(wash)}% of all trades look like bots or wash trading` });
+  if ((d.wash?.trades || 0) >= 50 && wash >= 70) penalties.push({ pts: PENALTIES.washVeryHigh, why: `${Math.round(wash)}% of all trades look like bots or wash trading` });
+  else if ((d.wash?.trades || 0) >= 50 && wash >= 50) penalties.push({ pts: PENALTIES.washHigh, why: `${Math.round(wash)}% of all trades look like bots or wash trading` });
+  // insiders with evidence (The Assay, v4): the dev, the wallets tied to it by funding or transfers, and the contracts it filled
+  const ins = Number(d.holders?.insiderPct) || 0, coordP = Math.max(ins, Number(d.holders?.coordinatedPct) || 0);
+  const whoHolds = coordP > ins + 1 ? "wallets tied to each other or to the dev" : "the dev and the wallets tied to it";
+  if (coordP >= 50) caps.push({ at: CAPS.insidersMost, why: `${whoHolds} hold ${coordP.toFixed(1)}% of the supply` });
+  else if (coordP >= 30) caps.push({ at: CAPS.insidersMany, why: `${whoHolds} hold ${coordP.toFixed(1)}% of the supply` });
+  const top10e = Number(d.holders?.top10EffPct) || 0;
+  if (top10e >= 60) penalties.push({ pts: PENALTIES.concentrated, why: `the 10 biggest holders hold ${top10e.toFixed(1)}% of the supply` });
+  if (ins > 0) p.evidence.push({ text: `Insiders with evidence (the dev, wallets tied to it, contracts it filled) hold ${ins.toFixed(1)}%` });
+  if (coordP > ins + 1) p.evidence.push({ text: `Wallets tied to each other (one funder, coins handed between them, contracts with no clear owner) hold ${coordP.toFixed(1)}%` });
   caps.sort((a, b) => a.at - b.at);
   // the flag that set the lowest cap leads, so the headline names the reason for the cap
-  const lead = caps.length && /wash/.test(caps[0].why) ? red.find((f) => f.key === "wash") || amber.find((f) => f.key === "wash") : caps.length && /dev/.test(caps[0].why) && !/liquidity/.test(caps[0].why) ? red.find((f) => f.key === "dev-sold") || amber.find((f) => f.key === "dev-sold") : null;
+  const leadWhy = caps[0]?.why || penalties.slice().sort((a, b) => b.pts - a.pts)[0]?.why || "";
+  const lead = /wash/.test(leadWhy) ? red.find((f) => f.key === "wash") || amber.find((f) => f.key === "wash") : /hold \d/.test(leadWhy) && /dev/.test(leadWhy) ? red.find((f) => f.key === "insiders") || amber.find((f) => f.key === "insiders") : /dev/.test(leadWhy) && !/liquidity/.test(leadWhy) ? red.find((f) => f.key === "dev-sold") || amber.find((f) => f.key === "dev-sold") : null;
   const top = lead || red[0] || amber[0];
   if (!top) return score(p, 1, `No red or amber flags in what was measured${facts ? ` (${facts})` : ""}.`, { short: "The Assay found no red or amber flags in the holders." });
   const out = score(p, v, `${red.length ? `${red.length} red` : ""}${red.length && amber.length ? " and " : ""}${amber.length ? `${amber.length} amber` : ""} flag${red.length + amber.length > 1 ? "s" : ""}: ${noDot(top.detail)}.`,
-    { short: `${noDot(top.detail)}.`, ...(caps.length ? { cap: caps[0], caps } : {}) });
-  // a red flag or a cap reads as red on the page and the card, whatever the points say
-  if (red.length || caps.length) out.tone = "bad";
+    { short: `${noDot(top.detail)}.`, ...(caps.length ? { cap: caps[0], caps } : {}), ...(penalties.length ? { penalties } : {}) });
+  // a structural red flag or a cap reads as red (and caps the verdict at 74); dev selling and wash trading are counted once, as
+  // penalties, and read as a warning (v4)
+  if (red.some((f) => !PENALIZED_FLAGS.has(f.key)) || caps.length) out.tone = "bad";
+  else if (red.length) out.tone = "warn";
   return out;
 }
 
@@ -287,10 +336,15 @@ export function marketPart(tok, A, pulled = null) {
   const v = lv != null && hv != null ? 0.6 * lv + 0.4 * hv : lv ?? hv;
   const bits = [liq != null ? `${usd(liq)} of liquidity${tok.realLiquidityUsd != null ? " (the money side of its pools)" : ""}` : null, holders != null ? `${holders.toLocaleString("en-US")} holders` : null, tok.mcapUsd ? `market cap ${usd(tok.mcapUsd)}` : null].filter(Boolean);
   p.evidence = bits.map((t) => ({ text: cap1(t) }));
+  // v4: no floor for dead pools let ROCKSTAR ($2.94 of liquidity) read 62: under $1k there is little to sell into
+  const deadCap = liq != null && liq < 100 ? { at: CAPS.liqDead, why: `only ${usd(liq)} of real liquidity is left` } : liq != null && liq < 1_000 ? { at: CAPS.liqTiny, why: `only ${usd(liq)} of real liquidity` }
+    : liq != null && liq < 5_000 ? { at: CAPS.liqThin, why: `only ${usd(liq)} of real liquidity: a small sell moves the price hard` } : null;
   const thin = liq != null && liq < 5_000;
   const short = thin ? `Thin liquidity: ${usd(liq)}.` : holders != null && holders < 50 ? `Only ${holders} holders so far.`
     : liq != null ? `${usd(liq)} of liquidity${holders != null ? ` and ${holders.toLocaleString("en-US")} holders` : ""}.` : `${holders.toLocaleString("en-US")} holders.`;
-  return score(p, v, `${cap1(bits.join(", "))}.`, { short });
+  const out = score(p, v, `${cap1(bits.join(", "))}.`, { short, ...(deadCap ? { cap: deadCap } : {}) });
+  if (deadCap && deadCap.at < CAPS.liqThin) out.tone = "bad";
+  return out;
 }
 
 export function heelPart(h, A) {
@@ -327,7 +381,8 @@ export function agePart(bornAt, src, A, now = Date.now()) {
   const h = (now - bornAt) / 3600_000;
   const v = h < 1 ? 0.25 : h < 24 ? 0.55 : h < 168 ? 0.8 : 1;
   const age = h < 1 ? `${Math.max(1, Math.round(h * 60))} minutes` : h < 48 ? `${Math.round(h)} hours` : `${Math.floor(h / 24)} days`;
-  return score(p, v, `${age} old: born ${new Date(bornAt).toISOString().slice(0, 16).replace("T", " ")} UTC${src === "pool" ? " (the date of its first pool)" : ", read from its creation block"}.`, { short: h < 24 ? `It is only ${age} old.` : `It is ${age} old.` });
+  return score(p, v, `${age} old: born ${new Date(bornAt).toISOString().slice(0, 16).replace("T", " ")} UTC${src === "pool" ? " (the date of its first pool)" : ", read from its creation block"}.`,
+    { short: h < 24 ? `It is only ${age} old: too early to call it clean.` : `It is ${age} old.`, ...(h < 24 ? { cap: { at: CAPS.tooEarly, why: `it is only ${age} old: too early to call it clean` } } : {}) });
 }
 
 // Contract powers (27 Nov): what the token's owner can still do, from tokenHealth (robinhood.mjs: function selectors found in the
@@ -354,7 +409,8 @@ export function powersPart(h, A) {
   if (ownerActive && has("pause")) { v -= 0.3; live.push(`pause (${sigs("pause")})`); }
   if (ownerActive && has("trading")) { v -= 0.3; live.push(`trading switch (${sigs("trading")})`); }
   if (ownerActive && (has("blacklist") || has("pause") || has("trading"))) caps.push({ at: CAPS.powersTrap, why: "an active owner can blacklist wallets, pause transfers or switch trading off" });
-  if (ownerActive && has("fees")) { v -= 0.2; live.push(`fee setter (${sigs("fees")})`); caps.push({ at: CAPS.powersFees, why: "an active owner can change fees or taxes (no hard maximum read)" }); }
+  const penalties = [];
+  if (ownerActive && has("fees")) { v -= 0.2; live.push(`fee setter (${sigs("fees")})`); penalties.push({ pts: PENALTIES.powersFees, why: "an active owner can change fees or taxes (no hard maximum read)" }); }
   if (ownerActive && has("limits")) { v -= 0.1; live.push(`limits (${sigs("limits")})`); }
   // powers in the code but no owner() to say who holds them (role-based control is not read here): said, lowered, never capped
   const orphan = ["mint", "blacklist", "pause", "trading", "fees"].filter((k) => !h.owner && has(k));
@@ -374,7 +430,7 @@ export function powersPart(h, A) {
   const first = live[0].replace(/ \(.*$/, "");
   const out = score(p, v, `${ownerActive ? `An active owner (${short(h.owner)}) can still use` : "The contract keeps"} ${live.length === 1 ? "one power" : `${live.length} powers`}: ${live.join("; ")}.`,
     { short: caps[0]?.at === CAPS.powersMint ? "Its owner can still mint more of it." : caps[0]?.at === CAPS.powersTrap ? "Its owner can still block wallets or stop trading." : caps[0]?.at === CAPS.powersUpgrade ? "Its code can still be changed (upgradeable proxy)." : `Its owner keeps a ${first}.`,
-      ...(caps.length ? { cap: caps[0], caps } : {}) });
+      ...(caps.length ? { cap: caps[0], caps } : {}), ...(penalties.length ? { penalties } : {}) });
   if (caps.length) out.tone = "bad";
   return out;
 }
@@ -512,26 +568,37 @@ export function scoreCheck(f) {
     .filter((p) => { const k = String(p.short || p.summary || "").trim().toLowerCase(); if (!k || seenShort.has(k)) return false; seenShort.add(k); return true; }).slice(0, 3);
   const reasons = pick.map((p) => ({ part: p.key, tone: p.tone, text: `${p.name}: ${p.summary}`, short: p.short || p.summary, link: p.links[0] || null }));
   if (gate.status !== "scored" && reasons.length < 3) reasons.push({ part: "gate", tone: "grey", text: `${gate.name}: ${gate.summary}`, short: "The Gate could not run, so a sell back is not proven.", link: gate.links[0] });
-  // "No major flags" only when nothing read badly and no reason shown is a warning: the label must match its own reasons
-  const badPart = read.find((p) => p.tone === "bad");
-  // any part read as a warning counts, shown among the three reasons or not (a small part can drop out of the reasons)
-  const warnReason = reasons.find((x) => ["warn", "risky", "bad"].includes(x.tone)) || (() => { const w = read.find((p) => p.tone === "warn"); return w ? { part: w.key, tone: "warn" } : null; })();
-  if (badPart || warnReason) { const w = badPart || read.find((p) => p.key === warnReason.part); caps.push({ part: w?.key || warnReason.part, at: CAPS.flagged, why: `${w?.name || "a check"} raised ${badPart ? "a red flag" : "a warning"}` }); }
+  // v4: "No major flags" is out of reach only for a red flag in a part that decides safety (FLAG_PARTS); a warning costs points
+  const badPart = read.find((p) => p.tone === "bad" && FLAG_PARTS.has(p.key) && !p.cap);
+  if (badPart) caps.push({ part: badPart.key, at: CAPS.flagged, why: `${badPart.name} raised a red flag` });
   caps.sort((a, b) => a.at - b.at);
+  const penalties = read.flatMap((p) => (p.penalties || []).map((x) => ({ part: p.key, pts: x.pts, why: x.why })));
+  const penaltyPts = penalties.reduce((t, x) => t + x.pts, 0);
   let s = W ? Math.round((100 * read.reduce((t, p) => t + p.weight * p.value, 0)) / W) : null;
-  const raw = s;   // the weighted sum before any cap (holder review, 27 Nov 2026: show what is behind the number)
-  if (s != null && caps.length) s = Math.min(s, caps[0].at);
+  const raw = s;   // the weighted sum before penalties and caps (holder review, 27 Nov 2026: show what is behind the number)
+  if (s != null) s = Math.max(0, s - penaltyPts);
+  // a cap sets the ceiling; under it a coin keeps its place by its own evidence instead of sitting on the cap (v4)
+  // (monotonic: every capped coin is scaled by the same factor, so more evidence never ranks lower)
+  if (s != null && caps.length) s = Math.round((caps[0].at * s) / 100);
   const enough = W >= MIN_READ_WEIGHT || (gate.status === "scored" && W >= MIN_READ_WITH_GATE);
   if (!enough) s = null;
-  const band = bandOf(s);
+  let band = bandOf(s);
+  // thin liquidity or a coin under a day old holds the number down for want of evidence, not for a finding: said as such
+  // ("Thin liquidity" / "Too early") instead of "Risky", the way larpcheck says neutral or too early (v4)
+  const lead = caps[0];
+  if (band && s != null && s >= 25 && s < 75 && lead && ((lead.part === "market" && lead.at === CAPS.liqThin) || (lead.part === "age" && lead.at === CAPS.tooEarly)) && !read.some((p) => p.tone === "bad" && FLAG_PARTS.has(p.key)))
+    band = { min: band.min, label: lead.part === "age" ? "Too early" : "Thin liquidity", tone: "warn" };
   const partial = parts.some((p) => p.status === "not read" && /still|did not finish|in time/i.test(p.summary));
   return {
     ...base, score: s, label: enough ? band.label : "Not enough read", tone: enough ? band.tone : "grey",
     headline: enough ? (reasons[0]?.short || reasons[0]?.text || "") : "Too few checks could be read just now. Try again in a minute.",
     reasons, parts, caps, readWeight: W, partial,
     // the line under the score: raw sum, the cap that lowered it (if one did), how many parts were read, the method version
-    basis: { raw, cap: raw != null && caps.length && caps[0].at < raw ? { at: caps[0].at, why: caps[0].why, part: caps[0].part } : null,
-      read: read.length, of: parts.filter((p) => p.weight > 0).length, method: METHOD.version, methodNote: METHOD.note },
+    basis: { raw, penalties, penaltyPts, cap: raw != null && caps.length && caps[0].at < raw ? { at: caps[0].at, why: caps[0].why, part: caps[0].part } : null,
+      read: read.length, of: parts.filter((p) => p.weight > 0).length, method: METHOD.version, methodNote: METHOD.note,
+      // how much of the evidence was read: weight read out of the weight that applies to this coin (n/a parts left out)
+      coverage: (() => { const applies = parts.filter((p) => p.weight > 0 && p.status !== "n/a").reduce((t, p) => t + p.weight, 0); return applies ? { read: W, of: applies, pct: Math.round((100 * W) / applies) } : null; })(),
+      confidence: (() => { const applies = parts.filter((p) => p.weight > 0 && p.status !== "n/a").reduce((t, p) => t + p.weight, 0); const c = applies ? W / applies : 0; return unread.length ? "low" : c >= 0.9 ? "high" : c >= 0.7 ? "medium" : "low"; })() },
     sub: subScores(parts), findings: findingsOf(parts), changes: whatWouldChange(parts), coin: coinFacts(f),
     priceUsd: Number(f.token?.priceUsd) > 0 ? Number(f.token.priceUsd) : null, notSellable: !!gate.notSellable,
     // Buy only after a passed Gate, and never while Ring Radar is red or the dev side fails (the Gate's own result is kept
@@ -619,7 +686,8 @@ const cached = (A) => { const h = memo.get(lc(A)); return h?.res && Date.now() -
 /** The check for one coin (cached 10 minutes; 1 minute while a part is still reading). via: x | telegram | web | api. */
 // X and Telegram wait longer than a web page: a reply should carry as many parts as can be read
 const WAIT_CHAT_MS = Math.max(WAIT_MS, Number(process.env.CHECK_WAIT_CHAT_MS) || 40_000);
-const X_BUDGET_MS = Math.max(WAIT_CHAT_MS, Number(process.env.CHECK_X_BUDGET_MS) || 150_000);
+// accuracy first (owner, 29 Nov 2026): X waits up to 4 minutes for every core part, the web page up to 3
+const X_BUDGET_MS = Math.max(WAIT_CHAT_MS, Number(process.env.CHECK_X_BUDGET_MS) || 240_000);
 export async function troyaCheck(address, { via = "web", by = null, record = true, waitMs = via === "x" || via === "telegram" ? WAIT_CHAT_MS : WAIT_MS, fresh: again = false, hints = [] } = {}) {
   if (!isAddress(String(address || ""))) throw new HttpError(400, "Paste a token address on Robinhood Chain (0x + 40 hex characters).");
   const A = getAddress(String(address).toLowerCase());
@@ -652,7 +720,7 @@ export const complete = (r) => !!r && (r.kind !== "coin" || (r.score != null && 
 // what may stand once the time is up: the Gate was read and there is a score (shown with its "not read yet" cap)
 export const usable = (r) => !!r && (r.kind !== "coin" || (r.score != null && (r.parts || []).some((p) => p.key === "gate" && p.status === "scored")));
 export const settled = complete;
-const WEB_BUDGET_MS = Math.max(20_000, Number(process.env.CHECK_WEB_BUDGET_MS) || 60_000);
+const WEB_BUDGET_MS = Math.max(20_000, Number(process.env.CHECK_WEB_BUDGET_MS) || 180_000);
 const runs = new Map();                       // address → { at, p, done, res }: one background read per coin, the polls join it
 /** The web's read of a coin: the cached answer when it is settled, else one background run (checkForChat's re-reads, up to
  *  WEB_BUDGET_MS) that keeps going after the request that started it. Returns the run. */

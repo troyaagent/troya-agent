@@ -1077,10 +1077,26 @@ Nobody from Troya DMs first or asks for a seed phrase or private key.` });
     else if (cmd === "raid") { const r = await raidCmd(m, tg, arg); text = r.text; if (r.markup) markup = r.markup; replyTo = r.replyTo || null; board = !!r.board; }
     else if (cmd === "persona" || cmd === "personas") { const r = await personaCmd(m, tg, arg); text = r.text; if (r.markup) markup = r.markup; replyTo = r.replyTo || null; }
     else if (cmd === "gatebuttons") text = await gateButtonsCmd(m, tg, arg, isGroup, cfg);
+    else if (cmd === "check" && String(arg || "").trim()) {
+      // a full check reads for up to TG_CHECK_BUDGET (accuracy first, owner 29 Nov 2026): it answers at once and edits the result in,
+      // and it runs beside the update loop, which handles one message at a time and must never wait minutes on one check
+      const ph = await tg("sendMessage", { chat_id: chatId, text: "Checking it thoroughly: the Gate's test buy and sell, the holders and insiders, the dev wallets, liquidity, the contract and its claims. This can take up to 3 minutes; this message updates with the result.", reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true }, link_preview_options: { is_disabled: true } }).catch(() => null);
+      const mid = ph?.result?.message_id || null;
+      (async () => {
+        let t2, pv = null, mk;
+        try {
+          const r = await checkCmd(arg, m, { budgetMs: TG_CHECK_BUDGET });
+          t2 = r.text; pv = r.preview || null; if (r.address && r.gatePassed) mk = kb(r.address);
+          if (r.address && r.coin) { const W = await import("./checkwatch.mjs"); mk = { inline_keyboard: [...(mk?.inline_keyboard || []), [W.followBtn(r.address, m.chat.type === "private")]] }; }
+        } catch (e) { t2 = `Could not read that right now (${esc(String(e.message || e).slice(0, 80))}). Try again in a moment.`; }
+        const body = { chat_id: chatId, text: t2, parse_mode: "HTML", link_preview_options: pv ? { url: pv, prefer_large_media: true } : { is_disabled: true }, ...(mk ? { reply_markup: mk } : {}) };
+        const ed = mid ? await tg("editMessageText", { ...body, message_id: mid }).catch(() => null) : null;
+        if (!ed?.ok) await tg("sendMessage", { ...body, reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true } }).catch(() => {});
+      })().catch((e) => console.warn("[telegram check]", e.message));
+      return;
+    }
     else if (cmd === "check") {
-      const r = await checkCmd(arg, m); text = r.text; preview = r.preview || null; if (r.address && r.gatePassed) markup = kb(r.address);
-      // Check Watch: follow the coin from the answer (a tap in a private chat, the bot's chat link in a group)
-      if (r.address && r.coin) { const W = await import("./checkwatch.mjs"); markup = { inline_keyboard: [...(markup?.inline_keyboard || []), [W.followBtn(r.address, m.chat.type === "private")]] }; }
+      const r = await checkCmd(arg, m); text = r.text; preview = r.preview || null;
     }
     else {
       text = await gate(arg);
@@ -1140,7 +1156,8 @@ async function sentryText() {
 }
 // Troya Check (check.mjs): /check 0x… or /check $TICKER → the score, three reasons and the page, whose link preview is the card.
 // Buy buttons only when the Gate passed (and the group has not switched them off).
-async function checkCmd(arg, m) {
+const TG_CHECK_BUDGET = Math.max(40_000, Number(process.env.CHECK_TG_BUDGET_MS) || 180_000);
+async function checkCmd(arg, m, { budgetMs } = {}) {
   const C = await import("./check.mjs");
   let a = (String(arg || "").match(/0x[0-9a-fA-F]{40}/) || [])[0];
   let note = "";
@@ -1173,7 +1190,7 @@ async function checkCmd(arg, m) {
   }
   const by = m?.from?.username || null;
   // a slow coin is read again within the chat budget, so the answer carries a score whenever one can be had
-  const r = await C.checkForChat(a, { via: "telegram", by, hints: (String(arg || "").match(/https?:\/\/\S+/g) || []).slice(0, 4) });
+  const r = await C.checkForChat(a, { via: "telegram", by, hints: (String(arg || "").match(/https?:\/\/\S+/g) || []).slice(0, 4), ...(budgetMs ? { budgetMs, firstWaitMs: Math.min(budgetMs, 60_000) } : {}) });
   return { text: note + C.tgText(r), preview: r.kind === "unknown" ? null : `${SITE}/check/${r.address}`, address: r.address, gatePassed: r.gatePassed && C.complete(r), coin: r.kind === "coin" };
 }
 async function badgeText(arg) {

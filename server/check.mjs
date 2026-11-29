@@ -77,13 +77,8 @@ export const CAPS = {
   powersMint: 40,     // an active owner can mint more of it
   powersTrap: 45,     // an active owner can blacklist wallets, pause transfers or switch trading off
   powersUpgrade: 60,  // an upgradeable proxy with a live admin or owner: the code itself can be changed
-  powersFees: 74,     // an active owner can change fees or taxes (no hard maximum read)
   flagged: 74,        // a part read badly, or a reason shown is a warning: never "No major flags" over a serious line (MOW 85, PONS 88)
-  devSold: 74,        // the dev wallet sold 80%+ of its coins, or the wallets linked to it sold 80%+ of what they got
-  devSoldBoth: 60,    // both of those
-  washHigh: 74,       // 50%+ of all trades come from wallets trading the same amounts back and forth (bots or wash trading)
-  washVeryHigh: 60,   // 70%+ of them
-  // v4 (29 Nov 2026)
+  // v4 (29 Nov 2026): dev selling, wash trading and a fee setter moved to PENALTIES below
   liqDead: 20,        // under $100 of real liquidity: nothing to sell into
   liqTiny: 40,        // under $1k of real liquidity
   liqThin: 60,        // under $5k: selling even a few hundred dollars moves the price hard (VEIL read 92 on $3k of liquidity)
@@ -999,7 +994,7 @@ export async function dashboard(now = Date.now()) {
     safest: [...coins].sort((a, b) => b.score - a.score || b.at - a.at).slice(0, 10).map(view),
     flagged: [...coins].sort((a, b) => a.score - b.score || b.at - a.at).slice(0, 10).map(view),
     mostChecked: [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([a, n]) => ({ ...view(latest.get(a)), checks: n })),
-    bands: BANDS, weights: WEIGHTS, caps: CAPS, at: now,
+    bands: BANDS, weights: WEIGHTS, caps: CAPS, penalties: PENALTIES, method: METHOD.version, at: now,
     note: "Automated checks, not an audit. A score is a snapshot of what Troya read from the chain at that moment, never a safe stamp.",
   };
 }

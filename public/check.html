@@ -131,16 +131,19 @@
 
   <section class="ip ck-how" aria-labelledby="how-h">
     <div class="eyebrow-line"><span>How the score works</span></div>
-    <h2 id="how-h" class="h2 sm" style="margin-bottom:22px">Weights, caps and what it never says</h2>
+    <h2 id="how-h" class="h2 sm" style="margin-bottom:22px">Weights, penalties, caps and what it never says</h2>
     <div class="ck-how-grid">
       <div>
-        <p>Each part gives a value from 0 to 1, weighted as below. The score is the weighted share of the parts that could be read, then the lowest cap that applies. A part that could not be read says so and is left out; nothing is filled in.</p>
+        <p>Each part gives a value from 0 to 1, weighted as below. The score is the weighted share of the parts that could be read, minus the penalties; a cap then scales it down to its ceiling, so a capped coin still keeps its place by its own evidence. A part that could not be read says so and is left out; nothing is filled in. Every result shows how much of the evidence was read (coverage) and how sure that makes it (confidence).</p>
+        <p>A full check reads the Gate's test buy and sell, every large holder and the contracts holding coins (judged by who filled them), the dev wallets and their funders, liquidity, the contract's powers and the project's own claims. That can take up to 3 minutes here and in Telegram, and up to 4 on X: Troya answers once every core part is read, and says so when one is still missing.</p>
         <table class="ck-table" data-ck-weights><tbody></tbody></table>
       </div>
       <div>
-        <p>Caps: one serious finding keeps the score low however good the rest looks.</p>
+        <p>Caps: one serious finding sets a ceiling however good the rest looks. Thin liquidity and a coin under a day old hold it down for want of evidence and are labelled <b>Thin liquidity</b> or <b>Too early</b>.</p>
         <ul class="ck-caps" data-ck-caps></ul>
-        <p>Bands: 75 to 100 <b class="t-good">No major flags</b>, 50 to 74 <b class="t-warn">Some flags</b>, 25 to 49 <b class="t-risky">Risky</b>, 0 to 24 <b class="t-bad">Red flags</b>. Tokenized stocks and majors (WETH, USDG, cbBTC) are named as such and not scored like launches.</p>
+        <p>Penalties: points taken off for what was measured, counted once each.</p>
+        <ul class="ck-caps" data-ck-penalties></ul>
+        <p>Bands: 75 to 100 <b class="t-good">No major flags</b>, 50 to 74 <b class="t-warn">Some flags</b>, 25 to 49 <b class="t-risky">Risky</b>, 0 to 24 <b class="t-bad">Red flags</b>. Tokenized stocks and majors (WETH, USDG, cbBTC) are named as such and not scored like launches. Method <span data-ck-method>v4</span>, rebuilt on 29 Nov 2026 after an audit of 90 checked coins.</p>
         <p class="ck-note">Automated checks, not an audit. A score is a snapshot of what Troya read from the chain at that moment, never a safe stamp, and a coin can change after a check.</p>
       </div>
     </div>

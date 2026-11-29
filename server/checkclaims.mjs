@@ -371,6 +371,12 @@ async function verifyOne(c, f, A, fetchPage) {
       const burned = (pons ? Math.max(0, PONS_MINTED - s.total) : 0) + atAddr;
       const pct = base ? (burned / base) * 100 : 0;
       const how = `${pons ? `${fmtN(Math.max(0, PONS_MINTED - s.total))} burned with burn() (1,000,000,000 − totalSupply()) and ` : ""}${fmtN(atAddr)} held by 0x…dEaD and 0x0`;
+      // a value over 100 is a token count, not a percent (audit, 29 Nov 2026: "39,196,584 burned" was read as 39,196,584% and
+      // contradicted, which capped $TROYA at 35): compared with the coins actually burned, within 2% of the supply
+      if (c.value > 100) {
+        if (burned + base * 0.02 >= c.value) return proven(c, `${fmtN(burned)} tokens (${pctText(pct)} of the supply) are burned: ${how}.`, { label: "Token on Blockscout", href: `${EXPLORER}/token/${A}` });
+        return contradicted(c, `Claims ${fmtN(c.value)} tokens burned, the chain shows ${fmtN(burned)}: ${how}.`, { label: "Token on Blockscout", href: `${EXPLORER}/token/${A}` });
+      }
       if (pct + 2 >= c.value) return proven(c, `${pctText(pct)} of the supply is burned: ${how}.`, { label: "Token on Blockscout", href: `${EXPLORER}/token/${A}` });
       return contradicted(c, `Claims ${pctText(c.value)} burned, the chain shows ${pctText(pct)}: ${how}.`, { label: "Token on Blockscout", href: `${EXPLORER}/token/${A}` });
     }

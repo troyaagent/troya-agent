@@ -159,6 +159,9 @@ async function ringRead(token, t, launch) {
   const exemptHold = sum(exempt);
   const bundleBought = bundles.reduce((a, b) => a + b.amount, 0n);
 
+  // when this coin launched (its launch block's time): the copycat rule compares launches, never the time Ring Radar read them
+  // (audit, 29 Nov 2026: "at" was the read time, so the original was flagged whenever a copy was read after it; 5 of 8 ambers)
+  const bornMs = await rpc("robinhood", "eth_getBlockByNumber", [hex(l.block), false], { timeoutMs: 12_000 }).then((b) => Number(BigInt(b?.timestamp || 0)) * 1000 || null).catch(() => null);
   // memory across launches: bundler contracts and names
   const st = await store.update(FILE, {}, (s) => {
     s.bundlers ||= {}; s.names ||= {};
@@ -167,11 +170,13 @@ async function ringRead(token, t, launch) {
       if (!r.launches.includes(t)) r.launches = [t, ...r.launches].slice(0, 50);
     }
     const key = lc(symbol || "").trim();
-    if (key) { s.names[key] = [{ token: t, at: Date.now(), deployer }, ...(s.names[key] || []).filter((x) => x.token !== t)].slice(0, 20); }
+    if (key) { s.names[key] = [{ token: t, at: Date.now(), born: bornMs, deployer }, ...(s.names[key] || []).filter((x) => x.token !== t)].slice(0, 20); }
     return s;
   });
   const reused = bundles.map((b) => b.contract).filter((c) => (st.bundlers?.[c]?.launches?.length || 0) >= 2);
-  const decoys = (st.names?.[lc(symbol || "").trim()] || []).filter((x) => x.token !== t && Date.now() - x.at < 48 * 3600_000);
+  // a decoy is a same-name coin that launched up to 48 hours BEFORE this one (this coin may be the copy); the oldest is never
+  // flagged, and a remembered coin with no launch time is not counted
+  const decoys = bornMs ? (st.names?.[lc(symbol || "").trim()] || []).filter((x) => x.token !== t && x.born && x.born < bornMs && bornMs - x.born < 48 * 3600_000) : [];
 
   const reasons = [];
   const holdPct = pct(groupHold, supply), exemptPct = pct(exemptHold, supply), bundlePct = pct(bundleBought, supply);
@@ -180,7 +185,7 @@ async function ringRead(token, t, launch) {
   if (exemptBought > 0n) reasons.push(`the exempt wallets bought ${exemptBoughtPct}% of the supply in the first seconds${exemptHold < exemptBought ? ` and have already sold ${pct(exemptBought - exemptHold, exemptBought)}% of it` : ""}`);
   if (bundles.length) reasons.push(`${bundles.length} bundle buy${bundles.length > 1 ? "s" : ""} in the first seconds bought ${bundlePct}% of the supply for ${bundled.length} wallets`);
   if (reused.length) reasons.push(`the bundler contract ${getAddress(reused[0]).slice(0, 10)}… was also used on ${st.bundlers[reused[0]].launches.length - 1} other launch${st.bundlers[reused[0]].launches.length > 2 ? "es" : ""}`);
-  if (decoys.length) reasons.push(`${decoys.length} other coin${decoys.length > 1 ? "s" : ""} named $${symbol} launched in the last 48 hours`);
+  if (decoys.length) reasons.push(`${decoys.length} other coin${decoys.length > 1 ? "s" : ""} named $${symbol} launched in the 48 hours before this one`);
   if (watch.length > 1 && holdPct >= 10) reasons.push(`the dev, the exempt and the bundled wallets still hold ${holdPct}% of the supply`);
 
   let verdict = "clear";

@@ -290,6 +290,42 @@ async function measure(token, { deep = true } = {}) {
     funding = { checked: who.length, dev: devList.map((a) => ({ wallet: a, ...(res.get(a) || {}) })), shared };
   }
 
+  /* ---------- who controls the liquidity (29 Nov 2026) ----------
+   * The rugs Troya Check missed (MOW, CINU, DragonRiders) were Uniswap pools the dev could empty: nothing read who controls a
+   * pool's liquidity outside Pons (Pons locks it at graduation). Read here from the chain:
+   *   · Uniswap v3 / v4 positions the dev minted (an ERC-721 minted by a position manager in the dev's own liquidity
+   *     transactions): who owns each one now and whether liquidity is still in it
+   *   · v2-style pools (an LP token: totalSupply() answers on the pool): the dev's and the dead address's share of it */
+  const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+  const lp = { positions: [], v2: [] };
+  for (const h of [...lpTx].slice(0, 12)) {
+    const rc = await rpc("robinhood", "eth_getTransactionReceipt", [h], { timeoutMs: 12000 }).catch(() => null);
+    for (const lg of rc?.logs || []) {
+      const mgr = lc(lg.address);
+      if (!LP_MANAGERS.has(mgr) || lg.topics?.[0] !== TRANSFER || lg.topics.length !== 4 || !/^0x0+$/.test(lg.topics[1])) continue;
+      const tokenId = BigInt(lg.topics[3]);
+      if (lp.positions.some((x) => x.manager === mgr && x.tokenId === tokenId.toString())) continue;
+      const idHex = tokenId.toString(16).padStart(64, "0");
+      const owner = await call(mgr, "0x6352211e" + idHex).then((r) => (r && r.length >= 66 ? "0x" + r.slice(26, 66).toLowerCase() : null)).catch(() => null);
+      // v3: positions(tokenId) word 7 is the liquidity; v4: getPositionLiquidity(tokenId)
+      const liq = mgr === "0x73991a25c818bf1f1128deaab1492d45638de0d3"
+        ? await call(mgr, "0x99fbab88" + idHex).then((r) => (r && r.length >= 2 + 64 * 8 ? BigInt("0x" + r.slice(2 + 64 * 7, 2 + 64 * 8)) : null)).catch(() => null)
+        : await call(mgr, "0x1efeed33" + idHex).then((r) => (r && r.length >= 66 ? BigInt(r.slice(0, 66)) : null)).catch(() => null);
+      lp.positions.push({ manager: mgr, version: mgr === "0x73991a25c818bf1f1128deaab1492d45638de0d3" ? "v3" : "v4", tokenId: tokenId.toString(), owner, ownerIsDev: !!owner && devs.has(owner), burned: !owner || owner === DEAD || owner === ZERO, liquidityLeft: liq == null ? null : liq > 0n });
+    }
+  }
+  for (const pool of [...pools].slice(0, 6)) {
+    const ts = await call(pool, "0x18160ddd").then((r) => (r && r !== "0x" ? BigInt(r) : 0n)).catch(() => 0n);
+    if (ts <= 0n) continue;   // a v3 pool has no LP token
+    const share = async (w) => BigInt(await call(pool, "0x70a08231" + w.slice(2).padStart(64, "0")).catch(() => "0x0") || "0x0");
+    let devLp = 0n;
+    for (const d of devList.slice(0, 4)) devLp += await share(d);
+    const deadLp = (await share(DEAD)) + (await share(ZERO));
+    lp.v2.push({ pool, devSharePct: pct(devLp, ts), burnedSharePct: pct(deadLp, ts) });
+  }
+  const devCanPull = lp.positions.filter((x) => x.ownerIsDev && x.liquidityLeft !== false);
+  const v2DevPull = lp.v2.filter((x) => x.devSharePct >= 50);
+
   /* ---------- who really holds it (28 Nov 2026, the Troya Check rebuild) ----------
    * Contracts used to be left out of every holder number, so a coin whose team supply sat in a lock or an unverified contract
    * looked spread out (QHOOKS: 29% in a lock and 15.6% in an unknown contract read as "15.8% in one cluster"). A contract is
@@ -394,6 +430,8 @@ async function measure(token, { deep = true } = {}) {
     for (let i = flags.length - 1; i >= 0; i--) if (flags[i].key === "top10") flags.splice(i, 1);
     flag(lvl, "top10", lvl === "red" ? "Top holders hold most of it" : "Concentrated", `The 10 biggest holders hold ${top10EffPct.toFixed(1)}% of the supply, counting coins they parked in contracts.`);
   }
+  if (devCanPull.length) flag("red", "lp-unlocked", "Dev controls the liquidity", `The dev still owns the Uniswap ${devCanPull[0].version} liquidity position it created (#${devCanPull[0].tokenId})${devCanPull.length > 1 ? ` and ${devCanPull.length - 1} more` : ""}, so it can pull the pool's liquidity at any time.`);
+  if (v2DevPull.length) flag("red", "lp-unlocked", "Dev controls the liquidity", `The dev holds ${v2DevPull[0].devSharePct.toFixed(0)}% of the pool's LP tokens, so it can pull that liquidity at any time.`);
   if (ps && ps.snipeBps > 0n) flag("amber", "snipe", "Snipe tax active", `A ${(Number(ps.snipeBps) / 100).toFixed(1)}% launch snipe tax still applies to buys.`);
 
   if (hist.partial || b0 == null) flags.unshift({ level: "amber", key: "partial", title: "Partial history", detail: `Only the most recent ${tr.length.toLocaleString("en-US")} transfers were read (the coin has more, or no readable birth): dev and launch numbers may be incomplete.` });
@@ -406,6 +444,7 @@ async function measure(token, { deep = true } = {}) {
       holderContracts: contractsRead.map((c) => ({ contract: c.contract, label: c.label, pct: pct(c.holds, supply), kind: c.kind, owner: c.owner, team: c.team, senders: c.senders })) },
     launch: { block: launch, secondsPerBlock: +spb.toFixed(3), earlyBuyers: earlyBuyers.length, earlyHoldPct: earlyPct, mostBuyersInOneBlock: crowdBlock },
     clusters: fanClusters.slice(0, 5).map((c) => ({ source: c.source, wallets: c.wallets, holdsPct: pct(c.holds, supply), dev: c.dev })),
+    liquidity: { positions: lp.positions.slice(0, 6), v2: lp.v2, devCanPull: devCanPull.length + v2DevPull.length > 0, burnedOrLocked: lp.positions.some((x) => x.burned) || lp.v2.some((x) => x.burnedSharePct >= 90) },
     wash: { trades, washWallets: washers.length, washPct: +washPct.toFixed(1), top3Pct: trades ? +((top3Trades / trades) * 100).toFixed(1) : 0 },
     funding: funding && { checked: funding.checked, dev: funding.dev, shared: funding.shared.slice(0, 5).map((s) => ({ ...s, holds: undefined, holdsPct: pct(s.holds, supply) })) },
     coverage: { transfers: tr.length, fromBlock: hist.partial ? hist.from : b0, born: b0, head, partial: hist.partial },

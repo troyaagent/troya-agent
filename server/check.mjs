@@ -83,6 +83,7 @@ export const CAPS = {
   liqTiny: 40,        // under $1k of real liquidity
   liqThin: 60,        // under $5k: selling even a few hundred dollars moves the price hard (VEIL read 92 on $3k of liquidity)
   tooEarly: 60,       // under 24 hours old: too early to call it clean (larpcheck reads such coins as "too early" / neutral)
+  lpUnlocked: 50,     // the dev still controls a Uniswap pool's liquidity (its own v3/v4 position, or most of a v2 LP token)
   insidersMost: 30,   // the dev side (with what it parked in contracts) holds 50%+ of the supply
   insidersMany: 50,   // 30%+
   feeVeryHigh: 25,    // 25-50% lost on a buy and sell
@@ -280,6 +281,7 @@ export function holdersPart(d, A) {
   // over wash trading). Every one that applies is listed; the lowest becomes the part's cap
   const caps = [];
   if (red.find((f) => f.key === "lp-pulled")) caps.push({ at: CAPS.lpPulled, why: "the dev pulled liquidity" });
+  if (red.find((f) => f.key === "lp-unlocked")) caps.push({ at: CAPS.lpUnlocked, why: "the dev can still pull the pool's liquidity" });
   const devSold = Number(d.dev?.soldPct) || 0, sideSold = Number(d.devSide?.soldOfGotPct) || 0;
   const penalties = [];
   // the dev wallet's own selling here; the wallets linked to it are counted once, in the dev-side part (from devlinks itself)
@@ -298,6 +300,8 @@ export function holdersPart(d, A) {
   if (top10e >= 60) penalties.push({ pts: PENALTIES.concentrated, why: `the 10 biggest holders hold ${top10e.toFixed(1)}% of the supply` });
   if (ins > 0) p.evidence.push({ text: `Insiders with evidence (the dev, wallets tied to it, contracts it filled) hold ${ins.toFixed(1)}%` });
   if (coordP > ins + 1) p.evidence.push({ text: `Wallets tied to each other (one funder, coins handed between them, contracts with no clear owner) hold ${coordP.toFixed(1)}%` });
+  // who controls the liquidity (The Assay, 29 Nov 2026): positive evidence too
+  if (d.liquidity?.burnedOrLocked && !d.liquidity?.devCanPull) p.evidence.push({ status: "pass", text: "The liquidity positions it created are burned (owned by 0x…dEaD), so nobody can pull them" });
   caps.sort((a, b) => a.at - b.at);
   // the flag that set the lowest cap leads, so the headline names the reason for the cap
   const leadWhy = caps[0]?.why || penalties.slice().sort((a, b) => b.pts - a.pts)[0]?.why || "";

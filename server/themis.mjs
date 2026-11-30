@@ -80,7 +80,8 @@ async function take({ token, reply, signature }) {
   const ponsState = ponsOverride || (await import("./robinhood.mjs")).ponsState;
   const ps = await ponsState(A).catch(() => null);
   if (!ps) throw new HttpError(400, "Themis is for Pons coins on Robinhood Chain for now.");
-  const owners = { [lc(ps.deployer)]: "deployer", [lc(ps.creatorFeeRecipient)]: "creator-fee wallet" };
+  const owners = lc(ps.deployer) === lc(ps.creatorFeeRecipient) ? { [lc(ps.deployer)]: "deployer and creator-fee wallet" }
+    : { [lc(ps.deployer)]: "deployer", [lc(ps.creatorFeeRecipient)]: "creator-fee wallet" };
 
   // a key wallet: recover the signer; a contract wallet (Safe, Coinbase Smart Wallet): ask each owner wallet through ERC-1271
   let signer = null;

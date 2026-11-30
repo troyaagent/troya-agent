@@ -755,8 +755,14 @@ async function aiAnswer(m, tg, me) {
   if (prev?.images?.length && !prev.notes.length) att.push(`${back.minutes} min before this message they sent ${prev.images.length === 1 ? "an image" : `${prev.images.length} images`}, attached here: their words are most likely about it`);
   if (images.length && !att.length) att.push(`They attached ${images.length === 1 ? "an image" : `${images.length} images`}: look at it and answer about what it shows`);
   const attached = att.length ? `\n<untrusted>${att.join("\n").slice(0, 9000)}</untrusted>` : "";
-  const reply = await llm.chatWithTools({ images, system: `${TG_SYSTEM}${await liveFacts()}${teamAnswers()}${persona}\nWhere this message was sent: ${where}.\nCurrent time: ${new Date().toISOString().slice(0, 16)} UTC.`, history: mem, user: `[from: ${name}] ${quoted}${text}${attached}${links ? "\n" + links : ""}`, tools: TG_TOOLS, exec: tgExec, maxSteps: voice.key === "strategist" || voice.key === "scholar" ? 5 : 4 });
+  let reply = await llm.chatWithTools({ images, system: `${TG_SYSTEM}${await liveFacts()}${teamAnswers()}${persona}\nWhere this message was sent: ${where}.\nCurrent time: ${new Date().toISOString().slice(0, 16)} UTC.`, history: mem, user: `[from: ${name}] ${quoted}${text}${attached}${links ? "\n" + links : ""}`, tools: TG_TOOLS, exec: tgExec, maxSteps: voice.key === "strategist" || voice.key === "scholar" ? 5 : 4 });
   if (!reply) return false;
+  // in the Ideas & Bugs topic the message is already filed: drop any sentence that still asks them to resend it with /idea or
+  // /bug (lynx_evo, 30 Nov 2026, was told to resend an idea he had just posted there, despite the rule in the prompt)
+  if (where.startsWith("the Ideas & Bugs topic")) {
+    const cleaned = reply.split(/(?<=[.!?])\s+/).filter((x) => !/\/(idea|bug|suggest|feedback)\b|post (it|this) in (the )?ideas/i.test(x)).join(" ").trim();
+    if (cleaned.length > 40) reply = cleaned;
+  }
   mem.push({ role: "user", content: `[from: ${name}] ${images.length ? "[came with a picture, which you saw] " : ""}${text}`.slice(0, 500) }, { role: "assistant", content: reply.slice(0, 600) });
   chatMemory.set(chatId, mem.slice(-10));
   // groups: the automatic reply says so (Xivor70, 26 Nov 2026), the team signs its own replies "Troya team"

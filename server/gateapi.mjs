@@ -12,7 +12,10 @@
 //   GET  /api/gate/v1                       price, pay-to address, free tiers, attestor, totals
 //   GET  /api/gate/v1/check/:token          ?amountEth=0.01&from=0x…&assay=0&pay=credit → the signed result (or 402 with how to pay)
 //   GET  /api/gate/v1/credits/:address      balance, free checks left today, deposits
-//   POST /api/gate/v1/credits/claim         { txHash } → credit a USDG payment now
+//   POST /api/gate/v1/credits/claim         { txHash } → credit a USDG payment (or a $TROYA burn) now
+// F92 Hecatomb (V11 Penelope, 30 Nov 2026): pay in $TROYA, and the $TROYA you pay is burned. A wallet burns $TROYA itself
+// with the token's own burn() (nothing is sent to Troya, nothing is held), and the burn is credited to that wallet at the
+// $TROYA price when Troya reads it, as USDG credit for checks. Burns by the creator and team wallets are not payments.
 //   POST /api/gate/v1/verify                { attested, signature } → is this a genuine Troya Gate result
 //   POST /api/gate/v1/admin/settings        admins: { enabled, priceUsdg, freePerDay, holderFreePerDay, anonPerDay }
 import { readFile, writeFile } from "node:fs/promises";
@@ -32,6 +35,44 @@ const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523
 const pad = (a) => "0x" + a.toLowerCase().replace(/^0x/, "").padStart(64, "0");
 const DEFAULTS = { enabled: true, priceUsdg: 0.05, freePerDay: 10, holderFreePerDay: 200, anonPerDay: 3 };
 const RANGE = 2000;
+const TROYA = "0x1fa81ddaaac83240803b3f2d20595e40edc1a074";
+const ZERO = "0x0000000000000000000000000000000000000000";
+const NOT_PAYMENTS = new Set(["0x57b09fe6dab0a7d3776e56e6388c773d6c4d09e4", "0x45611870017682ec781edb9f71fa72fa91159350", "0x12a05719851c8375342de65c9105329c81f57054", "0x76d97f6a3b97d856dbc7faa6e59a892d87c3ff3b"]);   // creator, team, test, fee router
+let troyaPx = { at: 0, usd: null };
+async function troyaUsd() {
+  if (troyaPx.usd && Date.now() - troyaPx.at < 5 * 60_000) return troyaPx.usd;
+  const t = await import("./market.mjs").then((m) => m.getRobinhoodToken(TROYA)).catch(() => null);
+  const usd = Number(t?.token?.priceUsd);
+  if (usd > 0) troyaPx = { at: Date.now(), usd };
+  return troyaPx.usd;
+}
+// $TROYA burned by a payer: Transfer(payer → 0x0) on the token, credited once per log, at the price read now
+async function creditBurns(logs) {
+  const mine = (logs || []).filter((l) => lc(l.address) === TROYA && l.topics?.[0] === TRANSFER && lc(l.topics[2]) === lc(pad(ZERO)));
+  if (!mine.length) return 0;
+  const px = await troyaUsd();
+  if (!(px > 0)) throw new Error("the $TROYA price could not be read");
+  let added = 0;
+  await store.update(FILE, {}, (d) => {
+    d.burns ||= {}; d.credits ||= {}; d.stats ||= { checks: 0, free: 0, paid: 0, deposits: 0, usdg: 0 };
+    for (const l of mine) {
+      if (!d.hecatombFrom || Number(l.blockNumber) < d.hecatombFrom) continue;
+      const k = `${lc(l.transactionHash)}:${Number(l.logIndex)}`;
+      if (d.burns[k]) continue;
+      const from = "0x" + l.topics[1].slice(26).toLowerCase();
+      if (NOT_PAYMENTS.has(from)) { d.burns[k] = { from, skipped: "team burn", block: Number(l.blockNumber) }; continue; }
+      const troya = Number(BigInt(l.data)) / 1e18;
+      const micro = Math.floor(troya * px * 1e6);
+      if (!(micro > 0)) continue;
+      d.burns[k] = { from, troya, usd: micro / 1e6, priceUsd: px, block: Number(l.blockNumber), at: Date.now() };
+      d.credits[from] = (d.credits[from] || 0) + micro;
+      d.stats.hecatomb = { burns: (d.stats.hecatomb?.burns || 0) + 1, troya: +(((d.stats.hecatomb?.troya || 0) + troya).toFixed(2)), usd: +(((d.stats.hecatomb?.usd || 0) + micro / 1e6).toFixed(6)) };
+      added++;
+    }
+    return d;
+  });
+  return added;
+}
 const lc = (s) => String(s || "").toLowerCase();
 const today = () => new Date().toISOString().slice(0, 10);
 const micro = (usdg) => Math.round(Number(usdg) * 1e6);
@@ -126,6 +167,7 @@ function payInfo(s) {
     howToPay: [
       `Send USDG on Robinhood Chain (chain 4663) to ${PAY_TO} from the wallet that will use the checks. ${s.priceUsdg} USDG buys one check.`,
       "Credit lands within a minute, or at once with POST /api/gate/v1/credits/claim {\"txHash\":\"0x…\"}.",
+      "Or pay in $TROYA (Hecatomb): burn $TROYA from the wallet that will use the checks with the token's own burn(amount) (0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074, selector 0x42966c68). The burn is credited to that wallet at the $TROYA price when Troya reads it, and those coins are gone for good.",
       "Then call again with that wallet's API token (x-api-key) or a wallet signature (x-troya-address, x-troya-timestamp, x-troya-signature).",
     ],
     docs: "https://troya.codes/api-and-mcp#gate-api",
@@ -251,6 +293,8 @@ async function scan() {
     const head = Number(BigInt(await rpc("robinhood", "eth_blockNumber", [])));
     const d = await store.readJson(FILE, {});
     if (!d.startBlock) { await store.update(FILE, {}, (x) => { x.startBlock ||= head; x.lastBlock ||= head; return x; }); return; }
+    // Hecatomb counts burns from the block it started on: older burns are never paid for after the fact
+    if (!d.hecatombFrom) await store.update(FILE, {}, (x) => { x.hecatombFrom ||= head; return x; });
     let from = (d.lastBlock || head) + 1;
     if (head - from > 200_000) from = head - 200_000;     // after a long stop, look back about half a day of blocks
     while (from <= head) {
@@ -258,6 +302,9 @@ async function scan() {
       const logs = await rpc("robinhood", "eth_getLogs", [{ address: USDG, topics: [TRANSFER, null, pad(PAY_TO)], fromBlock: "0x" + from.toString(16), toBlock: "0x" + to.toString(16) }], { timeoutMs: 20000 });
       const n = await credit(logs || []);
       if (n) console.log(`[gate api] ${n} USDG payment(s) credited`);
+      const burns = await rpc("robinhood", "eth_getLogs", [{ address: TROYA, topics: [TRANSFER, null, pad(ZERO)], fromBlock: "0x" + from.toString(16), toBlock: "0x" + to.toString(16) }], { timeoutMs: 20000 }).catch(() => []);
+      const nb = await creditBurns(burns || []).catch((e) => { console.warn("[gate api] hecatomb", e.message); return 0; });
+      if (nb) console.log(`[gate api] ${nb} $TROYA burn(s) credited (Hecatomb)`);
       await store.update(FILE, {}, (x) => { x.lastBlock = to; return x; });
       from = to + 1;
     }
@@ -265,6 +312,7 @@ async function scan() {
   finally { scanning = false; }
 }
 
+export const _hecatombTest = { creditBurns, setStore: (st) => { store = st; }, setPrice: (usd) => { troyaPx = { at: Date.now(), usd }; } };
 export async function register(r, ctx) {
   store = ctx.store; dir = ctx.dataDir;
   getAttestor().catch((e) => console.warn("[gate api] attestor", e.message));
@@ -310,8 +358,15 @@ export async function register(r, ctx) {
     if (rc.status !== "0x1") throw new HttpError(400, "That transaction failed on chain, so nothing was paid.");
     const d = await store.readJson(FILE, {});
     if (d.startBlock && Number(rc.blockNumber) < d.startBlock) throw new HttpError(400, "That payment is older than the Gate API itself.");
+    const burns = (rc.logs || []).filter((l) => lc(l.address) === TROYA && l.topics?.[0] === TRANSFER && lc(l.topics[2]) === lc(pad(ZERO)));
+    if (burns.length) {
+      const added = await creditBurns(burns);
+      const from = "0x" + burns[0].topics[1].slice(26);
+      if (NOT_PAYMENTS.has(lc(from))) throw new HttpError(400, "That is a team burn, not a payment.");
+      return { credited: added > 0, alreadyCredited: added === 0, hecatomb: true, ...(await creditOf(from)) };
+    }
     const mine = (rc.logs || []).filter((l) => lc(l.address) === USDG && l.topics?.[0] === TRANSFER && lc(l.topics[2]) === lc(pad(PAY_TO)));
-    if (!mine.length) throw new HttpError(400, `No USDG transfer to ${PAY_TO} in that transaction.`);
+    if (!mine.length) throw new HttpError(400, `No USDG transfer to ${PAY_TO} (or $TROYA burn) in that transaction.`);
     const added = await credit(mine);
     const from = "0x" + mine[0].topics[1].slice(26);
     return { credited: added > 0, alreadyCredited: added === 0, ...(await creditOf(from)) };

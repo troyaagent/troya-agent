@@ -66,7 +66,8 @@ export const CREATOR_BPS = 260;          // the creator wallet's 2.6% of volume,
 //   · stakers 30% (78 bps of volume) into TroyaStake every hour, the 2x bonus and the 5% stake target as before
 //   · free gas 2% (5.2 bps) to the gas sponsor every hour; once the sponsor holds GAS_SPONSOR_CAP_ETH (0.005), the hour's
 //     amount goes to the burn instead
-//   · buyback and burn 10% (26 bps) every hour; under 0.0001 ETH it waits for the next hour (nothing goes back to the team)
+//   · buyback and burn 10% (26 bps) every hour; under 0.0005 ETH (the smallest buyback) it waits for the next hour, and a
+//     buyback that fails is carried to the next hour too (nothing goes back to the team)
 //   · liquidity 10% (26 bps): set aside every hour in the creator wallet and never spent on anything else, until adding it
 //     to the $TROYA pool has passed its fork test (liquidity.saved in the ledger)
 //   · operations 15% and team 33%: stay in the creator wallet, counted apart in the ledger
@@ -84,7 +85,7 @@ export const TIERS = everyHour() ? [
   { key: "mid", name: "$35k to $100k", minMc: 35_000, stakerBps: 50, burnBps: 0 },
   { key: "top", name: "$100k and up", minMc: 100_000, stakerBps: 100, burnBps: 10 },
 ];
-const MIN_BURN_HOURLY_WEI = 10n ** 14n;  // 0.0001 ETH
+const MIN_BURN_HOURLY_WEI = 5n * 10n ** 14n;  // 0.0005 ETH: the flywheel's smallest buyback (flywheel-auto.mjs buybackAndBurn)
 export const gasCapEth = () => { const v = Number(process.env.GAS_SPONSOR_CAP_ETH); return process.env.GAS_SPONSOR_CAP_ETH && v > 0 && isFinite(v) ? v : 0.005; };
 export const RUN_HOUR_UTC = 1;           // the daily run: 01:00 UTC, for the UTC day that just ended
 export const FIRST_PAY_DAYS = 7;         // the pot is paid with the first daily run at least 7 days after go-live
@@ -233,7 +234,7 @@ export function decideRun({ end, stakerWei, burnWei, contractLive, deployedAt, t
   if (B === 0n) burn = { action: "none", settle: true };
   else if (hourly) {
     // in full or not at all, as the stakers
-    if (B < MIN_BURN_HOURLY_WEI) burn = { action: "wait", settle: false, reason: `Waits for the next hour: ${r6(ethOf(B))} ETH is under the 0.0001 ETH smallest buyback.` };
+    if (B < MIN_BURN_HOURLY_WEI) burn = { action: "wait", settle: false, reason: `Waits for the next hour: ${r6(ethOf(B))} ETH is under the 0.0005 ETH smallest buyback.` };
     else if (B > room) burn = { action: "wait", settle: false, reason: "Waits for the next hour: the creator wallet does not hold it yet above its reserve." };
     else burn = { action: "send", settle: true, sendWei: B, returnedWei: 0n };
   } else {
@@ -511,7 +512,16 @@ export async function dailyRun({ day, start, end, reason = "schedule", dry = fal
     // the 2x bonuses due (accrued ≥ STAKE_MIN_SEND_ETH, this run's or older ones): before the burn, inside the reserve
     entry.bonusPay = bonusPayView(await bonus.payDue({ signer: w, runDay, reserveWei, minSendWei: weiOfEth(minSendEth()) })
       .catch((e) => ({ at: Date.now(), error: String(e.shortMessage || e.message).slice(0, 200), sent: [], skipped: [] })));
-    if (dec.burn.action === "send") await sendBurn(dec.burn.sendWei, entry.burn, day, deps.buybackAndBurn);
+    if (dec.burn.action === "send") {
+      await sendBurn(dec.burn.sendWei, entry.burn, day, deps.buybackAndBurn);
+      // hourly: a buyback that could not run is carried to the next hour instead of going back to the team (its cursor
+      // already moved, so the amount rides in burnExtraWei); one that bought but did not burn stays as it was reported
+      if (hourly && entry.burn.status === "returned" && !entry.burn.buyHash) {
+        const carry = dec.burn.sendWei;
+        Object.assign(entry.burn, { status: "waiting", returnedEth: 0, sendEth: 0, reason: `${(entry.burn.reason || "").replace(/^Returned to the owner: /, "")} Carried to the next hour.` });
+        await save({}, (x) => { x.burnExtraWei = String(BigInt(x.burnExtraWei || 0) + BigInt(carry)); });
+      }
+    }
     // the free-gas top-up last, from what the creator wallet holds after all of the above (read back from the chain)
     await gasTopupStep({ day, entry, w, topLive, creditedWei: hourly ? G.creditedWei : D1.creditedWei, balanceWei, reserveWei, owedWei, readFresh: true, spentWei: 0n, save, deps, gasEnd: hourly ? end : null });
     await save();

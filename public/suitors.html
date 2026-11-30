@@ -58,6 +58,20 @@
       out.innerHTML = `<p class="sum"><b>${d.live}</b> live allowance${d.live === 1 ? "" : "s"}: <b style="color:var(--bad)">${d.danger}</b> danger, <b style="color:var(--warn)">${d.warn}</b> warning. Read ${esc(d.checkedAt.slice(11, 16))} UTC.</p>` + (rows || '<p class="sum">Nothing can move coins from this wallet right now. Clean house.</p>');
     } catch (e) { out.innerHTML = '<p class="sum">Could not read this wallet right now: ' + esc(e.message) + '. Try again in a minute.</p>'; }
     go.disabled = false;
+    // F72 Scar: look-alike addresses and zero-value transfers from strangers, then a check of one destination
+    try {
+      const s = await fetch("/api/scar/" + a).then((r) => r.json());
+      if (!s.error) {
+        const rows = [...(s.poison || []).map((p) => `<div class="row"><span class="tag danger">look-alike</span><div><b>${esc(p.from)}</b><small>Looks like ${esc(p.mimics)}, an address you really send to: same start and end, different middle. Never copy it from your history.</small></div></div>`),
+          ...(s.zeroFromStrangers || []).slice(0, 5).map((z) => `<div class="row"><span class="tag warn">zero-value</span><div><b>${esc(z.from)}</b><small>Sent you a zero-value ${esc(z.token)} transfer. A common first step of address poisoning: ignore it and never send to it.</small></div></div>`)].join("");
+        out.insertAdjacentHTML("beforeend", `<h2 style="margin:34px 0 6px;font-size:22px">Look-alike addresses</h2><p class="sum" style="margin-top:0">${(s.poison || []).length} look-alike${(s.poison || []).length === 1 ? "" : "s"} of addresses you send to, ${(s.zeroFromStrangers || []).length} zero-value transfer${(s.zeroFromStrangers || []).length === 1 ? "" : "s"} from strangers.</p>${rows || '<p class="sum">No look-alikes found. Keep pasting from your own address book.</p>'}
+          <form id="tf" style="margin-top:14px"><input id="to" placeholder="About to send? Paste the destination 0x…" autocomplete="off" spellcheck="false" aria-label="Destination address"><button type="submit">Check destination</button></form><p id="tv" class="sum"></p>`);
+        document.getElementById("tf").addEventListener("submit", async (e) => { e.preventDefault(); const t = document.getElementById("to").value.trim(); const tv = document.getElementById("tv");
+          if (!/^0x[0-9a-fA-F]{40}$/.test(t)) { tv.textContent = "Paste a full address: 0x followed by 40 characters."; return; }
+          const d = await fetch("/api/scar/" + a + "?to=" + t).then((r) => r.json()).catch(() => null); const v = d && d.destination;
+          tv.innerHTML = v ? `<b style="color:${v.verdict === "look-alike" ? "var(--bad)" : v.verdict === "known" ? "var(--good)" : "var(--warn)"}">${esc(v.verdict === "look-alike" ? "Look-alike" : v.verdict === "known" ? "Known" : "New address")}:</b> ${esc(v.line)}` : "Could not check it right now."; });
+      }
+    } catch {}
   }
   document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); run(); });
   if (q) run();

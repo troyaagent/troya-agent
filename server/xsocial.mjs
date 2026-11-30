@@ -48,7 +48,31 @@ async function left(kind) { const u = await usage(); return CAPS[kind] - (u[kind
 export const budgetLeft = (kind) => (store ? left(kind) : Promise.resolve(0));
 async function usage() { const u = await store.readJson("x-usage.json", {}); return u.day === today() ? u : { day: today(), reads: 0, posts: 0, search: 0, users: 0 }; }
 
+/* ---------- the post guard (30 Nov 2026: X locked @Troyaagent for "unusual activity") ----------
+ * Every post and reply passes here, from the server and from the team's one-off scripts alike (the state lives in
+ * data/x-post-guard.json, shared by both): at least X_MIN_GAP_MS (default 2 minutes) between two posts, so a batch can
+ * never go out in one minute again (28 Nov: 11 posts in 60 seconds), and the exact same text is never posted twice
+ * within 24 hours (twin replies read as spam). */
+const MIN_GAP = Math.max(30_000, Number(process.env.X_MIN_GAP_MS) || 120_000);
+let guardChain = Promise.resolve();
+async function postGuard(body) {
+  const run = guardChain.then(async () => {
+    const txt = String(body?.text || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const key = createHash("sha256").update(txt).digest("hex").slice(0, 24);
+    const st = store ? await store.readJson("x-post-guard.json", { last: 0, texts: {} }).catch(() => ({ last: 0, texts: {} })) : { last: 0, texts: {} };
+    const now = Date.now();
+    for (const [k, at] of Object.entries(st.texts || {})) if (now - at > 86400_000) delete st.texts[k];
+    if (st.texts?.[key]) throw new HttpError(409, "The same text was posted on X in the last 24 hours: not posted again.");
+    const wait = (st.last || 0) + MIN_GAP - now;
+    if (wait > 0) await new Promise((res) => setTimeout(res, wait));
+    st.last = Date.now(); st.texts = { ...(st.texts || {}), [key]: st.last };
+    if (store) await store.writeJson("x-post-guard.json", st).catch(() => {});
+  });
+  guardChain = run.catch(() => {});
+  return run;
+}
 async function xApi(path, { token, method = "GET", body } = {}) {
+  if (method === "POST" && path === "/2/tweets") await postGuard(body);
   const r = await fetch(API + path, { method, headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15000) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new HttpError(r.status === 429 ? 429 : 502, `X answered ${r.status}: ${j?.detail || j?.title || j?.errors?.[0]?.message || "error"}`);

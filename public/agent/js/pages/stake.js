@@ -310,7 +310,7 @@ export async function mount(view) {
       : m.active ? `Active: last trade ${ago(m.lastTradeAt)} — 2x` : "Not active today — 1x";
     const minUsd = m.activeMinUsd ?? 5;
     const detail = m.excluded ? "The 2x is for the community: team, admin and test wallets are never counted."
-      : m.active ? `Counts double in the next daily share (${timeOf(next)}).${m.lastTrade?.launch ? " Your last one was a launch through Troya." : ""}`
+      : m.active ? `Counts double in the next share (${timeOf(next)}).${m.lastTrade?.launch ? " Your last one was a launch through Troya." : ""}`
       : `${m.lastTradeAt ? `Last trade through Troya ${ago(m.lastTradeAt)}. ` : ""}Trade $${minUsd} or more through Troya ${from > Date.now() + 60_000 ? `between ${timeOf(from)} and ${timeOf(next)}` : `before ${timeOf(next)}`} to count double in the next daily share.`;
     const pays = (m.bonusPayments || []).filter((p) => p.hash).slice(0, 5);
     const ls = m.lastShare;
@@ -323,7 +323,7 @@ export async function mount(view) {
         h("div", {}, h("small", { class: "muted" }, "2x bonus to receive"), h("b", {}, eth6(m.bonusAccrued)),
           h("small", { class: "muted" }, `sent to your wallet once it reaches ${m.bonusMinSendEth ?? 0.00002} ETH`)),
         h("div", {}, h("small", { class: "muted" }, "2x bonus paid"), h("b", {}, eth6(m.bonusPaid)))),
-      ls ? h("p", { class: "fine muted", style: { margin: 0 } }, `Your last daily share (${ls.day}${ls.mode === "dry" ? ", worked out, not sent yet" : ""}): ${eth6(ls.totalEth)} at ${ls.weight}x = ${eth6(ls.contractEth)} through the contract${ls.bonusEth ? ` + ${eth6(ls.bonusEth)} 2x bonus` : ""}.`) : null,
+      ls ? h("p", { class: "fine muted", style: { margin: 0 } }, `Your last share (${ls.day}${ls.mode === "dry" ? ", worked out, not sent yet" : ""}): ${eth6(ls.totalEth)} at ${ls.weight}x = ${eth6(ls.contractEth)} through the contract${ls.bonusEth ? ` + ${eth6(ls.bonusEth)} 2x bonus` : ""}.`) : null,
       pays.length ? h("ul", { class: "fine", style: { margin: 0, paddingLeft: "18px" } }, pays.map((p) => h("li", {}, `${dateOf(p.at)}: ${eth6(p.eth)}${p.status === "sent" ? "" : ` (${p.status})`} · `,
         h("a", { class: "ulink", href: `${EXPLORER}/tx/${p.hash}`, target: "_blank", rel: "noopener" }, "Transaction")))) : null,
       m.bonusNote ? h("p", { class: "fine", style: { margin: 0 } }, m.bonusNote) : null,
@@ -382,7 +382,7 @@ export async function mount(view) {
       ["3 days to get out", "Unstaking takes 3 days, and you cannot sell coins that are staked or waiting. If the price falls in those days, there is no faster way out."],
       ["The wait restarts", "Asking to unstake more while coins already wait adds them and restarts the 3-day wait for all of them."],
       ["Nobody can undo a mistake", "There is no owner, admin, pause or upgrade. $TROYA sent straight to the contract address, instead of through Stake, is lost for good."],
-      ["Not a yield", "The daily ETH is a share of $TROYA creator fees: it moves with trading volume and with the market cap tier, can be zero on a quiet day, and is not promised. It goes to the coins staked at the moment it arrives (every day at 01:00 UTC, for the day before); coins waiting out the cooldown get none. If nobody is staked then, or it is under 0.00002 ETH, it stays with the team."],
+      ["Not a yield", "The ETH is a share of $TROYA creator fees: it moves with trading volume, can be zero in a quiet hour or day, and is not promised. It goes to the coins staked at the moment it arrives (every day at 01:00 UTC, for the day before); coins waiting out the cooldown get none. If nobody is staked then, or it is under 0.00002 ETH, it stays with the team."],
       ["The 2x part is sent by the team", "The contract pays every staked coin the same 1x part. The extra part for stakers who traded through Troya is sent from the $TROYA creator wallet once it adds up to the smallest payment; it waits (and keeps adding up) while that wallet is short of its gas reserve. Only trades the server can check count: the Swap page on Robinhood Chain, the Agent Wallet, Telegram and X trades, and launches through Troya."],
       ["Tiers can move", "Tier sizes are a share of the total supply, and the team can change sizes and perks. A tier you reach today can need more later."],
       t.holdersCountStaked ? ["Holder tiers", "Treasury holder tiers count your staked and waiting coins too."]

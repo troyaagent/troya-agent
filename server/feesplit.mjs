@@ -790,7 +790,7 @@ export async function feeSplitView() {
   const now = Date.now(), today = dayStart(now);
   const cur = mcAt(mc, hourKey(now)), tier = cur.mc == null ? TIERS[0] : tierOfMc(cur.mc);
   const todayA = accrue(hours, mc, today, Infinity), pot = accrue(hours, mc, led.stakerFrom || 0, Infinity), burnPot = accrue(hours, mc, led.burnFrom || 0, Infinity);
-  const payOn = c.live && c.deployedAt ? Math.max(nextRunAt(now), firstPayAt(c.deployedAt) + RUN_HOUR_UTC * HOUR) : null;
+  const payOn = c.live && c.deployedAt ? (everyHour() ? Math.floor(now / HOUR) * HOUR + HOUR + 5 * 60_000 : Math.max(nextRunAt(now), firstPayAt(c.deployedAt) + RUN_HOUR_UTC * HOUR)) : null;
   const supplyRaw = await supplyNow().catch(() => 0n);
   const stakedRaw = c.live ? await c.st.totalStakedRaw().catch(() => 0n) : 0n;
   const targetRaw = targetOf(supplyRaw), frac = targetRaw > 0n ? Number(stakedRaw >= targetRaw ? 1_000_000n : (stakedRaw * 1_000_000n) / targetRaw) / 1_000_000 : 0;
@@ -821,7 +821,7 @@ export async function feeSplitView() {
     rate: { rule: RATE_RULE(), targetPct: targetPct(), targetTokens: Math.round(ethOf(targetRaw)), stakedTokens: Math.round(ethOf(stakedRaw)), supplyTokens: Math.round(ethOf(supplyRaw)),
       paidPct: +(frac * 100).toFixed(2), line: `${compactNum(ethOf(stakedRaw))} of ${compactNum(ethOf(targetRaw))} staked (${(frac * 100).toFixed(2)}%) → stakers receive ${(frac * 100).toFixed(2)}% of today's share.` },
     pot: { stakerEth: r6(ethOf(pot.stakerWei)), receiveEthAtTodaysStake: paidNow(pot.stakerWei), sinceMs: led.stakerFrom || null, burnEth: r6(ethOf(burnPot.burnWei)), payOn, contractLive: !!c.live,
-      payNote: !c.live ? "Paid with the first daily run 7 days after the stake contract goes live, if anyone is staked then." : `Paid on ${dayKey(payOn)} at 01:00 UTC, if anyone is staked then.` },
+      payNote: !c.live ? "Paid with the first daily run 7 days after the stake contract goes live, if anyone is staked then." : everyHour() ? `Paid every hour, next at ${new Date(payOn).toISOString().slice(11, 16)} UTC, if anyone is staked then.` : `Paid on ${dayKey(payOn)} at 01:00 UTC, if anyone is staked then.` },
     lastDay: days[0] || null, days,
     credits: { cursor: cr.cursor ?? null, readUpTo: cr.cursorTime || null, scannedAt: cr.scannedAt || null, last: (cr.last || []).slice(0, 10) },
     check: { creditedWeiAtStart: st.creditedWeiAtStart, flywheelCreditedEth: fw.credited ? ethOf(fw.credited) : null, flywheelSinceStartEth: fw.credited ? r6(ethOf(BigInt(fw.credited) - BigInt(st.creditedWeiAtStart || 0))) : null, flywheelScanned: fw.scanned ?? null, mineSinceStartEth: r6(ethOf(Object.values(hours).reduce((s, h) => s + BigInt(h.wei), 0n))), mineCursor: cr.cursor ?? null },

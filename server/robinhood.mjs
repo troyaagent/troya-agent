@@ -179,8 +179,18 @@ export function rpcThrottles() {
   return out;
 }
 
+/* ---------- Chainstack requests per module (owner, 30 Nov 2026: "why is Chainstack so hungry?") ---------- */
+// Chainstack bills Request Units, so every request sent to it is counted by the module that made it; /api/infra and the
+// infra watch show the list, so the hungry reader is named instead of guessed
+const csByModule = new Map();
+const isPaidNode = (host) => /chainstack/i.test(host || "");
+/** requests sent to Chainstack per calling module since the server started */
+export const rpcChainstackByModule = () => Object.fromEntries([...csByModule].sort((a, b) => b[1] - a[1]));
+
 async function send1(url, host, payload, timeoutMs, opts) {
-  if (host) hits.set(host, (hits.get(host) || 0) + (Array.isArray(payload) ? payload.length : 1));
+  const n = Array.isArray(payload) ? payload.length : 1;
+  if (host) hits.set(host, (hits.get(host) || 0) + n);
+  if (isPaidNode(host)) { const mod = callerModule(opts); csByModule.set(mod, (csByModule.get(mod) || 0) + n); }
   const res = await fetch(url, {
     method: "POST", headers: { "content-type": "application/json", accept: "application/json", "user-agent": "troya-agent/0.2" },
     body: JSON.stringify(payload), signal: AbortSignal.timeout(timeoutMs),
@@ -229,10 +239,18 @@ function ordered(chain) {
 // an answer that means "not here, ask another node": a log range this upstream refuses (Chainstack: 10,000 blocks; a free
 // mirror: 100 blocks, "ranges over 100 blocks are not supported on free plan"), or a node over its quota
 const TRY_NEXT = /block range|range limit|too many blocks|more than \d+ (blocks|results)|ranges? over [0-9]+ blocks|not supported on (the )?free (plan|tier)|freetier|limit exceeded|quota|credits/i;
+// Chainstack saver (owner, 30 Nov 2026): the Growth plan's 20M Request Units ran out on 29 Nov, ten days into the period,
+// and extra usage is billed per million, so background work no longer starts on the paid node. RPC_CS_SAVER=0 turns it off.
+const CS_SAVER = process.env.RPC_CS_SAVER !== "0";
+const hostOf = (u) => { try { return new URL(u).host; } catch { return ""; } };
 async function forward(chain, payload, { noRetry = false, timeoutMs = Number(process.env.RPC_TIMEOUT_MS) || 9000, only, ...opts } = {}) {
   let lastErr;
   // a pinned node that is resting (out of quota) hands the call to the others
-  const urls = only ? (resting(only) ? [...ordered(chain).filter((u) => u !== only), only] : [only, ...ordered(chain).filter((u) => u !== only)]) : ordered(chain);
+  let urls = only ? (resting(only) ? [...ordered(chain).filter((u) => u !== only), only] : [only, ...ordered(chain).filter((u) => u !== only)]) : ordered(chain);
+  // background work (scans, bots, timers) asks the free nodes first and the paid Chainstack node last, so the paid Request
+  // Units go to people's reads (swap, Gate, checks, balances) and background work only lands there when every free node
+  // failed or was busy. A call pinned to Chainstack by name keeps it.
+  if (CS_SAVER && !(only && isPaidNode(hostOf(only))) && laneOf(opts) === "bg") urls = [...urls.filter((u) => !isPaidNode(hostOf(u))), ...urls.filter((u) => isPaidNode(hostOf(u)))];
   for (const [i, url] of urls.entries()) {
     // a pinned call moves on only when its node is out of quota or its own queue here is full (busy)
     if (only && i > 0 && !resting(only) && !lastErr?.quota && !lastErr?.busy) break;
@@ -262,6 +280,14 @@ export async function rpc(chain, method, params = [], opts = {}) {
     const from = hexNum(q.fromBlock), to = hexNum(q.toBlock);
     if (from != null && to != null && to >= from && to - from <= 300_000) {
       const { only, ...rest } = opts;
+      // background reads (Chainstack saver): the named wide RPC first, whole range in one call as before 20 Nov; the
+      // 9,000-block pieces below only when it fails, and those ask the free nodes before Chainstack
+      if (CS_SAVER && laneOf(opts) === "bg") {
+        try {
+          const r = await forward(chain, { jsonrpc: "2.0", id: 1, method, params }, opts);
+          if (!r?.error) return r?.result;
+        } catch { /* the pieces below */ }
+      }
       try {
         const out = [];
         for (let a = from; a <= to; a += 9_000) {

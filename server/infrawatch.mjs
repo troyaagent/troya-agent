@@ -63,6 +63,7 @@ async function readings() {
   }
   // 429s per calling module (the official RPC broker's retries included), and its queue right now
   out.rpc429 = R.rpcThrottles ? R.rpcThrottles() : {};
+  if (R.rpcChainstackByModule) out.chainstackByModule = R.rpcChainstackByModule(); // who spends the paid node's requests
   if (R.rpcBroker) out.rpcBroker = R.rpcBroker();
   // Blockscout
   const M = await import("./market.mjs");

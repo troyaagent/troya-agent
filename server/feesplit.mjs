@@ -499,7 +499,7 @@ export async function dailyRun({ day, start, end, reason = "schedule", dry = fal
       stakers: part(dec.stakers, S.stakerWei, stakerFrom), burn: part(dec.burn, B.burnWei + burnExtraWei, burnFrom), owedBonusEth: r6(ethOf(owedWei)),
       ...(hourly ? { every: "hour", split: SPLIT, claim, burnExtraEth: r6(ethOf(burnExtraWei)),
         liquidity: { fromMs: liqFrom, accruedEth: r6(ethOf(L.liquidityWei)), savedEth: r6(ethOf(liqSavedWei)), status: live ? "saved" : "dry",
-          reason: "Set aside in the creator wallet for adding liquidity to the $TROYA pool once that has passed its fork test; nothing else spends it." },
+          reason: "Set aside for the $TROYA pool: at 0.004 ETH it goes in as locked liquidity (half buys $TROYA, the position's NFT is sent to 0x…dEaD); nothing else spends it." },
         operationsEth: r6(ethOf((D1.creditedWei * BigInt(SPLIT.operations)) / 100n)), teamEth: r6(ethOf((D1.creditedWei * BigInt(SPLIT.team)) / 100n)) } : {}) };
     if (split) entry.stakers.split = bonus.splitRecord(split, { snapshot: snap, asOf, active: act });
     if (snap && !split) entry.stakers.snapshot = { block: snap.block, from: snap.from, totalStaked: String(snap.totalRaw) };
@@ -903,7 +903,7 @@ export async function feeSplitView() {
     start: { block: st.startBlock, from: st.from },
     schedule: everyHour() ? { every: "hour", minutePast: 5, nextRunAt: Math.floor(now / HOUR) * HOUR + HOUR + 5 * 60_000, minSendEth: minSendEth() }
       : { every: "day", hourUtc: RUN_HOUR_UTC, nextRunAt: nextRunAt(now), firstPayAt: firstPay, minSendEth: minSendEth(), firstPayDays: FIRST_PAY_DAYS },
-    ...(everyHour() ? { split: SPLIT, liquidity: { savedEth: r6(ethOf(BigInt(led.liqSavedWei || 0))), status: "set aside until adding liquidity passes its fork test" }, gasCapEth: gasCapEth(), burnWaitingExtraEth: r6(ethOf(BigInt(led.burnExtraWei || 0))) } : {}),
+    ...(everyHour() ? { split: SPLIT, liquidity: { savedEth: r6(ethOf(BigInt(led.liqSavedWei || 0))), status: "added to the pool as locked liquidity at 0.004 ETH" }, gasCapEth: gasCapEth(), burnWaitingExtraEth: r6(ethOf(BigInt(led.burnExtraWei || 0))) } : {}),
     now: { hour: hourKey(now), mcUsd: cur.mc, mcHour: cur.hour, sampledThisHour: !!mc[hourKey(now)]?.median, readsThisHour: mc[hourKey(now)]?.n || 0, tier: { key: tier.key, name: tier.name, stakersPctOfVolume: tier.stakerBps / 100, burnPctOfVolume: tier.burnBps / 100 } },
     today: { start: today, ...sumView(todayA), stakersReceiveEth: paidNow(todayA.stakerWei), gasTopupEth: r6(ethOf(gasTopupWei(todayA.creditedWei))) },
     // free gas paid by creator fees (owner, 22 Nov 2026): line = the public sentence, true to GAS_TOPUP

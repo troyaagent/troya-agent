@@ -320,7 +320,7 @@ function hearth(a, ev, t) {
 }
 const blockTimes = new Map();
 async function blockTime(l) {
-  const lt = l.blockTimestamp ? Number(BigInt(l.blockTimestamp)) : 0;   // some nodes send "0x0" for older logs: read the block then
+  const lt = l.blockTimestamp ? Number(BigInt(l.blockTimestamp)) : l.timeStamp ? Number(BigInt(l.timeStamp)) : 0;   // some nodes send "0x0" for older logs: read the block then
   if (lt > 0) return lt;
   const n = String(l.blockNumber);
   if (blockTimes.has(n)) return blockTimes.get(n);
@@ -342,6 +342,39 @@ async function hearthSince(cfg, address, st) {
   return a.hsince && st.since && a.hsince < st.since ? a.hsince : null;
 }
 
+// one TroyaStake event into the index: the Hearth age first (it needs the state before the event), then the contract's fields
+async function applyLog(work, l) {
+      let ev;
+      try { ev = IFACE.parseLog(l); } catch { return; }
+      const k = lc(ev.args.account);
+      const a = (work.accounts[k] ||= { staked: "0", since: 0, pending: "0", unlockAt: 0, hsince: 0, pAge: 0 });
+      hearth(a, ev, await blockTime(l));   // before the contract fields below change: it needs the state before this event
+      // the activity feed: a wallet staking from nothing is a new staker (activity.mjs posts it once, by tx and log index)
+      if (ev.name === "Staked") import("./activity.mjs").then((m) => m.emit("stake", { account: k, amount: ev.args.amount, staked: ev.args.staked, since: Number(ev.args.since), first: BigInt(a.staked || 0) === 0n && BigInt(a.pending || 0) === 0n, tx: l.transactionHash, logIndex: Number(l.logIndex) })).catch(() => {});
+      if (ev.name === "Staked" || ev.name === "UnstakeCancelled") {
+        a.staked = ev.args.staked.toString(); a.since = Number(ev.args.since);
+        if (ev.name === "UnstakeCancelled") { a.pending = "0"; a.unlockAt = 0; }
+      } else if (ev.name === "UnstakeRequested") {
+        a.staked = ev.args.staked.toString(); if (ev.args.staked === 0n) a.since = 0;
+        a.pending = ev.args.pending.toString(); a.unlockAt = Number(ev.args.unlockAt);
+      } else if (ev.name === "Withdrawn") { a.pending = "0"; a.unlockAt = 0; }
+}
+// a long stretch to catch up (a rebuild from the deploy block): Blockscout's indexed log search answers the whole stretch in a
+// page or two of 1,000, with each log's time, where the RPC would take dozens of calls through a busy queue
+async function bsLogs(address, fromBlock, toBlock) {
+  const key = process.env.BLOCKSCOUT_API_KEY || "";
+  const base = key ? "https://api.blockscout.com/4663/api" : "https://robinhoodchain.blockscout.com/api";
+  const out = [];
+  for (let page = 1; page <= 10; page++) {
+    const q = new URLSearchParams({ module: "logs", action: "getLogs", address, fromBlock: String(fromBlock), toBlock: String(toBlock), page: String(page), offset: "1000" });
+    const r = await fetch(`${base}?${q}`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20_000) }).then((x) => x.json());
+    if (!Array.isArray(r?.result)) { if (/no records/i.test(r?.message || "")) break; throw new Error(`Blockscout logs: ${r?.message || "no answer"}`); }
+    out.push(...r.result.map((x) => ({ ...x, topics: (x.topics || []).filter(Boolean) })));
+    if (r.result.length < 1000) return out;
+  }
+  throw new Error("Blockscout logs: more than 10,000 events, read by RPC instead");
+}
+
 let scanning = false;
 export async function scanStake() { return scan(); }
 async function scan() {
@@ -360,6 +393,16 @@ async function scan() {
     const head = Number(BigInt(await rpc("robinhood", "eth_blockNumber", [])));
     if (work.cursor == null) work.cursor = head - 1;   // no deploy block configured: from now on only
     const t0 = Date.now();
+    if (head - work.cursor > 300_000) {
+      const upTo = head - 300;   // Blockscout can index a few seconds behind the chain: the RPC reads the last stretch
+      const got = await bsLogs(cfg.contract, work.cursor + 1, upTo).catch((e) => { console.warn("[stake] catch-up:", e.message); return null; });
+      if (got) {
+        got.sort((a, b) => Number(BigInt(a.blockNumber) - BigInt(b.blockNumber)) || Number(BigInt(a.logIndex || 0) - BigInt(b.logIndex || 0)));
+        for (const l of got) await applyLog(work, l);
+        work.cursor = upTo;
+        await store.writeJson(INDEX_FILE, idx);
+      }
+    }
     // several passes a run while catching up, so a rebuild after a version change ends in a run or two
     // (a node that allows less says so, e.g. "only 100000 are allowed": the span shrinks to that and the run goes on)
     let span = 270_000;   // what the official RPC has always answered here for this address-filtered query
@@ -376,22 +419,7 @@ async function scan() {
       throw e;
     }
     logs.sort((a, b) => Number(BigInt(a.blockNumber) - BigInt(b.blockNumber)) || Number(BigInt(a.logIndex) - BigInt(b.logIndex)));
-    for (const l of logs) {
-      let ev;
-      try { ev = IFACE.parseLog(l); } catch { continue; }
-      const k = lc(ev.args.account);
-      const a = (work.accounts[k] ||= { staked: "0", since: 0, pending: "0", unlockAt: 0, hsince: 0, pAge: 0 });
-      hearth(a, ev, await blockTime(l));   // before the contract fields below change: it needs the state before this event
-      // the activity feed: a wallet staking from nothing is a new staker (activity.mjs posts it once, by tx and log index)
-      if (ev.name === "Staked") import("./activity.mjs").then((m) => m.emit("stake", { account: k, amount: ev.args.amount, staked: ev.args.staked, since: Number(ev.args.since), first: BigInt(a.staked || 0) === 0n && BigInt(a.pending || 0) === 0n, tx: l.transactionHash, logIndex: Number(l.logIndex) })).catch(() => {});
-      if (ev.name === "Staked" || ev.name === "UnstakeCancelled") {
-        a.staked = ev.args.staked.toString(); a.since = Number(ev.args.since);
-        if (ev.name === "UnstakeCancelled") { a.pending = "0"; a.unlockAt = 0; }
-      } else if (ev.name === "UnstakeRequested") {
-        a.staked = ev.args.staked.toString(); if (ev.args.staked === 0n) a.since = 0;
-        a.pending = ev.args.pending.toString(); a.unlockAt = Number(ev.args.unlockAt);
-      } else if (ev.name === "Withdrawn") { a.pending = "0"; a.unlockAt = 0; }
-    }
+    for (const l of logs) await applyLog(work, l);
     work.cursor = to;
     await store.writeJson(INDEX_FILE, idx);
     }

@@ -19,6 +19,8 @@ export async function logAction({ address, kind, summary, rationale = "", data =
     data: data ?? null,
   };
   if (store) await store.append("journal.jsonl", rec);
+  // V11 Phemius: an Agent Wallet action is also sealed, with the mandate (the owner's limits) it ran under
+  if (String(rec.kind || "").startsWith("agent-wallet.")) import("./phemius.mjs").then((m) => m.sealAction(rec)).catch(() => {});
   return rec;
 }
 

@@ -84,6 +84,7 @@ const MODULES = [
   "./demodocus.mjs",   // V11 F95 Demodocus: Troya Today, one daily edition of Robinhood Chain written from data (/api/today)
   "./routerkeeper.mjs", // TroyaFeeRouter keeper: one poke() an hour from the gas sponsor so the router has its price reads (/api/fee-router)
   "./agora.mjs",       // V11 F94 Agora: holders choose what ships next, one signed vote per wallet per week, weighted by $TROYA held (/api/agora)
+  "./phemius.mjs",     // V11 F82 Phemius: every Agent Wallet action sealed with its mandate, the Seal head anchored hourly (/api/phemius/:wallet)
   "./axes.mjs",        // V11 F89 The Twelve Axes: twelve money and score rules checked against the live code at every start (/api/proof/axes)
   "./phoenix.mjs",     // V9 F57 Phoenix: lessons from every closed Arena trade and graded call, pattern stats, bot corrections (shadow unless PHOENIX_INJECT=1)
   "./seal.mjs",

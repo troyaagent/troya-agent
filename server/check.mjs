@@ -942,6 +942,25 @@ export async function boardView({ sort = "volume", dir = "desc", launchpad = "al
   return v;
 }
 /** The coin page's extras: every check of this coin, the dev's record from stored checks, and the board's sparkline. */
+/* ---------- F87 Nestor (V11 Penelope, 30 Nov 2026): coins like this ----------
+ * Nestor, the old king of Pylos, told Telemachus how every captain's voyage home from Troy had ended. For a coin being read,
+ * Troya counts how coins with the same pattern ended: graded coins (24 hours after their check: up, down, zero, could not be
+ * sold) whose coin score was within 10 points of this one and, when both have a Story, whose Story was within 15. The latest
+ * grade per coin, never this coin. A count, not a forecast: under 30 coins it says thin, under 5 it says nothing. */
+function wilson95(k, n) { if (!n) return 0; const z = 1.96, p = k / n, d = 1 + (z * z) / n; return Math.max(0, (p + (z * z) / (2 * n) - z * Math.sqrt((p * (1 - p) + (z * z) / (4 * n)) / n)) / d); }
+export function coinsLike(r, rows) {
+  if (!r || r.kind !== "coin" || r.score == null) return null;
+  const st = r.story?.status === "scored" ? r.story.score : (r.story?.score ?? null);
+  const latest = new Map();
+  for (const x of rows || []) if (x?.kind === "coin" && x.score != null && x.track?.status === "graded" && x.track.result && lc(x.address) !== lc(r.address)) latest.set(lc(x.address), x);
+  const like = [...latest.values()].filter((x) => Math.abs(x.score - r.score) <= 10 && (st == null || x.story?.score == null || Math.abs(x.story.score - st) <= 15));
+  const n = like.length;
+  if (n < 5) return { coins: n, thin: true, note: "Too few graded coins with this pattern yet to say how they ended." };
+  const alive = like.filter((x) => ["up", "down"].includes(x.track.result)).length;
+  return { coins: n, stillTrading: alive, wentToZero: like.filter((x) => x.track.result === "zero").length, couldNotSell: like.filter((x) => x.track.result === "not-sellable").length,
+    rate: Math.round((alive / n) * 100), lowerBound: Math.round(wilson95(alive, n) * 100), thin: n < 30,
+    rule: "graded coins whose coin score was within 10 points of this one (and their Story within 15), as they stood 24 hours after their own check. A count of how they ended, not a forecast for this coin." };
+}
 export async function enrich(r, deps = {}) {
   if (!r?.address) return r;
   const rows = deps.rows || (await cachedRows().catch(() => []));
@@ -961,7 +980,7 @@ export async function enrich(r, deps = {}) {
   const p0 = first ? first.p0 ?? first.track?.p0 : null;
   // idea E: since when Check Watch reads this coin and what changed on chain (each change triggered a fresh check)
   const watch = deps.market ? null : await import("./checkwatch.mjs").then((m) => m.watchOf(r.address)).catch(() => null);
-  return { ...r, history, devRecord, creator: creator?.pons ? creator : null, watch, spark, sinceFirstCheck: first ? { at: first.at, change: pctChange(r.coin?.priceUsd ?? r.priceUsd, p0) } : null };
+  return { ...r, like: coinsLike(r, rows), history, devRecord, creator: creator?.pons ? creator : null, watch, spark, sinceFirstCheck: first ? { at: first.at, change: pctChange(r.coin?.priceUsd ?? r.priceUsd, p0) } : null };
 }
 
 /* ---------- the track record: every tracked check graded at 1 hour and 24 hours (the rules fates.mjs uses) ---------- */

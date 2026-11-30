@@ -327,6 +327,7 @@ function showCoin(r) {
       <div class="cv-acts">
         <button type="button" class="cv-ca" data-copy="${esc(r.address)}" title="Copy the contract address"><small>CA</small> <code>${short(r.address)}</code>${ICON.copy}</button>
         <button class="ck-btn" type="button" data-share>${ICON.share}Share</button>
+        <button class="ck-btn" type="button" data-copyai title="The whole check as text, to paste into ChatGPT, Claude or any AI">${ICON.copy}Copy for AI</button>
         <a class="ck-btn" href="https://x.com/intent/post?text=${encodeURIComponent(xText)}&url=${encodeURIComponent(page)}" target="_blank" rel="noopener">${ICON.x}Post</a>
         ${r.gatePassed ? `<a class="ck-btn solid" href="/agent#/swap?out=${esc(r.address)}" title="Swap runs Troya Gate again on the pool before you sign">Buy ${esc(name)}</a>` : ""}
       </div>
@@ -361,6 +362,14 @@ function showCoin(r) {
   </div>`;
   if (r.story?.status === "reading" && storyTries < 14) { storyTries++; setTimeout(() => refresh(), 15_000); }
   coinBox.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", async (e) => { const v = e.currentTarget.dataset.copy; try { await navigator.clipboard.writeText(v); toast("Address copied", "ok"); } catch { toast(v); } }));
+  coinBox.querySelector("[data-copyai]")?.addEventListener("click", async () => {
+    try {
+      const d = await fetch(`/api/check/${r.address}/text`).then((x) => x.json());
+      if (!d?.text) { toast("The check is still being read. Try again in a minute."); return; }
+      await navigator.clipboard.writeText(d.text);
+      toast("Copied: paste it into any AI assistant and ask about the coin");
+    } catch { toast("Could not copy. Try again."); }
+  });
   coinBox.querySelector("[data-share]")?.addEventListener("click", async () => {
     if (navigator.share) { try { await navigator.share({ title: document.title, url: page }); return; } catch (e) { if (e?.name === "AbortError") return; } }
     try { await navigator.clipboard.writeText(page); toast("Link copied", "ok"); } catch { toast(page); }

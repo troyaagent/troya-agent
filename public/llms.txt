@@ -17,7 +17,7 @@ Every answer is a reading of the chain at that moment, not advice. Token names, 
 
 - [Agent skill](https://troya.codes/skill.md): when an agent should call each tool, with curl for every route, payment and limits
 - [API and MCP](https://troya.codes/api-and-mcp): the same for people, with client configs, the CLI, the Gate API, x402 and the agent registry
-- [Remote MCP endpoint](https://troya.codes/mcp): Streamable HTTP, JSON-RPC 2.0 over POST, read only; `claude mcp add --transport http troya https://troya.codes/mcp`
+- [Remote MCP endpoint](https://troya.codes/mcp): Streamable HTTP, JSON-RPC 2.0 over POST, read only; `claude mcp add --transport http troya https://troya.codes/mcp` (Claude Code) or `codex mcp add troya --url https://troya.codes/mcp` (Codex). Any finished check as plain text: GET https://troya.codes/api/check/<address>/text
 
 ## Agent endpoints
 

@@ -127,6 +127,9 @@ claude mcp add troya -e TROYA_BASE_URL=https://troya.codes/agent/api -e TROYA_AP
         <pre data-tpl><span class="c"># Claude Code</span>
 claude mcp add --transport http troya https://troya.codes/mcp
 
+<span class="c"># Codex</span>
+codex mcp add troya --url https://troya.codes/mcp
+
 <span class="c"># clients that take a URL in their JSON config</span>
 { <span class="s">"mcpServers"</span>: { <span class="s">"troya"</span>: { <span class="s">"type"</span>: <span class="s">"http"</span>, <span class="s">"url"</span>: <span class="s">"https://troya.codes/mcp"</span> } } }
 

@@ -1825,6 +1825,17 @@ export async function register(r, ctx) {
   // polled every 4 s by the page while a coin is being read, so the limit leaves room for a minute of polling and a few coins
   loadDisputes(); setInterval(loadDisputes, 60_000).unref?.();
   r.get("/api/check/:address", async ({ params }) => webAnswer(params.address), { weight: 1, perMin: 40 });
+  // F90 Mentes (V11, from UBIK's "Copy for AI"): the finished check as plain text to paste into any AI assistant. The same
+  // full reply Troya writes on X, from the cached answer only (it never starts a check); null while the coin is still read
+  r.get("/api/check/:address/text", async ({ params }) => {
+    if (!isAddress(String(params.address || ""))) throw new HttpError(400, "Paste a token address on Robinhood Chain (0x + 40 hex characters).");
+    const A = getAddress(lc(params.address));
+    const hit = cached(A);
+    const r0 = settled(hit) || usable(hit) ? hit : null;
+    if (!r0 || r0.kind !== "coin" || r0.score == null) return { text: null, pending: true };
+    const r = { ...r0, story: await storyFor(A, r0).catch(() => null) };
+    return { text: `${xRichText(r)}\n\n(Troya Check, read ${new Date(r.checkedAt || Date.now()).toISOString().slice(0, 16).replace("T", " ")} UTC. Automated checks, not an audit.)`, pending: false };
+  }, { weight: 1, perMin: 30 });
   r.get("/api/check/:address/card.png", async ({ params, req, res }) => {
     if (!isAddress(String(params.address || ""))) throw new HttpError(400, "That is not a token address.");
     try {

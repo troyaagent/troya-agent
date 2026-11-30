@@ -45,6 +45,7 @@ const ROUTES = {
   "/themis": "/themis.html",
   "/alcinous": "/alcinous.html",
   "/today": "/today.html",
+  "/fees": "/fees.html",
   "/arena": "/arena.html",
   "/record": "/record.html",
   "/flywheel": "/flywheel.html",

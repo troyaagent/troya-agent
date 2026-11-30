@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troya Agent | Where every fee goes</title>
+<meta name="description" content="Where every $TROYA creator fee goes: claimed and split every hour into stakers, buyback and burn, liquidity, free gas, operations and team, each payment linked to its transaction.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Troya Agent">
+<meta property="og:title" content="Where every $TROYA fee goes">
+<meta property="og:description" content="Every $TROYA creator fee, split every hour, in public.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@Troyaagent">
+<link rel="canonical" href="https://troya.codes/fees">
+<meta property="og:url" content="https://troya.codes/fees">
+<meta property="og:image" content="https://troya.codes/og.png?v=2">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Troya Agent: every token opened at the gate before you sign">
+<meta name="twitter:image" content="https://troya.codes/og.png?v=2">
+<meta name="theme-color" content="#0d0c0b">
+<link rel="icon" href="/img/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="/img/favicon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+<link rel="preload" href="/fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/site.css">
+<link rel="preload" href="/home/fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/home/pages.css">
+<link rel="stylesheet" href="/css/buybar.css">
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js"}}</script>
+<script src="/config.js"></script>
+<script src="/js/i18n.js"></script>
+</head>
+<body class="site pn">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="pn-nav" data-pn-nav>
+  <a class="pn-logo" href="/" aria-label="Troya Agent home"><span>Troya</span><b>Agent</b><small>MMXXVI</small></a>
+  <div class="pn-r">
+    <nav class="bb-soc" aria-label="Troya elsewhere"><a class="bb-com" href="/proof">Proof</a><a class="bb-com" href="/roadmap">Roadmap</a><a class="bb-com" href="/community">Community</a><a class="bb-com" href="/stake">Stake</a><a href="https://x.com/Troyaagent" target="_blank" rel="noopener" aria-label="Troya on X" title="X"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a><a href="https://t.me/troyaagent" target="_blank" rel="noopener" aria-label="Troya on Telegram" title="Telegram"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg></a><a href="https://github.com/troyaagent/troya-agent" target="_blank" rel="noopener" aria-label="Troya on GitHub" title="GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg></a></nav>
+    <div class="bb-buy" data-bb><button class="bb-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="bb-menu" data-bb-btn><img src="/img/logo-3d-128.png" alt="" width="24" height="24">Buy <span class="bb-t">$TROYA</span><svg class="bb-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></button><div class="bb-menu" id="bb-menu" hidden data-bb-menu><a class="bb-i bb-main" href="/agent/#/swap?out=0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="/agent/#/swap?out={ca}"><img src="/img/logo-3d-128.png" alt="" width="36" height="36"><span><b>Troya Swap</b><small>Our own desk. The Gate checks $TROYA first, then Troya routes the best price on Robinhood Chain.</small></span><em>Best</em></a><a class="bb-i" href="https://ponsfamily.com/launchpad/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://ponsfamily.com/launchpad/{ca}" target="_blank" rel="noopener"><img src="/img/logos/pons.svg" alt="" width="36" height="36"><span><b>Pons</b><small>The launchpad where $TROYA started</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><a class="bb-i" href="https://fomo.family/tokens/robinhood/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://fomo.family/tokens/robinhood/{ca}" target="_blank" rel="noopener"><img src="/img/logos/fomo.png" alt="" width="36" height="36"><span><b>Fomo</b><small>The social trading app, on web and phone</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><a class="bb-i" href="https://dexscreener.com/robinhood/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://dexscreener.com/robinhood/{ca}" target="_blank" rel="noopener"><img src="/img/logos/dexscreener.png" alt="" width="36" height="36"><span><b>DexScreener</b><small>Live chart, pools and trades</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><button class="bb-ca" type="button" data-bb-ca><span>CA</span><code data-bb-ca-full>0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074</code><b>Copy</b></button></div></div>
+    <a class="pn-pill" href="/agent">Open app</a>
+    <button class="pn-burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="pn-menu" data-pn-burger><i></i><i></i></button>
+  </div>
+</header>
+<nav class="pn-menu" id="pn-menu" aria-label="Site" data-pn-menu></nav>
+
+<main id="main">
+  <section class="page-hero" aria-labelledby="ph">
+    <canvas class="rain" data-rain aria-hidden="true"></canvas>
+    <span class="eyebrow"><i class="dot"></i>$TROYA · Creator fee</span>
+    <h1 id="ph" class="words" data-words>Where every fee goes</h1>
+    <p class="lead rv">2.6% of every $TROYA trade is a creator fee. Every hour it is claimed and split into six pockets, in public: each payment below links to its transaction on Robinhood Chain.</p>
+  </section>
+  <section class="ip" aria-labelledby="flow-h">
+    <div class="eyebrow-line"><span data-f-since>Loading…</span></div>
+    <h2 id="flow-h" class="h2">The flow</h2>
+    <div class="fx" data-f-flow>
+      <svg class="fx-svg" data-f-svg aria-hidden="true"></svg>
+      <article class="fx-src" data-f-src>
+        <span class="fx-k">Creator fee</span>
+        <b class="fx-big" data-f-total>–</b>
+        <span class="fx-sub" data-f-totsub>split so far</span>
+        <span class="fx-sub" data-f-next></span>
+      </article>
+      <div class="fx-pockets" data-f-pockets></div>
+    </div>
+  </section>
+  <section class="ip" aria-labelledby="hours-h">
+    <div class="eyebrow-line"><span>Hour by hour</span></div>
+    <h2 id="hours-h" class="h2">The last 24 runs</h2>
+    <div class="fx-tablewrap"><table class="fx-table"><thead><tr><th>Hour (UTC)</th><th>Fees in</th><th>Stakers</th><th>Burn</th><th>Liquidity</th><th>Gas</th></tr></thead><tbody data-f-hours><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
+    <p class="fx-note" data-f-note></p>
+  </section>
+</main>
+
+<footer class="pn-foot" data-pn-foot></footer>
+<div class="toasts" aria-live="polite" data-toasts></div>
+<style>
+  .fx { position: relative; display: grid; grid-template-columns: minmax(240px, 300px) 1fr; gap: 0 120px; align-items: center; margin-top: 18px; }
+  .fx-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+  .fx-src { position: relative; z-index: 1; border: 1px solid rgba(95,211,239,.45); background: rgba(95,211,239,.06); border-radius: 18px; padding: 20px 22px; display: grid; gap: 4px; }
+  .fx-k { font: 600 12px ui-monospace, Menlo, monospace; letter-spacing: .16em; text-transform: uppercase; color: #5fd3ef; }
+  .fx-big { font-size: 34px; line-height: 1.1; }
+  .fx-sub { font-size: 13px; color: var(--fg-2, #a9a39a); }
+  .fx-pockets { position: relative; z-index: 1; display: grid; gap: 10px; }
+  .fx-p { border: 1px solid var(--line, rgba(255,255,255,.1)); border-left: 4px solid var(--c); border-radius: 14px; padding: 12px 16px; background: rgba(255,255,255,.025); display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; align-items: baseline; }
+  .fx-p b { font-size: 16px; }
+  .fx-p .pct { font: 700 22px ui-monospace, Menlo, monospace; color: var(--c); grid-row: span 2; align-self: center; }
+  .fx-p .amt { font-size: 14px; }
+  .fx-p small { grid-column: 1 / -1; font-size: 12px; color: var(--fg-2, #a9a39a); overflow-wrap: anywhere; }
+  .fx-p a { color: var(--c); }
+  .fx-path { fill: none; stroke-linecap: round; opacity: .85; stroke-dasharray: 6 10; animation: fxflow 1.6s linear infinite; }
+  @keyframes fxflow { to { stroke-dashoffset: -32; } }
+  @media (prefers-reduced-motion: reduce) { .fx-path { animation: none; } }
+  .fx-tablewrap { overflow-x: auto; }
+  .fx-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 640px; }
+  .fx-table th, .fx-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line, rgba(255,255,255,.08)); white-space: nowrap; }
+  .fx-table th { font: 600 11px ui-monospace, Menlo, monospace; letter-spacing: .1em; text-transform: uppercase; color: var(--fg-2, #a9a39a); }
+  .fx-table a { color: #5fd3ef; }
+  .fx-note { font-size: 12px; color: var(--fg-2, #a9a39a); margin-top: 10px; }
+  @media (max-width: 760px) {
+    .fx { grid-template-columns: 1fr; gap: 14px; }
+    .fx-svg { display: none; }
+    .fx-pockets { border-left: 2px dashed rgba(95,211,239,.35); padding-left: 12px; margin-left: 10px; }
+  }
+</style>
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const HASH = /^0x[0-9a-fA-F]{64}$/;
+const SCAN = "https://robinhoodchain.blockscout.com/tx/";
+const COLORS = { stakers: "#5fd3ef", burn: "#ff7a59", liquidity: "#4fd18b", gas: "#f5c451", operations: "#8fb3ff", team: "#8a979e" };
+const e4 = (x) => `${Number(x || 0).toLocaleString("en-US", { maximumFractionDigits: 4, minimumFractionDigits: Number(x) ? 4 : 0 })} ETH`;
+const num = (x) => Number(x || 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
+const link = (h, t = "tx") => (HASH.test(h || "") ? `<a href="${SCAN}${h}" target="_blank" rel="noopener">${t}</a>` : "");
+const utc = (ms) => new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+
+function amountLine(p) {
+  if (p.key === "stakers") return `${e4(p.sentEth)} paid${p.bonusEth ? ` · +${e4(p.bonusEth)} 2x bonus` : ""}`;
+  if (p.key === "burn") return `${e4(p.spentEth)} → ${num(p.troyaBurned)} $TROYA burned`;
+  if (p.key === "liquidity") return `${e4(p.savedEth)} set aside`;
+  if (p.key === "gas") return p.toBurnEth && !p.sentEth ? `${e4(p.toBurnEth)} → burn (gas wallet full)` : `${e4(p.sentEth)} sent${p.toBurnEth ? ` · ${e4(p.toBurnEth)} → burn` : ""}`;
+  return `${e4(p.dueEth)}`;
+}
+function draw() {
+  const flow = $("[data-f-flow]"), svg = $("[data-f-svg]"), src = $("[data-f-src]");
+  if (!flow || getComputedStyle(svg).display === "none") return;
+  const fr = flow.getBoundingClientRect(), sr = src.getBoundingClientRect();
+  const x0 = sr.right - fr.left, y0 = sr.top + sr.height / 2 - fr.top;
+  svg.setAttribute("viewBox", `0 0 ${fr.width} ${fr.height}`);
+  svg.innerHTML = [...document.querySelectorAll("[data-pocket]")].map((el) => {
+    const r = el.getBoundingClientRect(), x1 = r.left - fr.left, y1 = r.top + r.height / 2 - fr.top, mx = (x0 + x1) / 2;
+    const w = Math.max(2, Math.min(10, Number(el.dataset.pct) / 3.3));
+    return `<path class="fx-path" d="M${x0},${y0} C${mx},${y0} ${mx},${y1} ${x1},${y1}" stroke="${el.dataset.color}" stroke-width="${w}"/>`;
+  }).join("");
+}
+async function load() {
+  const d = await fetch("/api/feesplit/pockets").then((r) => r.json()).catch(() => null);
+  if (!d || d.error) { $("[data-f-since]").textContent = "Could not load right now."; return; }
+  if (!d.started) { $("[data-f-since]").textContent = d.note || "The hourly split has not run yet."; return; }
+  $("[data-f-since]").textContent = `Since ${utc(d.since)} · ${d.runs} hourly run${d.runs === 1 ? "" : "s"}`;
+  $("[data-f-total]").textContent = e4(d.fees.eth);
+  $("[data-f-totsub]").textContent = `${d.fees.credits} fee credit${d.fees.credits === 1 ? "" : "s"} split so far`;
+  const next = new Date(); next.setUTCMinutes(5, 0, 0); if (next <= new Date()) next.setUTCHours(next.getUTCHours() + 1);
+  $("[data-f-next]").textContent = `Next split ${next.toISOString().slice(11, 16)} UTC, every hour`;
+  $("[data-f-pockets]").innerHTML = d.pockets.map((p) => `<article class="fx-p" data-pocket data-pct="${Number(p.pct) || 0}" data-color="${COLORS[p.key] || "#888"}" style="--c:${COLORS[p.key] || "#888"}">
+      <b>${esc(p.name)}</b><span class="pct">${Number(p.pct) || 0}%</span>
+      <span class="amt">${esc(amountLine(p))}</span>
+      <small>${esc(p.where)}${p.lastTx?.hash ? ` · last ${link(p.lastTx.hash)}` : ""}</small>
+    </article>`).join("");
+  $("[data-f-hours]").innerHTML = d.hours.map((h) => `<tr>
+      <td>${esc(String(h.hour).replace("T", " "))}:00${h.mode === "dry" ? " (dry)" : ""}</td>
+      <td>${e4(h.feesEth)}${h.claim ? ` ${link(h.claim.tx, "claim")}` : ""}</td>
+      <td>${h.stakers.status === "sent" ? `${e4(h.stakers.eth)} ${link(h.stakers.tx)}` : esc(h.stakers.status || "–")}</td>
+      <td>${h.burn.status === "sent" ? `${num(h.burn.troya)} $TROYA ${link(h.burn.tx)}` : esc(h.burn.status || "–")}</td>
+      <td>${h.liquidityEth ? e4(h.liquidityEth) : "–"}</td>
+      <td>${h.gas.status === "sent" ? `${e4(h.gas.eth)} ${link(h.gas.tx)}` : h.gas.status === "toBurn" ? "to burn" : esc(h.gas.status || "–")}</td>
+    </tr>`).join("") || `<tr><td colspan="6">No hourly run yet.</td></tr>`;
+  $("[data-f-note]").textContent = `${d.note} Operations and team stay in the creator wallet; the liquidity share is set aside there and kept out of every other payment.`;
+  requestAnimationFrame(draw);
+}
+addEventListener("resize", () => requestAnimationFrame(draw));
+load();
+setInterval(load, 60_000);
+</script>
+<script type="module" src="/js/site.js"></script>
+<script type="module" src="/home/pages.js"></script>
+<script src="/js/buybar.js" defer></script>
+<script src="/home/rain.js" defer></script>
+</body>
+</html>

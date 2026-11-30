@@ -829,6 +829,50 @@ export async function feeSplitView() {
   view = { at: Date.now(), v };
   return v;
 }
+/** The pockets (owner, 30 Nov 2026: "show the creator fee going straight into its pockets"): every hourly run since the
+ *  hourly split started, summed per pocket from the creator-fee credits and the ledger, with the transactions behind them. */
+let pocketsMemo = null;
+export async function pocketsView() {
+  if (pocketsMemo && Date.now() - pocketsMemo.at < 60_000) return pocketsMemo.v;
+  const [cr, led, st] = await Promise.all([store.readJson(CREDITS_FILE, {}), store.readJson(LEDGER, LDEF), startOf()]);
+  const runs = Object.values(led.days || {}).filter((d) => d.every === "hour").sort((a, b) => a.start - b.start);
+  if (!runs.length) return { started: false, split: SPLIT, note: "The hourly split has not run yet." };
+  const since = Math.min(...runs.map((d) => d.stakers?.fromMs ?? d.start)), upTo = Math.max(...runs.map((d) => d.end));
+  const hours = cr.startBlock === st.startBlock ? cr.hours || {} : {};
+  let feesWei = 0n, credits = 0;
+  for (const [k, c] of Object.entries(hours)) { const hs = hourStart(k); if (hs >= since && hs < upTo) { feesWei += BigInt(c.wei); credits += c.n || 0; } }
+  const share = (pct) => r6(ethOf((feesWei * BigInt(pct)) / 100n));
+  const sum = (f) => r6(runs.reduce((a, d) => a + (Number(f(d)) || 0), 0));
+  const last = (f) => { for (let i = runs.length - 1; i >= 0; i--) { const v = f(runs[i]); if (v) return v; } return null; };
+  const tx = (h) => (h ? { hash: h, url: `https://robinhoodchain.blockscout.com/tx/${h}` } : null);
+  const v = {
+    started: true, since, upTo, runs: runs.length, fees: { eth: r6(ethOf(feesWei)), credits, rule: "2.6% of every $TROYA trade, claimed from the Pons fee escrow and split every hour" },
+    split: SPLIT, gasCapEth: gasCapEth(),
+    pockets: [
+      { key: "stakers", name: "Stakers", pct: SPLIT.stakers, dueEth: share(SPLIT.stakers), sentEth: sum((d) => (d.stakers?.status === "sent" ? d.stakers.notifyEth ?? d.stakers.sentEth : 0)),
+        bonusEth: sum((d) => d.stakers?.bonusEth || 0), where: "TroyaStake: shared by every staked coin, claim any time; active traders' 2x bonus to their wallets",
+        lastTx: tx(last((d) => (d.stakers?.status === "sent" ? d.stakers.hash : null))) },
+      { key: "burn", name: "Buyback & burn", pct: SPLIT.burn, dueEth: share(SPLIT.burn), spentEth: sum((d) => (d.burn?.status === "sent" ? d.burn.sentEth : 0)),
+        troyaBurned: Math.round(sum((d) => d.burn?.troyaBurned || 0)), fromGasEth: sum((d) => (d.gasTopup?.status === "toBurn" ? d.gasTopup.burnEth : 0)),
+        where: "Bought in the $TROYA pool and burned the same hour", lastTx: tx(last((d) => d.burn?.burnHash || null)) },
+      { key: "liquidity", name: "Liquidity", pct: SPLIT.liquidity, dueEth: share(SPLIT.liquidity), savedEth: r6(ethOf(BigInt(led.liqSavedWei || 0))),
+        where: "Set aside in the creator wallet for the $TROYA pool; added as locked liquidity once its test passes", lastTx: null },
+      { key: "gas", name: "Free gas", pct: SPLIT.gas, dueEth: share(SPLIT.gas), sentEth: sum((d) => (d.gasTopup?.status === "sent" ? d.gasTopup.sentEth : 0)),
+        toBurnEth: sum((d) => (d.gasTopup?.status === "toBurn" ? d.gasTopup.burnEth : 0)), where: `The gas wallet that pays holders' free swaps; while it holds ${gasCapEth()} ETH or more, this share goes to the burn`,
+        lastTx: tx(last((d) => (d.gasTopup?.status === "sent" ? d.gasTopup.hash : null))) },
+      { key: "operations", name: "Operations", pct: SPLIT.operations, dueEth: share(SPLIT.operations), where: "Servers, data, audits: stays in the creator wallet", lastTx: null },
+      { key: "team", name: "Team", pct: SPLIT.team, dueEth: share(SPLIT.team), where: "Stays in the creator wallet", lastTx: null },
+    ],
+    hours: runs.slice(-24).reverse().map((d) => ({ hour: d.day, start: d.start, feesEth: d.stats?.creditedEth ?? 0, mode: d.mode,
+      stakers: { status: d.stakers?.status, eth: d.stakers?.status === "sent" ? d.stakers.notifyEth ?? d.stakers.sentEth : 0, bonusEth: d.stakers?.bonusEth || 0, tx: d.stakers?.hash || null },
+      burn: { status: d.burn?.status, eth: d.burn?.status === "sent" ? d.burn.sentEth : 0, troya: d.burn?.troyaBurned || 0, tx: d.burn?.burnHash || null },
+      liquidityEth: d.liquidity?.accruedEth || 0, gas: { status: d.gasTopup?.status || null, eth: d.gasTopup?.sentEth || d.gasTopup?.burnEth || 0, tx: d.gasTopup?.hash || null },
+      claim: d.claim?.hash ? { eth: d.claim.waitingEth, tx: d.claim.hash } : null })),
+    note: "Read from the fee-split ledger and the creator-fee credits on chain. Every payment links to its transaction.",
+  };
+  pocketsMemo = { at: Date.now(), v };
+  return v;
+}
 const compactNum = (n) => (n >= 1e9 ? `${+(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${+(n / 1e3).toFixed(1)}K` : String(Math.round(n)));
 // a day's free-gas top-up, public: the sponsor as a short address
 const pickGas = (g) => (g ? { mode: g.mode, status: g.status, creditedEth: g.creditedEth ?? null, volumeBps: g.volumeBps ?? null, dueEth: g.dueEth ?? 0, sendEth: g.sendEth || 0, sentEth: g.sentEth || 0, returnedEth: g.returnedEth || 0,
@@ -851,6 +895,7 @@ export async function register(r, ctx) {
   setTimeout(() => dailyTick().catch(() => {}), 150_000).unref?.();
   setInterval(() => dailyTick().catch(() => {}), 10 * 60_000).unref?.();
   r.get("/api/feesplit", () => feeSplitView(), { weight: 1 });
+  r.get("/api/feesplit/pockets", () => pocketsView(), { weight: 1, perMin: 60 });
   r.post("/api/feesplit/run", async ({ req, body }) => {
     const s = await import("./auth.mjs").then((m) => m.getSession(req)).catch(() => null);
     if (!s || !admins().includes(lc(s.address))) throw new HttpError(403, "Admins only.");

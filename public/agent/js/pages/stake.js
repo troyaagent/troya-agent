@@ -188,6 +188,7 @@ export async function mount(view) {
       : p.status === "dry" ? `${e6(p.sendEth || p.accruedEth)} worked out, not sent` : p.status === "none" ? "nothing" : p.status);
     const tierLines = (f.tiers || []).map((x) => h("li", {}, h("b", {}, x.name), `: stakers ${x.stakersPctOfVolume}% of volume${x.burnPctOfVolume ? `, plus ${x.burnPctOfVolume}% bought back and burned` : ""}`));
     clear(shareBox,
+      h("div", { class: "stk-share-l" }, h("a", { href: "/fees", class: "link" }, "Where every $TROYA fee goes, hour by hour →")),
       h("div", { class: "stk-share-l" }, h("b", {}, today)),
       held || f.pot?.stakerEth ? h("div", { class: "stk-share-l" }, h("b", {}, pot)) : null,
       f.rate ? h("div", { class: "stk-share-l" }, h("b", {}, f.rate.line), " ", f.rate.rule) : null,

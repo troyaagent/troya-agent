@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troya Agent | Hephaestus</title>
+<meta name="description" content="Hephaestus: a coin's transfer rules run through hundreds of simulated cases on Robinhood Chain: fee cap, selling, the owner's switches. Tested, not proved.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Troya Agent">
+<meta property="og:title" content="Hephaestus: tried in the fire">
+<meta property="og:description" content="Can the owner raise the fee or freeze your wallet? Tried, case by case.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@Troyaagent">
+<link rel="canonical" href="https://troya.codes/hephaestus">
+<meta property="og:url" content="https://troya.codes/hephaestus">
+<meta property="og:image" content="https://troya.codes/og.png?v=2">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Troya Agent: every token opened at the gate before you sign">
+<meta name="twitter:image" content="https://troya.codes/og.png?v=2">
+<meta name="theme-color" content="#0d0c0b">
+<link rel="icon" href="/img/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="/img/favicon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+<link rel="preload" href="/fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/site.css">
+<link rel="preload" href="/home/fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/home/pages.css">
+<link rel="stylesheet" href="/css/buybar.css">
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js"}}</script>
+<script src="/config.js"></script>
+<script src="/js/i18n.js"></script>
+</head>
+<body class="site pn">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="pn-nav" data-pn-nav>
+  <a class="pn-logo" href="/" aria-label="Troya Agent home"><span>Troya</span><b>Agent</b><small>MMXXVI</small></a>
+  <div class="pn-r">
+    <nav class="bb-soc" aria-label="Troya elsewhere"><a class="bb-com" href="/proof">Proof</a><a class="bb-com" href="/roadmap">Roadmap</a><a class="bb-com" href="/community">Community</a><a class="bb-com" href="/stake">Stake</a><a href="https://x.com/Troyaagent" target="_blank" rel="noopener" aria-label="Troya on X" title="X"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a><a href="https://t.me/troyaagent" target="_blank" rel="noopener" aria-label="Troya on Telegram" title="Telegram"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg></a><a href="https://github.com/troyaagent/troya-agent" target="_blank" rel="noopener" aria-label="Troya on GitHub" title="GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg></a></nav>
+    <div class="bb-buy" data-bb><button class="bb-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="bb-menu" data-bb-btn><img src="/img/logo-3d-128.png" alt="" width="24" height="24">Buy <span class="bb-t">$TROYA</span><svg class="bb-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></button><div class="bb-menu" id="bb-menu" hidden data-bb-menu><a class="bb-i bb-main" href="/agent/#/swap?out=0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="/agent/#/swap?out={ca}"><img src="/img/logo-3d-128.png" alt="" width="36" height="36"><span><b>Troya Swap</b><small>Our own desk. The Gate checks $TROYA first, then Troya routes the best price on Robinhood Chain.</small></span><em>Best</em></a><a class="bb-i" href="https://ponsfamily.com/launchpad/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://ponsfamily.com/launchpad/{ca}" target="_blank" rel="noopener"><img src="/img/logos/pons.svg" alt="" width="36" height="36"><span><b>Pons</b><small>The launchpad where $TROYA started</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><a class="bb-i" href="https://fomo.family/tokens/robinhood/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://fomo.family/tokens/robinhood/{ca}" target="_blank" rel="noopener"><img src="/img/logos/fomo.png" alt="" width="36" height="36"><span><b>Fomo</b><small>The social trading app, on web and phone</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><a class="bb-i" href="https://dexscreener.com/robinhood/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://dexscreener.com/robinhood/{ca}" target="_blank" rel="noopener"><img src="/img/logos/dexscreener.png" alt="" width="36" height="36"><span><b>DexScreener</b><small>Live chart, pools and trades</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><button class="bb-ca" type="button" data-bb-ca><span>CA</span><code data-bb-ca-full>0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074</code><b>Copy</b></button></div></div>
+    <a class="pn-pill" href="/agent">Open app</a>
+    <button class="pn-burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="pn-menu" data-pn-burger><i></i><i></i></button>
+  </div>
+</header>
+<nav class="pn-menu" id="pn-menu" aria-label="Site" data-pn-menu></nav>
+
+<main id="main">
+  <section class="page-hero" aria-labelledby="ph">
+    <canvas class="rain" data-rain aria-hidden="true"></canvas>
+    <span class="eyebrow"><i class="dot"></i>Check · Hephaestus</span>
+    <h1 id="ph" class="words" data-words>Tried in the fire</h1>
+    <p class="lead rv">A coin's transfer rules run through a few hundred cases on the current Robinhood Chain state: real holders, the pool and the owner each made to act in a simulation, so you see whether the fee holds under its cap, whether everyone can sell, and whether the owner can raise the fee or freeze a wallet. Nothing is sent. Tested, not proved.</p>
+  </section>
+  <section class="ip" aria-labelledby="f-h">
+    <div class="eyebrow-line"><span>The forge</span></div>
+    <h2 id="f-h" class="h2">Test a coin</h2>
+    <p class="oath-act"><input class="oath-in" data-h-t placeholder="0x… a coin's contract on Robinhood Chain" autocomplete="off" spellcheck="false" style="flex:1 1 360px"><button class="pn-pill" type="button" data-h-go>Run the tests</button></p>
+    <p class="h-small">A report is kept for 6 hours. A fresh run takes 10 to 40 seconds, one coin at a time.</p>
+    <div data-h-out aria-live="polite"></div>
+  </section>
+  <section class="ip" aria-labelledby="p-h">
+    <div class="eyebrow-line"><span>The seven properties</span></div>
+    <h2 id="p-h" class="h2">What is tried</h2>
+    <ol class="h-list">
+      <li><b>The books balance.</b> On every transfer the sender loses exactly the amount and the receiver never gets more than was sent.</li>
+      <li><b>The fee stays under 10%.</b> No case loses more than Troya Gate's line to fees.</li>
+      <li><b>One rule for everyone.</b> The fee does not change with who sends or how much.</li>
+      <li><b>Anyone can sell.</b> Every sampled holder can move every sampled amount into the pool, the last case selling everything left.</li>
+      <li><b>The owner cannot raise the fee.</b> Every fee setter found in the code is called as the owner with high values, then the fee is measured again.</li>
+      <li><b>The owner cannot freeze a holder.</b> Every pause, blacklist and limit switch found is flipped as the owner, then a holder tries to move. A function that burns or moves coins out of a holder's wallet (adminBurn, forceTransfer) fails this the moment the owner's call goes through.</li>
+      <li><b>Transfers do not mint.</b> The total supply never rises on a transfer.</li>
+    </ol>
+    <p class="h-small">A switch held by keys Troya cannot see (roles in an access-control contract, or no owner it can find) is reported as not tried and to be treated as live, never as safe. A coin behind a proxy can have its code replaced, and the report says so.</p>
+  </section>
+  <section class="ip" aria-labelledby="r-h">
+    <div class="eyebrow-line"><span>Recent</span></div>
+    <h2 id="r-h" class="h2">Coins in the forge lately</h2>
+    <div data-h-recent><p class="h-small">Loading…</p></div>
+  </section>
+</main>
+
+<footer class="pn-foot" data-pn-foot></footer>
+<div class="toasts" aria-live="polite" data-toasts></div>
+<style>
+  .h-small { display: block; color: var(--fg-2, #a9a39a); font-size: 13px; max-width: 760px; overflow-wrap: anywhere; margin-top: 4px; }
+  .h-card { border: 1px solid var(--line, rgba(255,255,255,.1)); border-radius: 14px; padding: 14px 16px; margin: 12px 0; font-size: 14px; overflow-wrap: anywhere; }
+  .h-row { border-top: 1px solid var(--line, rgba(255,255,255,.08)); padding: 10px 0; }
+  .h-row:first-of-type { border-top: 0; }
+  .h-chip { display: inline-block; min-width: 72px; font-size: 12px; font-weight: 600; letter-spacing: .02em; }
+  .h-pass { color: #4fd18b; } .h-fail { color: #ff6b6b; } .h-not { color: #ffb454; }
+  .h-list { margin: 0; padding-left: 20px; line-height: 1.6; max-width: 760px; font-size: 14px; }
+  .h-list li { margin-bottom: 6px; }
+</style>
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const when = (t) => (t ? new Date(t).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "");
+const ADDR = /^0x[0-9a-fA-F]{40}$/, SCAN = "https://robinhoodchain.blockscout.com/address/";
+const short = (a) => `${a.slice(0, 8)}…${a.slice(-4)}`;
+const chip = (s) => `<span class="h-chip ${s === "pass" ? "h-pass" : s === "fail" ? "h-fail" : "h-not"}">${s === "pass" ? "Held" : s === "fail" ? "Broke" : "Not tried"}</span>`;
+async function run(fresh = false) {
+  const t = $("[data-h-t]").value.trim(), out = $("[data-h-out]");
+  if (!ADDR.test(t)) { out.innerHTML = `<p class="h-card">Paste a coin's contract address: 0x followed by 40 characters.</p>`; return; }
+  history.replaceState(null, "", "?token=" + t);
+  out.innerHTML = `<p class="h-card">In the forge: reading holders and the code, then running the cases…</p>`;
+  const d = await fetch(`/api/hephaestus/${t}${fresh ? "?fresh=1" : ""}`).then((r) => r.json()).catch(() => null);
+  if (!d || d.error) { out.innerHTML = `<p class="h-card">${esc(d?.error || "Could not run it right now.")}</p>`; return; }
+  const fees = Object.entries(d.fees || {}).map(([k, s]) => `${k}s ${s.min === s.max ? s.min + "%" : `${s.min}–${s.max}%`} (${s.n})`).join(" · ");
+  out.innerHTML = `<div class="h-card"><b>${esc(d.symbol || short(d.token))}</b> · ${d.passed} held, ${d.failed} broke, ${7 - d.passed - d.failed} not tried
+      <span class="h-small">${d.cases} cases (${d.transfers} transfers from ${d.holdersUsed} holders${d.pool ? ` and the pool <a class="link" href="${SCAN}${esc(d.pool)}" target="_blank" rel="noopener">${esc(short(d.pool))}</a>` : ""}) on block ${esc(d.block)}, ${esc(when(d.at))}${d.cached ? " · kept report" : ""}</span>
+      <span class="h-small">Owner: ${d.owner ? `<a class="link" href="${SCAN}${esc(d.owner)}" target="_blank" rel="noopener">${esc(short(d.owner))}</a>` : d.ownerState === "renounced" ? "renounced" : d.roles ? "none; roles in an access-control contract" : "none found"}${d.upgradeable ? ` · behind a proxy: code at <a class="link" href="${SCAN}${esc(d.upgradeable.implementation)}?tab=contract" target="_blank" rel="noopener">${esc(short(d.upgradeable.implementation))}</a>${d.upgradeable.beacon ? `, set by beacon <a class="link" href="${SCAN}${esc(d.upgradeable.beacon)}" target="_blank" rel="noopener">${esc(short(d.upgradeable.beacon))}</a>` : ""}` : ""}</span>
+      ${fees ? `<span class="h-small">Fees measured: ${esc(fees)}</span>` : ""}
+      ${(d.setters || []).length || (d.switches || []).length ? `<span class="h-small">Switches found in the code: ${esc([...(d.setters || []), ...(d.switches || [])].join(", "))}</span>` : ""}
+      ${d.receipt ? `<span class="h-small">Sealed: receipt ${esc(String(d.receipt.hash).slice(0, 12))}…</span>` : ""}
+      ${d.busy ? `<span class="h-small">${esc(d.busy)}</span>` : ""}</div>
+    <div class="h-card">${d.properties.map((p) => `<div class="h-row">${chip(p.status)} <b>${esc(p.id)} ${esc(p.name)}</b><span class="h-small">${esc(p.detail)}</span>${p.counterexample ? `<span class="h-small">The case: ${esc(JSON.stringify(p.counterexample))}</span>` : ""}</div>`).join("")}</div>
+    <p class="h-small">${esc(d.note)}</p>
+    ${d.cached ? `<p class="oath-act"><button class="pn-pill" type="button" data-h-again>Run it again now</button></p>` : ""}`;
+  const again = out.querySelector("[data-h-again]");
+  if (again) again.addEventListener("click", () => run(true));
+  recent();
+}
+async function recent() {
+  const d = await fetch("/api/hephaestus").then((r) => r.json()).catch(() => null);
+  const l = d?.recent || [];
+  $("[data-h-recent]").innerHTML = l.length ? `<div class="h-card">${l.map((x) => `<div class="h-row"><a class="link" href="?token=${esc(x.token)}">${esc(x.symbol || short(x.token))}</a> · ${x.passed} held, ${x.failed} broke · highest fee ${esc(x.maxFeePct)}%<span class="h-small">${esc(when(x.at))}</span></div>`).join("")}</div>` : `<p class="h-small">No coin has been through the forge yet.</p>`;
+}
+$("[data-h-go]").addEventListener("click", () => run(false));
+const q = new URLSearchParams(location.search).get("token");
+if (q && ADDR.test(q)) { $("[data-h-t]").value = q; run(false); } else recent();
+</script>
+<script type="module" src="/js/site.js"></script>
+<script type="module" src="/home/pages.js"></script>
+<script src="/js/buybar.js" defer></script>
+<script src="/home/rain.js" defer></script>
+</body>
+</html>

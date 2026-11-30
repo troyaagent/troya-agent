@@ -200,11 +200,8 @@ async function snapTick() {
 }
 
 /* ---------- Guardian ---------- */
-const OFFICIAL = async (method, params) => {
-  const r = await fetch(OFFICIAL_RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(20_000) }).then((x) => x.json());
-  if (r.error) throw new Error(r.error.message || "RPC error");
-  return r.result;
-};
+// the same node rotation Hephaestus uses: free nodes first, a 429 moves to the next one
+const OFFICIAL = async (method, params) => (await import("./hephaestus.mjs")).simRpc(method, params, 20_000);
 const ceilDiv = (a, b) => (a + b - 1n) / b;
 /** The smallest fixes (pure math): extra collateral, or USDG repaid, that bring a loan to health `target`. */
 export function planFor({ collateralRaw, borrowRaw, priceRaw, lltvRaw, target = 1.3, buffer = 1.005 }) {

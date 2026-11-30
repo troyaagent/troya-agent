@@ -64,8 +64,9 @@ async function signer() {
 const keySet = async () => { try { await readFile(join(dir, "flywheel-key.json")); return true; } catch { return false; } };
 
 /* ---------- helpers ---------- */
+let localBase = null;   // tests only: the API base for the Gate and the swap build (a fork test uses the live site)
 async function local(path, body) {
-  const r = await fetch(`http://127.0.0.1:${port}${path}`, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
+  const r = await fetch(`${localBase || `http://127.0.0.1:${port}`}${path}`, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `${path} answered ${r.status}`);
   return j;
@@ -367,6 +368,68 @@ export async function buybackAndBurn(ethAmt, { id = `split${Date.now()}` } = {})
     } catch (e) { throw Object.assign(e, { bought: true, buyHash: b.hash }); }
   } finally { splitBusy = false; }
 }
+
+// The liquidity share of the hourly fee split (server/feesplit.mjs, owner 30 Nov 2026: 10% of the creator fees "to add
+// liquidity"). The flywheel's own lock path, which ran on chain on 17 Nov (tx 0x40ca4e36…): half of the ETH buys $TROYA
+// through Troya Gate and the Universal Router (3% slippage bound, value checked), then that $TROYA and the other half go
+// into the Pons pool as one full-range position whose NFT is minted to 0x…dEaD, so the liquidity can never be pulled.
+// Every call is simulated before it is signed, and only the flywheel's allowed calls can be signed (send() above).
+// Returns { buyHash, lockHash, troya, ethBuy, ethLp, liquidity }; an error after the buy carries bought: true and buyHash.
+export async function addLockedLiquidity(ethTotal, { id = `liq${Date.now()}` } = {}) {
+  if (running || campBusy || splitBusy) throw new Error("Another flywheel step is running.");
+  splitBusy = true;
+  const log = { at: Date.now(), steps: [] };
+  let buyHash = null;
+  try {
+    const w = testSigner || await signer();
+    if (!w) throw new Error("No creator key is stored.");
+    const total = +Number(ethTotal).toFixed(8);
+    if (!(total >= 0.002)) throw new Error("Below the 0.002 ETH smallest liquidity add.");
+    const ethBuy = +(total / 2).toFixed(8), ethLp = +(total - ethBuy).toFixed(8);
+    const bal = Number(formatEther(await provider.getBalance(CREATOR)));
+    if (bal - total < DEFAULTS.reserveEth) throw new Error(`The creator wallet holds ${bal.toFixed(5)} ETH; it needs ${total.toFixed(5)} ETH plus ${DEFAULTS.reserveEth} for gas.`);
+    // 1 buy half through the Gate
+    const gate = await local(`/api/swap/gate?in=eth&out=${TROYA}&amount=${ethBuy}`);
+    if (gate.pass === false) throw new Error(`Troya Gate stopped the buy: ${(gate.checks || []).filter((x) => x.status === "fail").map((x) => `${x.label || x.name}: ${x.detail}`).join("; ")}`);
+    const built = await local("/api/swap/build", { from: CREATOR, tokenIn: "ETH", tokenOut: TROYA, amountIn: String(ethBuy), slippageBps: 300 });
+    if (lc(built.to) !== lc(UR)) throw new Error("The swap route is not the Universal Router; skipped for safety.");
+    if (BigInt(built.value || 0) > parseEther(ethBuy.toFixed(18)) + 1000n) throw new Error("The swap would spend more than planned; skipped.");
+    const before = await troyaOf(CREATOR);
+    const b = await send(w, built, log, "liq-buy");
+    buyHash = b.hash;
+    await recordStep({ cycle: id, step: "liq-buy", hash: b.hash }).catch(() => {});
+    const got = (await troyaOf(CREATOR)) - before;
+    if (got <= 0n) throw new Error("The buy brought no $TROYA.");
+    // 2 approvals for the position manager, through Permit2 (only $TROYA, only the position manager)
+    const ethWei = parseEther(ethLp.toFixed(18));
+    const a1 = BigInt(await provider.call({ to: TROYA, data: TOK.encodeFunctionData("allowance", [CREATOR, PERMIT2]) }));
+    if (a1 < got) await send(w, { to: TROYA, data: TOK.encodeFunctionData("approve", [PERMIT2, got]), value: 0 }, log, "approve-permit2");
+    const a2 = P2.decodeFunctionResult("allowance", await provider.call({ to: PERMIT2, data: P2.encodeFunctionData("allowance", [CREATOR, TROYA, POSM]) }));
+    if (BigInt(a2.amount) < got || Number(a2.expiration) < Date.now() / 1000 + 120)
+      await send(w, { to: PERMIT2, data: P2.encodeFunctionData("approve", [TROYA, POSM, got, Math.floor(Date.now() / 1000) + 1800]), value: 0 }, log, "approve-positionmanager");
+    // 3 the locked position: full range, NFT to 0x…dEaD, what is left of the ETH swept back to the creator wallet
+    const d = await (testView || flywheelView)();
+    const k = d.pool.key;
+    const { L, lo, hi } = fullRangeL(d.pool.sqrtPriceX96, k.ts, ethWei, got);
+    if (!(L > 0n)) throw new Error("Too small for a liquidity position.");
+    const keyT = [k.c0, k.c1, k.fee, k.ts, k.hooks];
+    const params = [
+      coder.encode(["tuple(address,address,uint24,int24,address)", "int24", "int24", "uint256", "uint128", "uint128", "address", "bytes"], [keyT, lo, hi, L, ethWei, got, DEAD, "0x"]),
+      coder.encode(["address", "address"], [k.c0, k.c1]),
+      coder.encode(["address", "address"], [k.c0, CREATOR]),
+    ];
+    const data = POS.encodeFunctionData("modifyLiquidities", [coder.encode(["bytes", "bytes[]"], ["0x020d14", params]), BigInt(Math.floor(Date.now() / 1000) + 1200)]);
+    await provider.call({ from: CREATOR, to: POSM, data, value: ethWei });       // simulate first: a revert costs nothing
+    const lock = await send(w, { to: POSM, data, value: ethWei }, log, "liq-lock");
+    await recordStep({ cycle: id, step: "liq-lock", hash: lock.hash }).catch(() => {});
+    return { buyHash, lockHash: lock.hash, troya: Number(formatEther(got)), ethBuy, ethLp, liquidity: L.toString() };
+  } catch (e) {
+    if (buyHash) Object.assign(e, { bought: true, buyHash });
+    throw e;
+  } finally { splitBusy = false; }
+}
+let testSigner = null, testView = null;
+export const _liqTest = { set({ signer: sg, provider: pv, base, view } = {}) { if (sg) testSigner = sg; if (pv) provider = pv; if (base) localBase = base; if (view) testView = view; } };
 
 export async function setEnabled(on) {
   if (!store) return null;

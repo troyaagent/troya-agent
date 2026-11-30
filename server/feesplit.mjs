@@ -85,6 +85,8 @@ export const TIERS = everyHour() ? [
   { key: "mid", name: "$35k to $100k", minMc: 35_000, stakerBps: 50, burnBps: 0 },
   { key: "top", name: "$100k and up", minMc: 100_000, stakerBps: 100, burnBps: 10 },
 ];
+const LIQ_MIN_WEI = 4n * 10n ** 15n;          // 0.004 ETH: the liquidity set aside goes into the pool once it reaches this
+export const liqAddMode = () => (process.env.LIQ_ADD === "live" ? "live" : "off");
 const MIN_BURN_HOURLY_WEI = 5n * 10n ** 14n;  // 0.0005 ETH: the flywheel's smallest buyback (flywheel-auto.mjs buybackAndBurn)
 export const gasCapEth = () => { const v = Number(process.env.GAS_SPONSOR_CAP_ETH); return process.env.GAS_SPONSOR_CAP_ETH && v > 0 && isFinite(v) ? v : 0.005; };
 export const RUN_HOUR_UTC = 1;           // the daily run: 01:00 UTC, for the UTC day that just ended
@@ -524,9 +526,33 @@ export async function dailyRun({ day, start, end, reason = "schedule", dry = fal
     }
     // the free-gas top-up last, from what the creator wallet holds after all of the above (read back from the chain)
     await gasTopupStep({ day, entry, w, topLive, creditedWei: hourly ? G.creditedWei : D1.creditedWei, balanceWei, reserveWei, owedWei, readFresh: true, spentWei: 0n, save, deps, gasEnd: hourly ? end : null });
+    if (hourly && liqAddMode() === "live") await liquidityStep({ day, entry, save, deps });
     await save();
     return { mode: entry.mode, day: entry };
   } finally { running = false; view = null; }
+}
+// The liquidity set aside goes into the $TROYA pool as locked liquidity once it reaches 0.004 ETH (owner, 30 Nov 2026,
+// after its fork test passed: tools/liq-fork-test.mjs). flywheel-auto.mjs addLockedLiquidity: half buys $TROYA through the
+// Gate, both halves go into one full-range position whose NFT is minted to 0x…dEaD. The set-aside is reduced only by what
+// left the wallet: all of it when the add went through, the buy half when only the buy did (that $TROYA waits in the wallet).
+async function liquidityStep({ day, entry, save, deps }) {
+  const saved = BigInt((await store.readJson(LEDGER, LDEF)).liqSavedWei || 0);
+  if (saved < LIQ_MIN_WEI) { if (entry.liquidity) entry.liquidity.add = { status: "waiting", reason: `Goes into the pool at 0.004 ETH (${r6(ethOf(saved))} set aside so far).` }; return; }
+  const add = deps.addLiquidity || (await import("./flywheel-auto.mjs")).addLockedLiquidity;
+  try {
+    const r = await add(ethOf(saved), { id: `liq-${day}` });
+    const used = saved;
+    entry.liquidity.add = { status: "sent", eth: r6(ethOf(used)), troya: Math.round(r.troya), buyHash: r.buyHash, lockHash: r.lockHash, liquidity: r.liquidity };
+    await save({}, (x) => { x.liqSavedWei = String(BigInt(x.liqSavedWei || 0) - used); x.liqAddedWei = String(BigInt(x.liqAddedWei || 0) + used); x.liqLastLock = r.lockHash; });
+  } catch (e) {
+    const why = String(e.shortMessage || e.message).slice(0, 200);
+    if (e.bought) {
+      const half = saved / 2n;
+      entry.liquidity.add = { status: "failed", buyHash: e.buyHash, reason: `Bought $TROYA but could not add it to the pool: ${why}. The $TROYA waits in the creator wallet.` };
+      await save({}, (x) => { x.liqSavedWei = String(BigInt(x.liqSavedWei || 0) - half); });
+      await failNote(`${day}-liq`, entry.liquidity.add.reason);
+    } else entry.liquidity.add = { status: "waiting", reason: `Not added this hour: ${why}` };
+  }
 }
 // what the Pons fee escrow holds for the creator wallet, claimed into it (the creator's own fees; the escrow pays only the
 // recipient). Under 0.0002 ETH it is left for a later hour.
@@ -867,7 +893,9 @@ export async function pocketsView() {
         troyaBurned: Math.round(sum((d) => d.burn?.troyaBurned || 0)), fromGasEth: sum((d) => (d.gasTopup?.status === "toBurn" ? d.gasTopup.burnEth : 0)),
         where: "Bought in the $TROYA pool and burned the same hour", lastTx: tx(last((d) => d.burn?.burnHash || null)) },
       { key: "liquidity", name: "Liquidity", pct: SPLIT.liquidity, dueEth: share(SPLIT.liquidity), savedEth: r6(ethOf(BigInt(led.liqSavedWei || 0))),
-        where: "Set aside in the creator wallet for the $TROYA pool; added as locked liquidity once its test passes", lastTx: null },
+        addedEth: r6(ethOf(BigInt(led.liqAddedWei || 0))),
+        where: liqAddMode() === "live" ? "Added to the $TROYA pool as locked liquidity (position NFT to 0x…dEaD) every time 0.004 ETH is set aside" : "Set aside in the creator wallet for the $TROYA pool; added as locked liquidity once switched on",
+        lastTx: tx(led.liqLastLock || null) },
       { key: "gas", name: "Free gas", pct: SPLIT.gas, dueEth: share(SPLIT.gas), sentEth: sum((d) => (d.gasTopup?.status === "sent" ? d.gasTopup.sentEth : 0)),
         toBurnEth: sum((d) => (d.gasTopup?.status === "toBurn" ? d.gasTopup.burnEth : 0)), where: `The gas wallet that pays holders' free swaps; while it holds ${gasCapEth()} ETH or more, this share goes to the burn`,
         lastTx: tx(last((d) => (d.gasTopup?.status === "sent" ? d.gasTopup.hash : null))) },

@@ -122,7 +122,7 @@ const utc = (ms) => new Date(ms).toISOString().slice(0, 16).replace("T", " ") + 
 function amountLine(p) {
   if (p.key === "stakers") return `${e4(p.sentEth)} paid${p.bonusEth ? ` · +${e4(p.bonusEth)} 2x bonus` : ""}`;
   if (p.key === "burn") return `${e4(p.spentEth)} → ${num(p.troyaBurned)} $TROYA burned`;
-  if (p.key === "liquidity") return `${e4(p.savedEth)} set aside`;
+  if (p.key === "liquidity") return `${p.addedEth ? `${e4(p.addedEth)} locked in the pool · ` : ""}${e4(p.savedEth)} waiting`;
   if (p.key === "gas") return p.toBurnEth && !p.sentEth ? `${e4(p.toBurnEth)} → burn (gas wallet full)` : `${e4(p.sentEth)} sent${p.toBurnEth ? ` · ${e4(p.toBurnEth)} → burn` : ""}`;
   return `${e4(p.dueEth)}`;
 }

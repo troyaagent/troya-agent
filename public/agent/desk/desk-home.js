@@ -292,7 +292,7 @@ export async function mount(view, { go, ask: askDrawer }) {
     ["hyperliquid", "Hyperliquid", "Perps and spot from your own account", "#/perps"],
   ];
   const chains = h("section", { class: "panel dk-chains" },
-    h("div", { class: "panel-h" }, h("h2", {}, "Chains", infoTip("One app on five networks. A cross-chain buy pays with ETH on Base or Arbitrum and lands the coin on Robinhood Chain in one step, through bridges that pass Troya's safety bar.")), h("a", { class: "link fine", href: "#/bridge" }, "Bridge")),
+    h("div", { class: "panel-h" }, h("h2", {}, "Chains", infoTip("One app on five networks. A cross-chain buy works both ways in one step: ETH on Robinhood Chain buys a Base or Arbitrum coin, and ETH on Base or Arbitrum buys a Robinhood Chain coin, through bridges that pass Troya's safety bar.")), h("a", { class: "link fine", href: "#/bridge" }, "Bridge")),
     h("div", { class: "dk-chains-g" }, CHAINS.map(([k, t, d, href]) => h("a", { class: "dk-chain", href }, chainLogo(k, 22), h("b", {}, t), h("span", {}, d)))));
 
   const gate = gatePanel({ go, ask, compact: true });

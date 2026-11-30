@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troya Agent | Icarius</title>
+<meta name="description" content="Icarius: stock token pool prices against Chainlink, the issuer's switches watched on chain, and Guardian, the smallest rehearsed fix for a Morpho stock loan.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Troya Agent">
+<meta property="og:title" content="Icarius: patience for stock tokens">
+<meta property="og:description" content="Fair prices, the issuer's switches, and a loan kept safe.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@Troyaagent">
+<link rel="canonical" href="https://troya.codes/icarius">
+<meta property="og:url" content="https://troya.codes/icarius">
+<meta property="og:image" content="https://troya.codes/og.png?v=2">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Troya Agent: every token opened at the gate before you sign">
+<meta name="twitter:image" content="https://troya.codes/og.png?v=2">
+<meta name="theme-color" content="#0d0c0b">
+<link rel="icon" href="/img/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="/img/favicon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+<link rel="preload" href="/fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/site.css">
+<link rel="preload" href="/home/fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/home/pages.css">
+<link rel="stylesheet" href="/css/buybar.css">
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js"}}</script>
+<script src="/config.js"></script>
+<script src="/js/i18n.js"></script>
+</head>
+<body class="site pn">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="pn-nav" data-pn-nav>
+  <a class="pn-logo" href="/" aria-label="Troya Agent home"><span>Troya</span><b>Agent</b><small>MMXXVI</small></a>
+  <div class="pn-r">
+    <nav class="bb-soc" aria-label="Troya elsewhere"><a class="bb-com" href="/proof">Proof</a><a class="bb-com" href="/roadmap">Roadmap</a><a class="bb-com" href="/community">Community</a><a class="bb-com" href="/stake">Stake</a><a href="https://x.com/Troyaagent" target="_blank" rel="noopener" aria-label="Troya on X" title="X"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a><a href="https://t.me/troyaagent" target="_blank" rel="noopener" aria-label="Troya on Telegram" title="Telegram"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg></a><a href="https://github.com/troyaagent/troya-agent" target="_blank" rel="noopener" aria-label="Troya on GitHub" title="GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg></a></nav>
+    <div class="bb-buy" data-bb><button class="bb-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="bb-menu" data-bb-btn><img src="/img/logo-3d-128.png" alt="" width="24" height="24">Buy <span class="bb-t">$TROYA</span><svg class="bb-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></button><div class="bb-menu" id="bb-menu" hidden data-bb-menu><a class="bb-i bb-main" href="/agent/#/swap?out=0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="/agent/#/swap?out={ca}"><img src="/img/logo-3d-128.png" alt="" width="36" height="36"><span><b>Troya Swap</b><small>Our own desk. The Gate checks $TROYA first, then Troya routes the best price on Robinhood Chain.</small></span><em>Best</em></a><a class="bb-i" href="https://ponsfamily.com/launchpad/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://ponsfamily.com/launchpad/{ca}" target="_blank" rel="noopener"><img src="/img/logos/pons.svg" alt="" width="36" height="36"><span><b>Pons</b><small>The launchpad where $TROYA started</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><a class="bb-i" href="https://fomo.family/tokens/robinhood/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://fomo.family/tokens/robinhood/{ca}" target="_blank" rel="noopener"><img src="/img/logos/fomo.png" alt="" width="36" height="36"><span><b>Fomo</b><small>The social trading app, on web and phone</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><a class="bb-i" href="https://dexscreener.com/robinhood/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://dexscreener.com/robinhood/{ca}" target="_blank" rel="noopener"><img src="/img/logos/dexscreener.png" alt="" width="36" height="36"><span><b>DexScreener</b><small>Live chart, pools and trades</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><button class="bb-ca" type="button" data-bb-ca><span>CA</span><code data-bb-ca-full>0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074</code><b>Copy</b></button></div></div>
+    <a class="pn-pill" href="/agent">Open app</a>
+    <button class="pn-burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="pn-menu" data-pn-burger><i></i><i></i></button>
+  </div>
+</header>
+<nav class="pn-menu" id="pn-menu" aria-label="Site" data-pn-menu></nav>
+
+<main id="main">
+  <section class="page-hero" aria-labelledby="ph">
+    <canvas class="rain" data-rain aria-hidden="true"></canvas>
+    <span class="eyebrow"><i class="dot"></i>Stocks · Icarius</span>
+    <h1 id="ph" class="words" data-words>Patience for stock tokens</h1>
+    <p class="lead rv">For people who keep Robinhood stock tokens for the long run: whether a pool's price is fair against Chainlink's, what the issuer can switch and when it last did, and for a Morpho loan, the smallest top-up that keeps it safe, rehearsed from your own address and ready for you to sign.</p>
+  </section>
+  <section class="ip" aria-labelledby="prem-h">
+    <div class="eyebrow-line"><span data-i-checked>Premium</span></div>
+    <h2 id="prem-h" class="h2">Pool price against Chainlink</h2>
+    <p class="i-small">Each stock token's price in its Robinhood Chain pool, set against Chainlink's Robinhood feed for the same token (the price Morpho lends against; the 24/7 feed where Chainlink runs one). Far above: buying there costs more than the share is worth. Far below: selling there gets less.</p>
+    <div class="i-scroll"><table class="i-table" data-i-prem><thead><tr><th>Stock</th><th>Pool</th><th>Chainlink</th><th>Premium</th><th>Feed</th><th>Pool depth</th></tr></thead><tbody><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
+  </section>
+  <section class="ip" aria-labelledby="sw-h">
+    <div class="eyebrow-line"><span>The issuer's switches</span></div>
+    <h2 id="sw-h" class="h2">What the issuer can switch</h2>
+    <p class="i-small">Every stock token is a BeaconProxy over one contract. These powers are read from its code; the state of every token is read on chain every 10 minutes with Robinhood's trading status, and each change is kept with the time it was seen.</p>
+    <ul class="i-list" data-i-powers></ul>
+    <div class="i-card" data-i-state></div>
+    <h3 class="i-h3">Changes seen</h3>
+    <div data-i-changes><p class="i-small">Loading…</p></div>
+  </section>
+  <section class="ip" aria-labelledby="g-h">
+    <div class="eyebrow-line"><span>Guardian</span></div>
+    <h2 id="g-h" class="h2">Keep a stock loan safe</h2>
+    <p class="i-small">Paste the wallet that borrows USDG on Morpho against a stock token. Guardian works out the smallest fix back to the health you pick, more collateral or part of the loan repaid, and rehearses it from that wallet on the current block. You sign it in your own wallet; Troya never holds your coins.</p>
+    <p class="oath-act"><input class="oath-in" data-g-w placeholder="0x… the borrowing wallet" autocomplete="off" spellcheck="false" style="flex:1 1 320px"><select class="oath-in" data-g-t aria-label="Target health"><option value="1.2">Back to health 1.2</option><option value="1.3" selected>Back to health 1.3</option><option value="1.5">Back to health 1.5</option><option value="2">Back to health 2.0</option></select><button class="pn-pill" type="button" data-g-go>Check my loans</button></p>
+    <div data-g-out aria-live="polite"></div>
+  </section>
+  <section class="ip" aria-labelledby="al-h">
+    <div class="eyebrow-line"><span>Alerts</span></div>
+    <h2 id="al-h" class="h2">Told only when it matters</h2>
+    <p class="i-small">Signed in at <a class="link" href="/agent">troya.codes/agent</a>, switch on alerts for the stock tokens your wallet holds: a pool 3% or more away from Chainlink's price, a switch flipped on one of them, a dividend or split within 3 days, and a loan under health 1.2 with Guardian's fix. They arrive in the Troya inbox and in your Telegram chat if it is linked.</p>
+    <p class="oath-act"><button class="pn-pill" type="button" data-a-go>Switch alerts on</button><span class="oath-out" data-a-out aria-live="polite"></span></p>
+  </section>
+</main>
+
+<footer class="pn-foot" data-pn-foot></footer>
+<div class="toasts" aria-live="polite" data-toasts></div>
+<style>
+  .i-small { display: block; color: var(--fg-2, #a9a39a); font-size: 13px; max-width: 760px; overflow-wrap: anywhere; }
+  .i-scroll { overflow-x: auto; margin-top: 12px; -webkit-overflow-scrolling: touch; }
+  .i-table { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 560px; }
+  .i-table th, .i-table td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line, rgba(255,255,255,.08)); vertical-align: top; }
+  .i-table th { font-size: 12px; color: var(--fg-2, #a9a39a); font-weight: 500; }
+  .i-table small { display: block; color: var(--fg-2, #a9a39a); font-size: 12px; margin-top: 3px; max-width: 360px; }
+  .i-card { border: 1px solid var(--line, rgba(255,255,255,.1)); border-radius: 14px; padding: 14px 16px; margin: 12px 0; font-size: 14px; overflow-wrap: anywhere; }
+  .i-card small { display: block; color: var(--fg-2, #a9a39a); font-size: 13px; margin-top: 4px; }
+  .i-list { margin: 12px 0; padding-left: 20px; line-height: 1.6; max-width: 760px; font-size: 14px; }
+  .i-h3 { font-size: 16px; margin: 18px 0 6px; }
+  .i-up { color: #ffb454; } .i-down { color: #5fd3ef; } .i-ok { color: #4fd18b; } .i-bad { color: #ff6b6b; }
+  .i-opt { border-top: 1px solid var(--line, rgba(255,255,255,.08)); padding-top: 10px; margin-top: 10px; }
+</style>
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const usd = (n, d = 2) => (n == null ? "–" : "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }));
+const big = (n) => (n == null ? "–" : "$" + Number(n).toLocaleString("en-US", { maximumFractionDigits: 0 }));
+const when = (t) => (t ? new Date(t).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "");
+const ADDR = /^0x[0-9a-fA-F]{40}$/;
+async function load() {
+  const d = await fetch("/api/icarius").then((r) => r.json()).catch(() => null);
+  if (!d || d.error) { $("[data-i-prem] tbody").innerHTML = `<tr><td colspan="6">Could not read it right now.</td></tr>`; return; }
+  const p = d.premiums || [];
+  $("[data-i-checked]").textContent = `Premium · ${p.length} stock tokens with a Chainlink feed`;
+  $("[data-i-prem] tbody").innerHTML = p.map((x) => {
+    const cls = x.premiumPct == null ? "" : Math.abs(x.premiumPct) < 1 ? "i-ok" : x.premiumPct > 0 ? "i-up" : "i-down";
+    return `<tr><td><b>${esc(x.symbol)}</b><small>${esc(x.name)}</small>${x.flags.map((f) => `<small>${esc(f)}</small>`).join("")}</td><td>${usd(x.poolUsd)}</td><td>${usd(x.refUsd)}</td><td class="${cls}">${x.premiumPct == null ? "–" : (x.premiumPct > 0 ? "+" : "") + x.premiumPct.toFixed(2) + "%"}</td><td>${x.ref?.is247 ? "24/7" : "Market hours"}<small>${esc(x.ref?.ageMin)} min ago</small></td><td>${big(x.liquidityUsd)}</td></tr>`;
+  }).join("") || `<tr><td colspan="6">No price right now.</td></tr>`;
+  const s = d.switches || {};
+  $("[data-i-powers]").innerHTML = (s.powers || []).map((x) => `<li>${esc(x.text)}</li>`).join("");
+  const impl = Object.entries(s.beacons || {});
+  $("[data-i-state]").innerHTML = d.checkedAt ? `<b>Now, across ${s.tokens} stock tokens</b>
+    <small>Transfers paused: ${s.pausedNow?.length ? esc(s.pausedNow.join(", ")) : "none"} · oracle paused: ${s.oraclePausedNow?.length ? esc(s.oraclePausedNow.join(", ")) : "none"} · not tradable on Robinhood: ${s.notTradable?.length ? esc(s.notTradable.map((x) => x.symbol).join(", ")) : "none"}</small>
+    <small>A multiplier change waiting: ${s.multiplierPending?.length ? esc(s.multiplierPending.map((x) => `${x.symbol} to ${x.next.toFixed(6)}${x.at ? ` from ${x.at.slice(0, 16).replace("T", " ")} UTC` : ""}`).join(", ")) : "none"}</small>
+    ${impl.length ? `<small>Beacon ${impl.map(([b, i]) => `<a class="link" href="https://robinhoodchain.blockscout.com/address/${esc(b)}" target="_blank" rel="noopener">${esc(b.slice(0, 10))}…</a> runs <a class="link" href="https://robinhoodchain.blockscout.com/address/${esc(i)}?tab=contract" target="_blank" rel="noopener">${esc(i.slice(0, 10))}…</a>`).join(", ")}</small>` : ""}
+    <small>Read ${esc(when(d.checkedAt))}.</small>` : `<small>The first read lands within a few minutes of the server starting.</small>`;
+  const ch = d.changes || [];
+  $("[data-i-changes]").innerHTML = ch.length ? `<div class="i-card">${ch.map((c) => `<div class="i-opt"><b>${esc(c.symbol === "ALL" ? "Every stock token" : c.symbol)}</b> · ${esc(c.what)}: ${esc(c.from ?? "–")} → ${esc(c.to)}<small>${esc(when(c.t))}</small></div>`).join("")}</div>`
+    : `<p class="i-small">No change seen since Troya started watching${d.watchingSince ? ` (${esc(when(d.watchingSince))})` : ""}.</p>`;
+}
+async function onRobinhood(eth) {
+  try { await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0x1237" }] }); }
+  catch (e) { if (e?.code !== 4902) throw e; await eth.request({ method: "wallet_addEthereumChain", params: [{ chainId: "0x1237", chainName: "Robinhood Chain", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: ["https://rpc.mainnet.chain.robinhood.com"], blockExplorerUrls: ["https://robinhoodchain.blockscout.com"] }] }); }
+}
+async function receipt(eth, hash) { for (let i = 0; i < 90; i++) { const r = await eth.request({ method: "eth_getTransactionReceipt", params: [hash] }).catch(() => null); if (r) return r; await new Promise((x) => setTimeout(x, 2000)); } return null; }
+let lastPlan = null;
+async function guard() {
+  const w = $("[data-g-w]").value.trim(), out = $("[data-g-out]");
+  if (!ADDR.test(w)) { out.innerHTML = `<p class="i-card">Paste a wallet address: 0x followed by 40 characters.</p>`; return; }
+  history.replaceState(null, "", "?wallet=" + w);
+  out.innerHTML = `<p class="i-card">Reading the loans and rehearsing the fixes…</p>`;
+  const d = await fetch(`/api/icarius/guardian?wallet=${w}&target=${$("[data-g-t]").value}`).then((r) => r.json()).catch(() => null);
+  if (!d || d.error) { out.innerHTML = `<p class="i-card">${esc(d?.error || "Could not read it right now.")}</p>`; return; }
+  lastPlan = d;
+  if (!d.loans.length) { out.innerHTML = `<p class="i-card">No Morpho loan against a stock token from this wallet.</p>`; return; }
+  out.innerHTML = d.loans.map((l, li) => `<div class="i-card"><b>${esc(l.symbol)} loan</b> · health <span class="${l.health != null && l.health < 1.2 ? "i-bad" : "i-ok"}">${l.health != null ? l.health.toFixed(3) : "–"}</span>
+    <small>Borrowed ${usd(l.borrowUsdg)} USDG against ${Number(l.collateral).toLocaleString("en-US", { maximumFractionDigits: 6 })} ${esc(l.symbol)} (${usd(l.collateralUsd)}). Liquidation starts at health 1.00, around ${usd(l.liquidationPriceUsd)} per ${esc(l.symbol)}. The wallet holds ${Number(l.walletHas?.collateral || 0).toLocaleString("en-US", { maximumFractionDigits: 6 })} ${esc(l.symbol)} and ${usd(l.walletHas?.usdg)} USDG.</small>
+    ${l.note ? `<small>${esc(l.note)}</small>` : l.healthy ? `<small class="i-ok">Already at health ${esc(d.target)} or above: nothing to do.</small>` : (l.options || []).map((o, oi) => `<div class="i-opt"><b>${esc(o.label)}</b>${o.usd != null ? ` · about ${usd(o.usd)}` : ""}${o.healthAfter ? ` · health after ${o.healthAfter}` : ""}
+      <small class="${o.rehearsal === "passed" ? "i-ok" : "i-bad"}">Rehearsal ${esc(o.rehearsal)}</small><small>Steps: ${o.steps.map((s) => esc(s.label)).join(" → ")}</small>
+      ${o.rehearsal === "passed" ? `<p class="oath-act"><button class="pn-pill" type="button" data-sign="${li}:${oi}">Sign this fix</button><span class="oath-out" data-sign-out="${li}:${oi}"></span></p>` : ""}</div>`).join("")}</div>`).join("") + `<p class="i-small">${esc(d.note)}</p>`;
+  out.querySelectorAll("[data-sign]").forEach((b) => b.addEventListener("click", () => sign(b.dataset.sign)));
+}
+async function sign(key) {
+  const [li, oi] = key.split(":").map(Number), o = lastPlan?.loans?.[li]?.options?.[oi], msg = document.querySelector(`[data-sign-out="${key}"]`);
+  const eth = window.ethereum;
+  if (!o) return;
+  if (!eth) { msg.textContent = "Open this page in a wallet browser or with a wallet extension."; return; }
+  try {
+    const [me] = await eth.request({ method: "eth_requestAccounts" });
+    if (me.toLowerCase() !== lastPlan.wallet.toLowerCase()) { msg.textContent = `Connect the borrowing wallet ${lastPlan.wallet.slice(0, 8)}…: this fix was rehearsed for it.`; return; }
+    await onRobinhood(eth);
+    for (const s of o.steps) {
+      msg.textContent = `Confirm in your wallet: ${s.label}.`;
+      const hash = await eth.request({ method: "eth_sendTransaction", params: [{ from: me, to: s.to, data: s.data }] });
+      msg.textContent = `${s.label}: waiting for the chain…`;
+      const r = await receipt(eth, hash);
+      if (!r || r.status !== "0x1") { msg.innerHTML = `${esc(s.label)} did not go through. <a class="link" href="https://robinhoodchain.blockscout.com/tx/${esc(hash)}" target="_blank" rel="noopener">tx</a>`; return; }
+    }
+    msg.textContent = "Done. Reading the loan again…";
+    setTimeout(guard, 2500);
+  } catch (e) { msg.textContent = e?.message ? e.message.slice(0, 160) : "Cancelled."; }
+}
+$("[data-g-go]").addEventListener("click", guard);
+const q = new URLSearchParams(location.search).get("wallet");
+if (q && ADDR.test(q)) { $("[data-g-w]").value = q; guard(); }
+async function alertsState() {
+  const r = await fetch("/api/icarius/alerts", { credentials: "same-origin" }).catch(() => null);
+  if (r && r.ok) { const d = await r.json(); $("[data-a-go]").textContent = d.on ? "Switch alerts off" : "Switch alerts on"; $("[data-a-go]").dataset.on = d.on ? "1" : ""; }
+}
+$("[data-a-go]").addEventListener("click", async () => {
+  const on = !$("[data-a-go]").dataset.on;
+  const r = await fetch("/api/icarius/alerts", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ on }) }).catch(() => null);
+  if (!r || r.status === 401) { $("[data-a-out]").innerHTML = `Sign in with your wallet at <a class="link" href="/agent">troya.codes/agent</a> first.`; return; }
+  const d = await r.json().catch(() => ({}));
+  $("[data-a-out]").textContent = d.note || d.error || "";
+  alertsState();
+});
+load(); alertsState();
+</script>
+<script type="module" src="/js/site.js"></script>
+<script type="module" src="/home/pages.js"></script>
+<script src="/js/buybar.js" defer></script>
+<script src="/home/rain.js" defer></script>
+</body>
+</html>

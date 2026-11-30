@@ -375,7 +375,12 @@ async function tick() {
             const loan = (await stockLoans(w.address)).loans.find((x) => x.marketId === w.params.marketId);
             u.lastPrice = loan?.health ?? null;
             if (loan?.health != null && loan.health < w.params.healthBelow && !w.params.armedOff) {
-              const o = await fire(w, loan.health.toFixed(2), null, `Your Morpho loan on ${w.params.symbol} is at health ${loan.health.toFixed(2)} (liquidation at 1.00, around $${loan.liquidationPriceUsd?.toFixed(2)} per ${w.params.symbol}). Repay some USDG or post more ${w.params.symbol} in Stock desk, Borrow.`);
+              // F81 Icarius Guardian: the smallest fix back to the alert line + 0.2, worked out and rehearsed from the owner's address
+              const line = Math.min(3, w.params.healthBelow + 0.2);
+              const g = await import("./icarius.mjs").then((x) => x.guardian(w.address, line)).catch(() => null);
+              const opts = (g?.loans || []).find((x) => x.marketId === w.params.marketId)?.options || [];
+              const fix = opts.length ? ` Smallest fix back to ${line.toFixed(2)}: ${opts.map((x) => `${x.label}${x.rehearsal === "passed" ? " (rehearsed)" : ""}`).join(" or ")}. Ready to sign: troya.codes/icarius?wallet=${w.address}` : ` Repay some USDG or post more ${w.params.symbol}: troya.codes/icarius?wallet=${w.address}`;
+              const o = await fire(w, loan.health.toFixed(2), null, `Your Morpho loan on ${w.params.symbol} is at health ${loan.health.toFixed(2)} (liquidation at 1.00, around $${loan.liquidationPriceUsd?.toFixed(2)} per ${w.params.symbol}).${fix}`);
               u.params = { ...w.params, armedOff: true }; u.fires = [...w.fires, { t: Date.now(), px: loan.health, outcome: o }].slice(-30);
             } else if (loan?.health != null && loan.health >= w.params.healthBelow + 0.1 && w.params.armedOff) u.params = { ...w.params, armedOff: false };
             else if (!loan) u.lastError = "No loan in this market from this wallet right now.";

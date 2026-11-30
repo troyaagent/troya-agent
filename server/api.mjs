@@ -81,6 +81,7 @@ const MODULES = [
   "./themis.mjs",      // V11 F99 Themis (idea: Xivor70): one signed reply per coin from its Pons deployer or fee wallet (/api/themis)
   "./medon.mjs",       // V11 F100 Medon (idea: lynx_evo): follow a coin's dev wallet in Telegram (/dev), and /api/medon/:wallet
   "./alcinous.mjs",    // V11 F96 Alcinous (idea: TSUdefi): screen an airdrop list; the send goes from the holder's wallet through Permit2
+  "./demodocus.mjs",   // V11 F95 Demodocus: Troya Today, one daily edition of Robinhood Chain written from data (/api/today)
   "./axes.mjs",        // V11 F89 The Twelve Axes: twelve money and score rules checked against the live code at every start (/api/proof/axes)
   "./phoenix.mjs",     // V9 F57 Phoenix: lessons from every closed Arena trade and graded call, pattern stats, bot corrections (shadow unless PHOENIX_INJECT=1)
   "./seal.mjs",

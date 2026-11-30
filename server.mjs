@@ -44,6 +44,7 @@ const ROUTES = {
   "/oath": "/oath.html",
   "/themis": "/themis.html",
   "/alcinous": "/alcinous.html",
+  "/today": "/today.html",
   "/arena": "/arena.html",
   "/record": "/record.html",
   "/flywheel": "/flywheel.html",

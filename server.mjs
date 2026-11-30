@@ -51,7 +51,8 @@ const ROUTES = {
   "/badge": "/badge.html",
   "/gate-bot": "/gate-bot.html",
   "/stats": "/stats.html",
-  "/check": "/check.html",   // Troya Check dashboard; /check/<address> is served below with the coin's own link preview
+  "/check": "/check.html",
+  "/suitors": "/suitors.html", // V11 F71 Suitors: every permission that can still move a wallet's coins   // Troya Check dashboard; /check/<address> is served below with the coin's own link preview
   "/swap": "/swap.html",
   "/stake": "/stake.html",
   "/zero": "/zero.html",

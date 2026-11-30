@@ -52,7 +52,8 @@ const ROUTES = {
   "/gate-bot": "/gate-bot.html",
   "/stats": "/stats.html",
   "/check": "/check.html",
-  "/suitors": "/suitors.html", // V11 F71 Suitors: every permission that can still move a wallet's coins   // Troya Check dashboard; /check/<address> is served below with the coin's own link preview
+  "/suitors": "/suitors.html",
+  "/lotus": "/lotus.html",    // V11 F86 Lotus: the real yield of every Morpho vault on Robinhood Chain // V11 F71 Suitors: every permission that can still move a wallet's coins   // Troya Check dashboard; /check/<address> is served below with the coin's own link preview
   "/swap": "/swap.html",
   "/stake": "/stake.html",
   "/zero": "/zero.html",

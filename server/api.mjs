@@ -74,6 +74,7 @@ const MODULES = [
   "./nekyia.mjs",      // V10 F67 Nekyia: a wallet's trades replayed as the paths not taken (held, sold at the top, followed the Gate)
   "./tiresias.mjs",    // V10 F68 Tiresias: what the chain showed before past pumps and dumps, nearest analogs + base rates
   "./patroclus.mjs",   // V9 F54 Patroclus: the Heel card as an embeddable SVG image (GET /api/heelcard/:address.svg) and its embed kit
+  "./lotus.mjs",       // V11 F86 Lotus: Morpho vault yields on Robinhood Chain with plain flags (/api/lotus)
   "./scar.mjs",        // V11 F72 Scar: look-alike addresses and zero-value transfers from strangers, and a destination check (/api/scar/:wallet?to=)
   "./suitors.mjs",     // V11 F71 Suitors: every live approval and Permit2 allowance of a wallet, judged (/api/suitors/:wallet)
   "./halitherses.mjs", // V11 F88 Halitherses: Troya Check graded against its own 24-hour results, in public (/api/proof/accuracy)

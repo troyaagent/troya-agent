@@ -137,13 +137,27 @@ async function loadMine() {
       <span class="c-small">Value ${usd(v.navUsd)} · principal ${usd(v.principalUsd)} · high ${usd(v.highWaterUsd)} · freezes under ${usd(v.breakerAtUsd)} (${v.maxDrawdownPct}% breaker) · price guard ${v.maxSlippagePct}%</span>
       <span class="c-small">Agent ${esc(v.agent)} · assets ${esc(v.assets.map((a) => a.symbol).join(", "))}</span>
       <div class="c-btns"><input class="oath-in" data-c-dep="${i}" type="number" min="0" step="0.001" placeholder="ETH" style="width:110px"><button class="pn-pill" type="button" data-c-deposit="${i}">Deposit ETH</button>
-        <button class="pn-pill" type="button" data-c-out="${i}">Withdraw all ETH</button>${v.frozen ? `<button class="pn-pill" type="button" data-c-unfreeze="${i}">Unfreeze</button>` : `<button class="pn-pill" type="button" data-c-freeze="${i}">Freeze now</button>`}<span class="oath-out" data-c-msg="${i}"></span></div></div>`).join("")
+        <button class="pn-pill" type="button" data-c-out="${i}">Withdraw all ETH</button>${v.frozen ? `<button class="pn-pill" type="button" data-c-unfreeze="${i}">Unfreeze</button>` : `<button class="pn-pill" type="button" data-c-freeze="${i}">Freeze now</button>`}<span class="oath-out" data-c-msg="${i}"></span></div>
+      <div class="c-btns"><select class="oath-in" data-c-dir="${i}">${v.assets.filter((a) => a.symbol !== "ETH").map((a) => `<option value="buy:${esc(a.address)}">ETH → ${esc(a.symbol)}</option><option value="sell:${esc(a.address)}">${esc(a.symbol)} → ETH</option>`).join("")}</select>
+        <input class="oath-in" data-c-amt="${i}" type="number" min="0" step="0.0001" placeholder="amount" style="width:120px"><button class="pn-pill" type="button" data-c-trade="${i}">Trade with my Agent Wallet</button><span class="oath-out" data-c-tmsg="${i}"></span></div>
+      <span class="c-small">Signed in at troya.codes/agent, your Agent Wallet sends the trade to this vault: the Gate and your limits run first, then the vault's three rules decide on chain.</span></div>`).join("")
     || `<p class="c-small">No vault yet from ${esc(me.slice(0, 8))}…: make one below.</p>`;
   d.vaults.forEach((v, i) => {
     const msg = () => box.querySelector(`[data-c-msg="${i}"]`);
     box.querySelector(`[data-c-deposit="${i}"]`)?.addEventListener("click", () => { const eth = Number(box.querySelector(`[data-c-dep="${i}"]`).value); if (!(eth > 0)) { msg().textContent = "Type an amount of ETH."; return; } send({ to: v.vault, value: "0x" + BigInt(Math.round(eth * 1e18)).toString(16) }, msg()); });
     box.querySelector(`[data-c-out="${i}"]`)?.addEventListener("click", async () => { const bal = await window.ethereum.request({ method: "eth_getBalance", params: [v.vault, "latest"] }); const tx = await build({ action: "withdraw", vault: v.vault, asset: "0x0000000000000000000000000000000000000000", amount: BigInt(bal).toString(), to: me }); if (tx.error) { msg().textContent = tx.error; return; } send(tx, msg()); });
     for (const act of ["freeze", "unfreeze"]) box.querySelector(`[data-c-${act}="${i}"]`)?.addEventListener("click", async () => { const tx = await build({ action: act, vault: v.vault }); if (tx.error) { msg().textContent = tx.error; return; } send(tx, msg()); });
+    box.querySelector(`[data-c-trade="${i}"]`)?.addEventListener("click", async () => {
+      const t = box.querySelector(`[data-c-tmsg="${i}"]`), [dir, token] = box.querySelector(`[data-c-dir="${i}"]`).value.split(":"), amt = box.querySelector(`[data-c-amt="${i}"]`).value;
+      if (!(Number(amt) > 0)) { t.textContent = "Type an amount."; return; }
+      t.textContent = "Checking and sending…";
+      const r = await fetch("/api/agent-wallet/execute", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "vault_trade", params: { vault: v.vault, tokenIn: dir === "buy" ? "ETH" : token, tokenOut: dir === "buy" ? token : "ETH", amountIn: amt } }) }).catch(() => null);
+      if (!r || r.status === 401) { t.innerHTML = `Sign in at <a class="link" href="/agent">troya.codes/agent</a> first.`; return; }
+      const d = await r.json().catch(() => ({}));
+      const tx = d?.result?.steps?.[0]?.hash;
+      t.innerHTML = d.error ? esc(d.error) : d.blocked ? `Not sent: ${esc((d.reasons || []).join(" "))}` : tx ? `Sent. <a class="link" href="${SCAN}/tx/${esc(tx)}" target="_blank" rel="noopener">tx</a>` : esc(d.summary || "Done.");
+      if (tx) setTimeout(loadMine, 4000);
+    });
   });
 }
 $("[data-c-connect]").addEventListener("click", async () => {

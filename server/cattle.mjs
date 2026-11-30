@@ -23,6 +23,19 @@ const vault = new Interface([
   "function assetCount() view returns (uint256)", "function assetList(uint256) view returns (address)", "function assets(address) view returns (address feed, uint32 maxAge, uint8 tokenDecimals, bool listed)",
   "function routers(address) view returns (bool)",
 ]);
+export const vaultI = new Interface([
+  "function trade(address router, address tokenIn, address tokenOut, uint256 amountIn, bytes data) returns (uint256)",
+  "error NotOwner()", "error NotAgent()", "error IsFrozen()", "error RouterNotAllowed()", "error AssetNotListed()", "error SameAsset()", "error BadPrice(address asset)",
+  "error StalePrice(address asset)", "error SwapFailed()", "error SpentTooMuch()", "error PriceGuard(uint256 got, uint256 minOut)", "error PrincipalTouched(uint256 navUsd, uint256 principalUsd)", "error BadRules()",
+]);
+const PLAIN = { IsFrozen: "the vault is frozen by its loss breaker", PriceGuard: "the fill was worse than Chainlink allows (price guard)", PrincipalTouched: "the trade would take the vault under its principal",
+  StalePrice: "a Chainlink price is too old, so the vault does not trade", AssetNotListed: "a coin is not listed in the vault", RouterNotAllowed: "the router is not allowed", NotAgent: "this wallet is not the vault's agent", SwapFailed: "the swap itself failed" };
+/** The vault's refusal in plain words, from the revert data of a call or a simulation. */
+export function reasonOf(e) {
+  const data = e?.data || e?.info?.error?.data || e?.error?.data;
+  if (typeof data === "string" && data.length >= 10) { try { const pe = vaultI.parseError(data); if (pe) return PLAIN[pe.name] || pe.name; } catch {} }
+  return String(e?.shortMessage || e?.message || "reverted").slice(0, 140);
+}
 let store = null, memo = null;
 async function call(to, iface, fn, args = []) {
   const r = await import("./robinhood.mjs");

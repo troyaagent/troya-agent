@@ -463,6 +463,42 @@ async function execute(owner, { kind, params = {}, rationale = "", source = "app
           else lotOut = await recordSell(owner, w.address, lotSell, plan, q, preWei, sends, toRaw(params.amountIn, plan.dec) || 0n, !!proposalId);
         } catch (e) { console.warn("[agent-wallet] lot ledger:", e.message); }
       }
+    } else if (kind === "vault_trade") {
+      // F77 Cattle of the Sun: the Agent Wallet trades the owner's own TroyaRulesVault. Troya's checks run first (the Gate on
+      // a buy, the owner's policy and caps); then the vault's three rules decide on chain (principal, loss breaker, Chainlink
+      // price guard). The route is KyberSwap's, built for the vault as sender and recipient, so the coins never pass here.
+      const C = await import("./cattle.mjs");
+      const w = signer(r, owner, "robinhood");
+      const v = await C.vaultView(params.vault);
+      const ZERO = "0x0000000000000000000000000000000000000000";
+      const addrOf = (t) => (!t || t === "native" || /^eth$/i.test(t) ? ZERO : t);
+      const tIn = addrOf(params.tokenIn), tOut = addrOf(params.tokenOut);
+      const listed = (a) => v.assets.some((x) => lcs(x.address) === lcs(a));
+      const q = await quoteSwap({ tokenIn: tIn === ZERO ? "ETH" : tIn, tokenOut: tOut === ZERO ? "ETH" : tOut, amountIn: params.amountIn, slippagePct: params.slippagePct || 1 });
+      gate = await gateSwap(q);
+      usd = q.tokenIn.native ? q.amountIn * ep : (q.tokenIn.priceUsd || 0) * q.amountIn;
+      summary = `Rules vault ${String(params.vault).slice(0, 8)}…: ${q.amountIn} ${q.tokenIn.symbol} → ${q.tokenOut.symbol}`;
+      side = await swapSide(q);
+      const pc = await checkAction(owner, { kind: "swap", usd, token: q.tokenOut.native ? q.tokenIn.address : q.tokenOut.address, side });
+      const cap = await capCheck(owner, r, usd, source);
+      const reasons = [...pc.reasons, ...cap, ...(gate.pass ? [] : gate.checks.filter((c) => c.status === "fail").map((c) => `${c.name}: ${c.detail}`))];
+      if (lcs(v.owner) !== lcs(owner)) reasons.push("This vault belongs to another wallet.");
+      if (lcs(v.agent) !== lcs(w.address)) reasons.push("Your Agent Wallet is not this vault's agent.");
+      if (v.frozen) reasons.push("The vault is frozen by its loss breaker: unfreeze it on troya.codes/cattle.");
+      if (!listed(tIn) || !listed(tOut)) reasons.push("Both coins must be listed in the vault.");
+      if (!v.kyberAllowed) reasons.push("KyberSwap's router is not allowed in this vault.");
+      if (reasons.length) return await blocked(owner, kind, summary, reasons, gate, source, proposalId);
+      const amountRaw = toRaw(params.amountIn, 18);
+      if (!amountRaw) return await blocked(owner, kind, summary, ["Send an amount above zero."], gate, source, proposalId);
+      const { kyberRoute, kyberBuild } = await import("./kyber.mjs");
+      const route = await kyberRoute({ tokenIn: tIn, tokenOut: tOut, amountIn: amountRaw });
+      if (lcs(route.router) !== lcs(C.KYBER_ROUTER)) return await blocked(owner, kind, summary, ["KyberSwap answered with another router."], gate, source, proposalId);
+      const built = await kyberBuild({ routeSummary: route.routeSummary, router: route.router, sender: v.vault, recipient: v.vault, slippageBps: Math.round((Number(params.slippagePct) || 1) * 100) });
+      const data = C.vaultI.encodeFunctionData("trade", [C.KYBER_ROUTER, tIn, tOut, amountRaw, built.data]);
+      // the vault's own rules, rehearsed before anything is signed: a principal, breaker or price-guard refusal stops here
+      try { await w.provider.call({ from: w.address, to: v.vault, data }); }
+      catch (e) { return await blocked(owner, kind, summary, [`The vault refused it on chain: ${C.reasonOf(e)}`], gate, source, proposalId); }
+      result = { steps: [await send(owner, w, { to: v.vault, data, value: 0n }, summary)], vault: v.vault };
     } else if (kind === "perp" || kind === "close") {
       const hl = await mod("hl");
       if (typeof hl.hlPlaceOrder !== "function") throw new HttpError(501, "Perp execution is not available on this server yet.");
@@ -756,7 +792,7 @@ export async function register(r, ctx) {
       return executeForUser(s.address, { kind: p.kind, params: p.params, rationale: p.rationale || "Approved proposal", source, proposalId: p.id, lot: p.lot || null });
     }
     const kind = String(body.kind || "");
-    if (!["swap", "perp", "perp_funded", "close", "withdraw", "hl_fund"].includes(kind)) throw new HttpError(400, "Unknown action.");
+    if (!["swap", "perp", "perp_funded", "close", "withdraw", "hl_fund", "vault_trade"].includes(kind)) throw new HttpError(400, "Unknown action.");
     return executeForUser(s.address, { kind, params: body.params || {}, rationale: String(body.rationale || "Requested in the app").slice(0, 300), source });
   });
 

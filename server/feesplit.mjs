@@ -60,11 +60,32 @@ const START_FILE = "fee-split-start.json", CREDITS_FILE = "fee-credits.json", MC
 // the owner's start (21 Nov 2026), used when data/fee-split-start.json is missing
 export const DEFAULT_START = { startBlock: 119_990_898, creditedWeiAtStart: "1933781537705012708" };
 export const CREATOR_BPS = 260;          // the creator wallet's 2.6% of volume, in basis points
-export const TIERS = [
+// Hourly split (owner, 30 Nov 2026: "30% staking, 2% free swap, 10% buyback and burn per hour, 10% liquidity, 15%
+// operations, 33% team", every hour). FEE_SPLIT_EVERY=hour switches it on (read once at start); until then the daily
+// market-cap tiers run as before. Shares are of the creator fees (2.6% of volume = 100%):
+//   · stakers 30% (78 bps of volume) into TroyaStake every hour, the 2x bonus and the 5% stake target as before
+//   · free gas 2% (5.2 bps) to the gas sponsor every hour; once the sponsor holds GAS_SPONSOR_CAP_ETH (0.005), the hour's
+//     amount goes to the burn instead
+//   · buyback and burn 10% (26 bps) every hour; under 0.0001 ETH it waits for the next hour (nothing goes back to the team)
+//   · liquidity 10% (26 bps): set aside every hour in the creator wallet and never spent on anything else, until adding it
+//     to the $TROYA pool has passed its fork test (liquidity.saved in the ledger)
+//   · operations 15% and team 33%: stay in the creator wallet, counted apart in the ledger
+// A staker share too small to send also waits for the next hour instead of going back to the team. Before paying, the run
+// claims what the Pons fee escrow holds for the creator wallet, so the hour is paid from its own fees.
+export const everyHour = () => process.env.FEE_SPLIT_EVERY === "hour";
+export const SPLIT = { stakers: 30, gas: 2, burn: 10, liquidity: 10, operations: 15, team: 33 };   // % of the creator fees
+const shareBps = (pct) => (CREATOR_BPS * pct) / 100;
+export const TIERS = everyHour() ? [
+  { key: "base", name: "Under $35k", minMc: 0, stakerBps: shareBps(SPLIT.stakers), burnBps: shareBps(SPLIT.burn) },
+  { key: "mid", name: "$35k to $100k", minMc: 35_000, stakerBps: shareBps(SPLIT.stakers), burnBps: shareBps(SPLIT.burn) },
+  { key: "top", name: "$100k and up", minMc: 100_000, stakerBps: shareBps(SPLIT.stakers), burnBps: shareBps(SPLIT.burn) },
+] : [
   { key: "base", name: "Under $35k", minMc: 0, stakerBps: 10, burnBps: 0 },
   { key: "mid", name: "$35k to $100k", minMc: 35_000, stakerBps: 50, burnBps: 0 },
   { key: "top", name: "$100k and up", minMc: 100_000, stakerBps: 100, burnBps: 10 },
 ];
+const MIN_BURN_HOURLY_WEI = 10n ** 14n;  // 0.0001 ETH
+export const gasCapEth = () => { const v = Number(process.env.GAS_SPONSOR_CAP_ETH); return process.env.GAS_SPONSOR_CAP_ETH && v > 0 && isFinite(v) ? v : 0.005; };
 export const RUN_HOUR_UTC = 1;           // the daily run: 01:00 UTC, for the UTC day that just ended
 export const FIRST_PAY_DAYS = 7;         // the pot is paid with the first daily run at least 7 days after go-live
 const T_CREDITED = "0x4e45da441832cf53bdaa69235704fc0575e68210f459ee1562911024b12967d5";   // Credited(recipient, source, amount), as flywheel.mjs
@@ -82,23 +103,27 @@ export const minSendEth = () => { const v = Number(process.env.STAKE_MIN_SEND_ET
 const admins = () => String(process.env.X_ADMINS || process.env.TROYA_ADMINS || "").split(",").map((a) => a.trim().toLowerCase()).filter((a) => /^0x[0-9a-f]{40}$/.test(a));
 let store = null;
 
-export const WORDING = "A share of $TROYA creator fees that grows with market cap (0.1% → 0.5% at $35k → 1% at $100k of trading volume), varies with volume, not a promised yield.";
-export const PAID_DAILY = "Paid into the staking contract every day; claim any time.";
-export const NO_STAKERS = "If nobody is staked when the daily share is paid, it stays with the team.";
+export const WORDING = everyHour()
+  ? "30% of $TROYA creator fees (0.78% of all $TROYA trading volume), paid every hour; it varies with volume, not a promised yield."
+  : "A share of $TROYA creator fees that grows with market cap (0.1% → 0.5% at $35k → 1% at $100k of trading volume), varies with volume, not a promised yield.";
+export const PAID_DAILY = everyHour() ? "Paid into the staking contract every hour; claim any time." : "Paid into the staking contract every day; claim any time.";
+export const NO_STAKERS = everyHour() ? "If nobody is staked when an hour's share is paid, it stays with the team." : "If nobody is staked when the daily share is paid, it stays with the team.";
 export const targetPct = () => { const v = Number(process.env.STAKE_FULL_TARGET_PCT); return v > 0 && v <= 100 ? v : 5; };
 export const RATE_RULE = () => `Each staked $TROYA earns the same rate. The full daily share is paid once ${targetPct()}% of supply is staked; until then the unpaid part stays with the team.`;
 // the free-gas top-up's switch and size: GAS_TOPUP_VOLUME_BPS is basis points of volume (10 = 0.1%), at most 50 (0.5%) so
 // a typo cannot send a large part of the creator fees; anything else falls back to 10
 export const gasTopupMode = () => (["live", "dry", "off"].includes(process.env.GAS_TOPUP) ? process.env.GAS_TOPUP : "dry");
-export const gasTopupBps = () => { const v = Number(process.env.GAS_TOPUP_VOLUME_BPS); return process.env.GAS_TOPUP_VOLUME_BPS && v >= 0 && v <= 50 && isFinite(v) ? v : 10; };
+export const gasTopupBps = () => { if (everyHour()) return shareBps(SPLIT.gas); const v = Number(process.env.GAS_TOPUP_VOLUME_BPS); return process.env.GAS_TOPUP_VOLUME_BPS && v >= 0 && v <= 50 && isFinite(v) ? v : 10; };
 const pctOf = (bps) => `${+(bps / 100).toFixed(2)}%`;
 /** The public sentence on where free gas comes from, true to the switch: "refills every day" only once GAS_TOPUP is live. */
 export function gasTopupLine(mode = gasTopupMode(), bps = gasTopupBps()) {
-  if (mode === "live") return `Free gas on Troya is paid for by $TROYA creator fees: ${pctOf(bps)} of all $TROYA trading volume refills the gas wallet every day.`;
+  if (mode === "live") return `Free gas on Troya is paid for by $TROYA creator fees: ${pctOf(bps)} of all $TROYA trading volume refills the gas wallet every ${everyHour() ? "hour" : "day"}.`;
   if (mode === "dry") return `Free gas on Troya will be refilled from $TROYA creator fees: ${pctOf(bps)} of all $TROYA trading volume will go to the gas wallet every day (not switched on yet).`;
   return null;
 }
-export const RULE = "The $TROYA creator wallet earns 2.6% of every $TROYA trade. Each fee is split by the $TROYA market cap in the hour it came in (the median of several reads that hour): under $35k stakers get 0.1% of trading volume, from $35k 0.5%, from $100k 1% and another 0.1% buys $TROYA back and burns it. Paid into the staking contract every day (01:00 UTC, for the day before) and shared by every coin staked at that moment; claim any time on the stake page. Each staked $TROYA earns the same rate: the full share is paid once 5% of the supply is staked, and with less staked only that fraction is paid (2.5% staked: half the share) while the rest stays with the team. Fees from before the contract is live, and from its first 7 days, are paid together on day 7 after it goes live. Anything a run cannot send (nobody staked, under 0.00002 ETH, the gas reserve) stays with the team; nothing is carried over.";
+const RULE_DAILY = "The $TROYA creator wallet earns 2.6% of every $TROYA trade. Each fee is split by the $TROYA market cap in the hour it came in (the median of several reads that hour): under $35k stakers get 0.1% of trading volume, from $35k 0.5%, from $100k 1% and another 0.1% buys $TROYA back and burns it. Paid into the staking contract every day (01:00 UTC, for the day before) and shared by every coin staked at that moment; claim any time on the stake page. Each staked $TROYA earns the same rate: the full share is paid once 5% of the supply is staked, and with less staked only that fraction is paid (2.5% staked: half the share) while the rest stays with the team. Fees from before the contract is live, and from its first 7 days, are paid together on day 7 after it goes live. Anything a run cannot send (nobody staked, under 0.00002 ETH, the gas reserve) stays with the team; nothing is carried over.";
+const RULE_HOURLY = "The $TROYA creator wallet earns 2.6% of every $TROYA trade, and every hour that hour's fees are split: 30% to stakers (paid into the staking contract and shared by every staked coin), 2% to the free-gas wallet (to the burn once it holds 0.005 ETH), 10% buys $TROYA back and burns it, 10% is set aside to add liquidity to the $TROYA pool, 15% pays for operations (servers, data, audits) and 33% is the team's. Small amounts wait for the next hour instead of going back to the team. Every payment is a public transaction.";
+export const RULE = everyHour() ? RULE_HOURLY : RULE_DAILY;
 
 /* ---------------- pure parts (tools/feesplit-test.mjs feeds them fixtures) ---------------- */
 
@@ -119,15 +144,19 @@ export function mcAt(mcHours, key, keys = sampledKeys(mcHours)) {
   while (lo <= hi) { const mid = (lo + hi) >> 1; if (keys[mid] <= key) { best = mid; lo = mid + 1; } else hi = mid - 1; }
   return best < 0 ? { mc: null, hour: null } : { mc: mcHours[keys[best]].median, hour: keys[best] };
 }
-export function splitWei(wei, tier) {
+export function splitWei(wei, tier, hourly = everyHour()) {
   const w = BigInt(wei);
+  if (hourly) {
+    const staker = (w * BigInt(SPLIT.stakers)) / 100n, burn = (w * BigInt(SPLIT.burn)) / 100n, liquidity = (w * BigInt(SPLIT.liquidity)) / 100n;
+    return { staker, burn, liquidity, owner: w - staker - burn - liquidity };
+  }
   const staker = (w * BigInt(tier.stakerBps)) / BigInt(CREATOR_BPS), burn = (w * BigInt(tier.burnBps)) / BigInt(CREATOR_BPS);
-  return { staker, burn, owner: w - staker - burn };
+  return { staker, burn, liquidity: 0n, owner: w - staker - burn };
 }
 /** Sums the credited hours whose start is in [fromMs, toMs), each split by its hour's tier. */
 export function accrue(creditHours, mcHours, fromMs = 0, toMs = Infinity) {
   const keys = sampledKeys(mcHours);
-  const out = { credits: 0, creditedWei: 0n, stakerWei: 0n, burnWei: 0n, ownerWei: 0n, hours: 0, unknownMcHours: 0, byTier: {} };
+  const out = { credits: 0, creditedWei: 0n, stakerWei: 0n, burnWei: 0n, liquidityWei: 0n, ownerWei: 0n, hours: 0, unknownMcHours: 0, byTier: {} };
   for (const t of TIERS) out.byTier[t.key] = { credits: 0, hours: 0, creditedWei: 0n, stakerWei: 0n, burnWei: 0n };
   for (const [k, c] of Object.entries(creditHours || {})) {
     const hs = hourStart(k);
@@ -136,7 +165,7 @@ export function accrue(creditHours, mcHours, fromMs = 0, toMs = Infinity) {
     const tier = mc == null ? TIERS[0] : tierOfMc(mc);
     const s = splitWei(c.wei, tier), b = out.byTier[tier.key];
     if (mc == null) out.unknownMcHours++;
-    out.hours++; out.credits += c.n || 0; out.creditedWei += BigInt(c.wei); out.stakerWei += s.staker; out.burnWei += s.burn; out.ownerWei += s.owner;
+    out.hours++; out.credits += c.n || 0; out.creditedWei += BigInt(c.wei); out.stakerWei += s.staker; out.burnWei += s.burn; out.liquidityWei += s.liquidity || 0n; out.ownerWei += s.owner;
     b.hours++; b.credits += c.n || 0; b.creditedWei += BigInt(c.wei); b.stakerWei += s.staker; b.burnWei += s.burn;
   }
   return out;
@@ -169,9 +198,10 @@ export function nextRunAt(ms) {
  * sent is "return" (stays with the owner), except the stakers' part before their first paying run, which is "hold" (the pot;
  * settle false).
  */
-export function decideRun({ end, stakerWei, burnWei, contractLive, deployedAt, totalStakedRaw, supplyRaw, targetPct: pct = targetPct(), balanceWei, reserveWei, minSendWei = weiOfEth(minSendEth()), owedWei = 0n }) {
-  // the 2x bonuses booked and not sent yet (stakebonus.mjs) are owed to stakers: they are not room for anything else
-  const keep = BigInt(reserveWei) + BigInt(owedWei || 0);
+export function decideRun({ end, stakerWei, burnWei, contractLive, deployedAt, totalStakedRaw, supplyRaw, targetPct: pct = targetPct(), balanceWei, reserveWei, minSendWei = weiOfEth(minSendEth()), owedWei = 0n, liqSavedWei = 0n, hourly = everyHour() }) {
+  // the 2x bonuses booked and not sent yet (stakebonus.mjs) are owed to stakers, and the liquidity set aside (hourly mode)
+  // waits for the pool: neither is room for anything else
+  const keep = BigInt(reserveWei) + BigInt(owedWei || 0) + BigInt(liqSavedWei || 0);
   let room = BigInt(balanceWei) > keep ? BigInt(balanceWei) - keep : 0n;
   const noRoom = `the creator wallet could not cover it above its gas reserve${BigInt(owedWei || 0) > 0n ? " and the 2x bonuses it still owes" : ""}`;
   const S = BigInt(stakerWei), B = BigInt(burnWei), MIN = BigInt(minSendWei);
@@ -188,7 +218,10 @@ export function decideRun({ end, stakerWei, burnWei, contractLive, deployedAt, t
     const fractionPpm = target > 0n ? Number(staked >= target ? 1_000_000n : (staked * 1_000_000n) / target) : 0;
     const rate = fractionPpm < 1_000_000 ? `Paid at ${(fractionPpm / 10_000).toFixed(2)}%: ${(Number(staked) / 1e18).toLocaleString("en-US", { maximumFractionDigits: 0 })} of the ${(Number(target) / 1e18).toLocaleString("en-US", { maximumFractionDigits: 0 })} $TROYA target (${pct}% of supply) is staked; the rest stays with the team.` : null;
     const send = due < room ? due : room;
-    if (due < MIN) stakers = { action: "return", settle: true, returnedWei: S, fractionPpm, dueWei: due, tooSmall: true, reason: `Returned to the owner: too small to send (${r6(ethOf(due))} ETH, under ${r6(ethOf(MIN))} ETH)${rate ? `. ${rate.replace(/; the rest stays with the team\.$/, "")}` : ""}.` };
+    // hourly: paid in full or not at all (the cursor stays, so a part paid now could be paid again next hour)
+    if (due < MIN && hourly) stakers = { action: "wait", settle: false, fractionPpm, dueWei: due, tooSmall: true, reason: `Waits for the next hour: ${r6(ethOf(due))} ETH is under the ${r6(ethOf(MIN))} ETH smallest payment.` };
+    else if (due > room && hourly) stakers = { action: "wait", settle: false, fractionPpm, dueWei: due, reason: "Waits for the next hour: the creator wallet does not hold it yet above its reserve." };
+    else if (due < MIN) stakers = { action: "return", settle: true, returnedWei: S, fractionPpm, dueWei: due, tooSmall: true, reason: `Returned to the owner: too small to send (${r6(ethOf(due))} ETH, under ${r6(ethOf(MIN))} ETH)${rate ? `. ${rate.replace(/; the rest stays with the team\.$/, "")}` : ""}.` };
     else if (send < MIN) stakers = { action: "return", settle: true, returnedWei: S, fractionPpm, dueWei: due, reason: `Returned to the owner: ${noRoom}.` };
     else {
       stakers = { action: "send", settle: true, sendWei: send, returnedWei: S - send, fractionPpm, dueWei: due,
@@ -198,7 +231,12 @@ export function decideRun({ end, stakerWei, burnWei, contractLive, deployedAt, t
   }
   let burn;
   if (B === 0n) burn = { action: "none", settle: true };
-  else {
+  else if (hourly) {
+    // in full or not at all, as the stakers
+    if (B < MIN_BURN_HOURLY_WEI) burn = { action: "wait", settle: false, reason: `Waits for the next hour: ${r6(ethOf(B))} ETH is under the 0.0001 ETH smallest buyback.` };
+    else if (B > room) burn = { action: "wait", settle: false, reason: "Waits for the next hour: the creator wallet does not hold it yet above its reserve." };
+    else burn = { action: "send", settle: true, sendWei: B, returnedWei: 0n };
+  } else {
     const send = B < room ? B : room;
     if (send < MIN_BURN_WEI) burn = { action: "return", settle: true, returnedWei: B, reason: B < MIN_BURN_WEI ? "Returned to the owner: below the 0.0005 ETH smallest buyback." : `Returned to the owner: ${noRoom}.` };
     else burn = { action: "send", settle: true, sendWei: send, returnedWei: B - send, ...(B > send ? { reason: "Partly returned to the owner: the creator wallet keeps its gas reserve." } : {}) };
@@ -212,16 +250,19 @@ export const gasTopupWei = (creditedWei, bps = gasTopupBps()) => (BigInt(credite
  * holds, inside what the creator wallet holds above its reserve and the 2x bonuses it owes. spentWei: what this run would
  * already have sent and the balance does not show (a dry run). What is not sent stays with the owner ("return"), never carried.
  */
-export function decideGasTopup({ creditedWei, bps = gasTopupBps(), sponsor, balanceWei, reserveWei, owedWei = 0n, spentWei = 0n, minSendWei = weiOfEth(minSendEth()) }) {
+export function decideGasTopup({ creditedWei, bps = gasTopupBps(), sponsor, balanceWei, reserveWei, owedWei = 0n, spentWei = 0n, minSendWei = weiOfEth(minSendEth()), sponsorBalanceWei = null, capWei = weiOfEth(gasCapEth()), hourly = everyHour() }) {
   const due = gasTopupWei(creditedWei, bps), MIN = BigInt(minSendWei);
   if (due === 0n) return { action: "none", dueWei: 0n };
-  if (due < MIN) return { action: "return", dueWei: due, returnedWei: due, tooSmall: true, reason: `Stays with the owner: too small to send (${r6(ethOf(due))} ETH, under ${r6(ethOf(MIN))} ETH).` };
-  if (!sponsor) return { action: "return", dueWei: due, returnedWei: due, reason: "Stays with the owner: the gas sponsor wallet's address could not be read." };
+  // hourly: a full gas wallet does not take more; the hour's amount is added to the burn instead
+  if (hourly && sponsorBalanceWei != null && BigInt(sponsorBalanceWei) >= BigInt(capWei)) return { action: "toBurn", dueWei: due, burnWei: due, reason: `The gas wallet already holds ${r6(ethOf(sponsorBalanceWei))} ETH (cap ${r6(ethOf(capWei))}): this hour's free-gas share goes to the buyback and burn.` };
+  const stays = hourly ? "Waits for the next hour" : "Stays with the owner";
+  if (due < MIN) return { action: "return", dueWei: due, returnedWei: hourly ? 0n : due, tooSmall: true, reason: `${stays}: too small to send (${r6(ethOf(due))} ETH, under ${r6(ethOf(MIN))} ETH).` };
+  if (!sponsor) return { action: "return", dueWei: due, returnedWei: hourly ? 0n : due, reason: `${stays}: the gas sponsor wallet's address could not be read.` };
   const owes = BigInt(owedWei || 0) > 0n ? " and the 2x bonuses it still owes" : "";
   const keep = BigInt(reserveWei) + BigInt(owedWei || 0) + BigInt(spentWei || 0);
   const room = BigInt(balanceWei) > keep ? BigInt(balanceWei) - keep : 0n;
   const send = due < room ? due : room;
-  if (send < MIN) return { action: "return", dueWei: due, returnedWei: due, reason: `Stays with the owner: the creator wallet could not cover it above its gas reserve${owes}.` };
+  if (send < MIN || (hourly && send < due)) return { action: "return", dueWei: due, returnedWei: hourly ? 0n : due, reason: `${stays}: the creator wallet could not cover it above its gas reserve${owes}.` };
   return { action: "send", dueWei: due, sendWei: send, returnedWei: due - send, ...(send < due ? { reason: `Partly stays with the owner: the creator wallet keeps its gas reserve${owes}.` } : {}) };
 }
 /** Credited logs → [{ block, i, hash, wei, ts }], only blocks from startBlock on (credits before it are the owner's), in order. */
@@ -384,6 +425,13 @@ export async function dailyRun({ day, start, end, reason = "schedule", dry = fal
     const hours = cr.hours || {};
     const stakerFrom = led.stakerFrom || 0, burnFrom = led.burnFrom || 0;
     const S = accrue(hours, mc, stakerFrom, end), B = accrue(hours, mc, burnFrom, end), D1 = accrue(hours, mc, start, end);
+    // hourly: the liquidity share and the free-gas share have their own cursors (they start where the last daily run ended),
+    // the liquidity set aside so far and the free-gas amounts sent to the burn are carried in the ledger
+    const hourly = everyHour();
+    const liqFrom = led.liqFrom ?? stakerFrom, gasFrom = led.gasFrom ?? stakerFrom;
+    const L = hourly ? accrue(hours, mc, liqFrom, end) : null, G = hourly ? accrue(hours, mc, gasFrom, end) : null;
+    const liqSavedWei = BigInt(led.liqSavedWei || 0) + (L ? L.liquidityWei : 0n);
+    const burnExtraWei = hourly ? BigInt(led.burnExtraWei || 0) : 0n;
     const c = deps.contract || await contractState();
     const totalStakedRaw = c.live ? await c.st.totalStakedRaw().catch(() => null) : 0n;
     if (c.live && totalStakedRaw == null) throw new Error("Couldn't read totalStaked from the stake contract.");
@@ -392,15 +440,18 @@ export async function dailyRun({ day, start, end, reason = "schedule", dry = fal
     const topLive = gasTopupMode() === "live" && !dry;      // the free-gas top-up has its own switch (GAS_TOPUP)
     const w = live || topLive ? deps.signer || await (await import("./flywheel-auto.mjs")).payoutSigner() : deps.signer || null;
     if (live && !w) throw new Error("The creator wallet key is not stored on the server, so nothing can be paid automatically.");
+    // hourly, live: the hour is paid from its own fees, so what the Pons escrow holds for the creator wallet is claimed first
+    let claim = null;
+    if (hourly && live && w && !deps.noClaim) claim = await claimEscrow(w).catch((e) => ({ error: String(e.shortMessage || e.message).slice(0, 160) }));
     const balanceWei = w ? await w.provider.getBalance(w.address) : BigInt(await rpc("robinhood", "eth_getBalance", [CREATOR, "latest"]));
     const reserveWei = weiOfEth(reserveEth());
     const owedWei = await bonus.owedWei();                   // 2x bonuses booked and not sent yet: owed, so not room
-    const decide = (staked) => decideRun({ end, stakerWei: S.stakerWei, burnWei: B.burnWei, contractLive: c.live, deployedAt: c.deployedAt || 0, totalStakedRaw: staked || 0n, supplyRaw, targetPct: targetPct(), balanceWei, reserveWei, owedWei });
+    const decide = (staked) => decideRun({ end, stakerWei: S.stakerWei, burnWei: B.burnWei + burnExtraWei, contractLive: c.live, deployedAt: c.deployedAt || 0, totalStakedRaw: staked || 0n, supplyRaw, targetPct: targetPct(), balanceWei, reserveWei, owedWei, liqSavedWei, hourly });
     let dec = decide(totalStakedRaw);
     // 2x for stakers who trade through Troya: the stakes at one block (the paid share follows that block's total), who is
     // active in the window that ends at this run's 01:00 UTC, then X for notifyReward and a bonus per active staker
     let split = null, snap = null, act = null;
-    const asOf = end + RUN_HOUR_UTC * HOUR;
+    const asOf = hourly ? end : end + RUN_HOUR_UTC * HOUR;
     if (dec.stakers.action === "send") {
       snap = await (deps.snapshot || bonus.stakeSnapshot)();
       if (snap.totalRaw !== BigInt(totalStakedRaw || 0)) dec = decide(snap.totalRaw);
@@ -411,10 +462,14 @@ export async function dailyRun({ day, start, end, reason = "schedule", dry = fal
     }
     const part = (d, acc, from) => ({ fromMs: from || null, accruedEth: r6(ethOf(acc)), action: d.action, sendEth: r6(ethOf(d.sendWei || 0n)), returnedEth: r6(ethOf(d.returnedWei || 0n)), reason: d.reason || null, payOn: d.payOn || null,
       ...(d.fractionPpm != null ? { paidPct: d.fractionPpm / 10_000 } : {}), ...(d.tooSmall ? { tooSmall: true } : {}),
-      status: d.action === "send" ? (live ? "sending" : "dry") : d.action === "hold" ? "held" : d.action === "return" ? "returned" : "none" });
+      status: d.action === "send" ? (live ? "sending" : "dry") : d.action === "hold" ? "held" : d.action === "return" ? "returned" : d.action === "wait" ? "waiting" : "none" });
     const entry = { day, start, end, at: Date.now(), reason, mode: live ? "live" : "dry", balanceEth: r6(ethOf(balanceWei)), reserveEth: reserveEth(), minSendEth: minSendEth(),
       contract: c.contract || null, contractLive: c.live, totalStaked: c.live ? String(totalStakedRaw) : null, supply: String(supplyRaw), targetPct: targetPct(), stats: sumView(D1),
-      stakers: part(dec.stakers, S.stakerWei, stakerFrom), burn: part(dec.burn, B.burnWei, burnFrom), owedBonusEth: r6(ethOf(owedWei)) };
+      stakers: part(dec.stakers, S.stakerWei, stakerFrom), burn: part(dec.burn, B.burnWei + burnExtraWei, burnFrom), owedBonusEth: r6(ethOf(owedWei)),
+      ...(hourly ? { every: "hour", split: SPLIT, claim, burnExtraEth: r6(ethOf(burnExtraWei)),
+        liquidity: { fromMs: liqFrom, accruedEth: r6(ethOf(L.liquidityWei)), savedEth: r6(ethOf(liqSavedWei)), status: live ? "saved" : "dry",
+          reason: "Set aside in the creator wallet for adding liquidity to the $TROYA pool once that has passed its fork test; nothing else spends it." },
+        operationsEth: r6(ethOf((D1.creditedWei * BigInt(SPLIT.operations)) / 100n)), teamEth: r6(ethOf((D1.creditedWei * BigInt(SPLIT.team)) / 100n)) } : {}) };
     if (split) entry.stakers.split = bonus.splitRecord(split, { snapshot: snap, asOf, active: act });
     if (snap && !split) entry.stakers.snapshot = { block: snap.block, from: snap.from, totalStaked: String(snap.totalRaw) };
     const save = (cursors = {}, more = null) => store.update(LEDGER, LDEF, (x) => {
@@ -422,7 +477,7 @@ export async function dailyRun({ day, start, end, reason = "schedule", dry = fal
       if (x.days[day]?.mode !== "live" || x.days[day]?.at === entry.at) x.days[day] = entry;   // a live day is written once, by its own run
       Object.assign(x, cursors);
       if (more) more(x);
-      const keep = Object.keys(x.days).sort().slice(-120);
+      const keep = Object.keys(x.days).sort().slice(hourly ? -840 : -120);
       x.days = Object.fromEntries(keep.map((k) => [k, x.days[k]]));
       return x;
     });
@@ -434,12 +489,13 @@ export async function dailyRun({ day, start, end, reason = "schedule", dry = fal
       // sent; dry inside what a live run would have left after the stakers, the bonuses and the burn
       const wouldSendWei = (dec.stakers.action === "send" ? dec.stakers.sendWei : 0n) + (dec.burn.action === "send" ? dec.burn.sendWei : 0n) +
         weiOfEth((entry.bonusPay?.skipped || []).reduce((s, x) => s + (Number(x.eth) || 0), 0));
-      await gasTopupStep({ day, entry, w, topLive, creditedWei: D1.creditedWei, balanceWei, reserveWei, owedWei, readFresh: topLive, spentWei: topLive ? 0n : wouldSendWei, save, deps });
+      await gasTopupStep({ day, entry, w, topLive, creditedWei: hourly ? G.creditedWei : D1.creditedWei, balanceWei, reserveWei, owedWei: owedWei + liqSavedWei, readFresh: topLive, spentWei: topLive ? 0n : wouldSendWei, save, deps, gasEnd: hourly ? end : null });
       await save(); return { mode: entry.mode, day: entry };
     }
     // live: each part is marked "sending" and its cursor moved BEFORE anything is broadcast, so a crash can never pay twice;
     // the day's 2x bonuses are written down as planned before notifyReward and booked on the wallets once it went through
-    const cursors = { ...(dec.stakers.settle ? { stakerFrom: end } : {}), ...(dec.burn.settle ? { burnFrom: end } : {}) };
+    const cursors = { ...(dec.stakers.settle ? { stakerFrom: end } : {}), ...(dec.burn.settle ? { burnFrom: end, ...(hourly ? { burnExtraWei: "0" } : {}) } : {}),
+      ...(hourly ? { liqFrom: end, liqSavedWei: String(liqSavedWei) } : {}) };
     await save(cursors);
     if (dec.stakers.action === "send") {
       if (split?.bonusWei > 0n) await bonus.planBonus(day, split, entry.at);
@@ -457,10 +513,20 @@ export async function dailyRun({ day, start, end, reason = "schedule", dry = fal
       .catch((e) => ({ at: Date.now(), error: String(e.shortMessage || e.message).slice(0, 200), sent: [], skipped: [] })));
     if (dec.burn.action === "send") await sendBurn(dec.burn.sendWei, entry.burn, day, deps.buybackAndBurn);
     // the free-gas top-up last, from what the creator wallet holds after all of the above (read back from the chain)
-    await gasTopupStep({ day, entry, w, topLive, creditedWei: D1.creditedWei, balanceWei, reserveWei, owedWei, readFresh: true, spentWei: 0n, save, deps });
+    await gasTopupStep({ day, entry, w, topLive, creditedWei: hourly ? G.creditedWei : D1.creditedWei, balanceWei, reserveWei, owedWei, readFresh: true, spentWei: 0n, save, deps, gasEnd: hourly ? end : null });
     await save();
     return { mode: entry.mode, day: entry };
   } finally { running = false; view = null; }
+}
+// what the Pons fee escrow holds for the creator wallet, claimed into it (the creator's own fees; the escrow pays only the
+// recipient). Under 0.0002 ETH it is left for a later hour.
+const ESCROW_IF = new Interface(["function balanceOf(address) view returns (uint256)", "function claim() returns (uint256)"]);
+async function claimEscrow(w) {
+  const waiting = BigInt(await rpc("robinhood", "eth_call", [{ to: ESCROW, data: ESCROW_IF.encodeFunctionData("balanceOf", [CREATOR]) }, "latest"]));
+  if (waiting < 2n * 10n ** 14n) return { waitingEth: r6(ethOf(waiting)), claimed: false };
+  const tx = await w.sendTransaction({ to: ESCROW, data: ESCROW_IF.encodeFunctionData("claim"), value: 0n, chainId: 4663 });
+  const rc = await tx.wait(1, 120_000);
+  return { waitingEth: r6(ethOf(waiting)), claimed: rc?.status === 1, hash: tx.hash };
 }
 async function sendStakers(w, contract, value, rec) {
   const data = new Interface(["function notifyReward() payable"]).encodeFunctionData("notifyReward");
@@ -513,7 +579,7 @@ const OPEN_GAS = ["sending", "unknown"];
  * run) it is also written to the ledger's gasTopups[day], once: a day already decided live is shown again, never re-sent.
  * readFresh: the creator wallet's balance and the bonuses it owes are read again now (after what this run sent).
  */
-async function gasTopupStep({ day, entry, w, topLive, creditedWei, balanceWei, reserveWei, owedWei, readFresh, spentWei, save, deps }) {
+async function gasTopupStep({ day, entry, w, topLive, creditedWei, balanceWei, reserveWei, owedWei, readFresh, spentWei, save, deps, gasEnd = null }) {
   const mode = gasTopupMode(), bps = gasTopupBps();
   const rec = { mode: mode === "off" ? "off" : topLive ? "live" : "dry", volumeBps: bps, creditedEth: r6(ethOf(creditedWei)), dueEth: r6(ethOf(gasTopupWei(creditedWei, bps))), at: entry.at };
   try {
@@ -521,7 +587,7 @@ async function gasTopupStep({ day, entry, w, topLive, creditedWei, balanceWei, r
     if (topLive && w) rec.recovered = await recoverGasTopups(w.provider, w.address).catch(() => 0);
     const done = (await store.readJson(LEDGER, LDEF)).gasTopups?.[day];
     if (done?.mode === "live") { entry.gasTopup = { ...done, again: true }; return; }
-    let sponsor = null;
+    let sponsor = null, sponsorBal = null;
     try {
       const a = "sponsorAddress" in deps ? deps.sponsorAddress : await (await import("./gas.mjs")).sponsorAddress();
       sponsor = a ? getAddress(a) : null;
@@ -529,16 +595,25 @@ async function gasTopupStep({ day, entry, w, topLive, creditedWei, balanceWei, r
     } catch { sponsor = null; }
     if (sponsor) {
       const sb = await (w ? w.provider.getBalance(sponsor) : rpc("robinhood", "eth_getBalance", [sponsor, "latest"])).then(BigInt).catch(() => null);
+      sponsorBal = sb;
       Object.assign(rec, { sponsor, sponsorBalanceEth: sb == null ? null : r6(ethOf(sb)) });
     }
     if (topLive && !w) { entry.gasTopup = await finalGas(day, { ...rec, status: "returned", returnedEth: rec.dueEth, sendEth: 0, reason: "Stays with the owner: the creator wallet key is not stored on the server." }, save); return; }
     const bal = readFresh && w ? BigInt(await w.provider.getBalance(w.address)) : BigInt(balanceWei);
-    const owed = readFresh ? await bonus.owedWei() : BigInt(owedWei || 0);
-    const d = decideGasTopup({ creditedWei, bps, sponsor, balanceWei: bal, reserveWei, owedWei: owed, spentWei });
+    const liqKeep = gasEnd != null ? BigInt((await store.readJson(LEDGER, LDEF)).liqSavedWei || 0) : 0n;
+    const owed = (readFresh ? await bonus.owedWei() : BigInt(owedWei || 0)) + (readFresh ? liqKeep : 0n);
+    const d = decideGasTopup({ creditedWei, bps, sponsor, balanceWei: bal, reserveWei, owedWei: owed, spentWei, sponsorBalanceWei: sponsorBal, hourly: gasEnd != null });
     Object.assign(rec, { action: d.action, sendEth: r6(ethOf(d.sendWei || 0n)), returnedEth: r6(ethOf(d.returnedWei || 0n)), reason: d.reason || null, ...(d.tooSmall ? { tooSmall: true } : {}),
-      status: d.action === "send" ? (topLive ? "sending" : "dry") : d.action === "return" ? "returned" : "none" });
+      status: d.action === "send" ? (topLive ? "sending" : "dry") : d.action === "toBurn" ? (topLive ? "toBurn" : "dry") : d.action === "return" ? (gasEnd != null ? "waiting" : "returned") : "none" });
     entry.gasTopup = rec;
     if (!topLive) return;                                       // dry: recorded in the day only
+    if (gasEnd != null) {
+      // hourly: a full gas wallet sends the hour's share to the burn; what could not be sent waits (its cursor stays)
+      if (d.action === "toBurn") { Object.assign(rec, { burnEth: r6(ethOf(d.burnWei)) }); entry.gasTopup = rec; await save({ gasFrom: gasEnd }, (x) => { x.burnExtraWei = String(BigInt(x.burnExtraWei || 0) + BigInt(d.burnWei)); putGas(x, day, rec); }); return; }
+      if (d.action === "none") { await save({ gasFrom: gasEnd }, (x) => putGas(x, day, rec)); return; }
+      if (d.action === "return") { Object.assign(rec, { returnedEth: 0, reason: (rec.reason || "").replace(/^Stays with the owner/, "Waits for the next hour") }); entry.gasTopup = rec; await save({}, (x) => putGas(x, day, rec)); return; }
+      await save({ gasFrom: gasEnd });
+    }
     if (d.action !== "send") { entry.gasTopup = await finalGas(day, rec, save); return; }
     await sendGasTopup(w, sponsor, d.sendWei, rec, reserveWei, () => save({}, (x) => putGas(x, day, rec)));
   } catch (e) {
@@ -551,7 +626,7 @@ async function gasTopupStep({ day, entry, w, topLive, creditedWei, balanceWei, r
 function putGas(x, day, rec) {
   x.gasTopups ||= {};
   x.gasTopups[day] = { ...rec, day };
-  const k = Object.keys(x.gasTopups).sort().slice(-120);
+  const k = Object.keys(x.gasTopups).sort().slice(everyHour() ? -840 : -120);
   x.gasTopups = Object.fromEntries(k.map((y) => [y, x.gasTopups[y]]));
 }
 async function finalGas(day, rec, save) { await save({}, (x) => putGas(x, day, rec)); return rec; }
@@ -666,10 +741,29 @@ async function weeklyDigest(monday) {
   await tell(digestText(days, monday));
 }
 let ticking = false;
+// hourly: from 5 minutes past each hour, the hour that ended (and only once credits are read up to its end)
+async function hourlyTick() {
+  const now = Date.now(), hs = Math.floor(now / HOUR) * HOUR;
+  if (now < hs + 5 * 60_000) return;
+  const start = hs - HOUR, key = hourKey(start);
+  if (await dayDone(key)) return;
+  const out = await dailyRun({ day: key, start, end: hs }).catch(async (e) => { console.warn("[feesplit] hour:", e.message); await failNote(key, e.message); return null; });
+  if (out?.waiting && now > hs + 50 * 60_000) await failNote(key, out.note);
+  const d = out?.day;
+  if (d && (d.stakers?.failed || d.burn?.failed)) await failNote(key, [d.stakers?.failed ? partLine("Stakers", d.stakers) : "", d.burn?.failed ? partLine("Burn", d.burn) : ""].filter(Boolean).join("\n"));
+  if (d?.gasTopup?.failed) await failNote(`${key}-gas`, `Free gas top-up: ${d.gasTopup.dueEth} ETH due, ${d.gasTopup.status}${d.gasTopup.reason ? ` (${d.gasTopup.reason})` : ""}`);
+  if (d?.claim?.error) await failNote(`${key}-claim`, `Escrow claim: ${d.claim.error}`);
+}
 async function dailyTick() {
   if (ticking || !store || modeOf() === "off") return;
   ticking = true;
   try {
+    if (everyHour()) {
+      await hourlyTick();
+      const now = Date.now(), today = dayStart(now);
+      if (new Date(now).getUTCDay() === 1 && now >= today + RUN_HOUR_UTC * HOUR) await weeklyDigest(today);
+      return;
+    }
     const now = Date.now(), today = dayStart(now);
     if (now < today + RUN_HOUR_UTC * HOUR) return;
     const day = dayKey(today - DAY);
@@ -715,7 +809,9 @@ export async function feeSplitView() {
       minUsdOld: bonus.activeMinUsdOld(), minUsdNew: bonus.activeMinUsdNew(), minUsdFrom: bonus.ACTIVE_V2_FROM, totals: await bonus.bonusTotals().catch(() => null) },
     tiers: TIERS.map((t) => ({ key: t.key, name: t.name, minMcUsd: t.minMc, stakersPctOfVolume: t.stakerBps / 100, burnPctOfVolume: t.burnBps / 100, stakersShareOfCreatorFees: t.stakerBps / CREATOR_BPS, burnShareOfCreatorFees: t.burnBps / CREATOR_BPS })),
     start: { block: st.startBlock, from: st.from },
-    schedule: { every: "day", hourUtc: RUN_HOUR_UTC, nextRunAt: nextRunAt(now), firstPayAt: firstPay, minSendEth: minSendEth(), firstPayDays: FIRST_PAY_DAYS },
+    schedule: everyHour() ? { every: "hour", minutePast: 5, nextRunAt: Math.floor(now / HOUR) * HOUR + HOUR + 5 * 60_000, minSendEth: minSendEth() }
+      : { every: "day", hourUtc: RUN_HOUR_UTC, nextRunAt: nextRunAt(now), firstPayAt: firstPay, minSendEth: minSendEth(), firstPayDays: FIRST_PAY_DAYS },
+    ...(everyHour() ? { split: SPLIT, liquidity: { savedEth: r6(ethOf(BigInt(led.liqSavedWei || 0))), status: "set aside until adding liquidity passes its fork test" }, gasCapEth: gasCapEth(), burnWaitingExtraEth: r6(ethOf(BigInt(led.burnExtraWei || 0))) } : {}),
     now: { hour: hourKey(now), mcUsd: cur.mc, mcHour: cur.hour, sampledThisHour: !!mc[hourKey(now)]?.median, readsThisHour: mc[hourKey(now)]?.n || 0, tier: { key: tier.key, name: tier.name, stakersPctOfVolume: tier.stakerBps / 100, burnPctOfVolume: tier.burnBps / 100 } },
     today: { start: today, ...sumView(todayA), stakersReceiveEth: paidNow(todayA.stakerWei), gasTopupEth: r6(ethOf(gasTopupWei(todayA.creditedWei))) },
     // free gas paid by creator fees (owner, 22 Nov 2026): line = the public sentence, true to GAS_TOPUP
@@ -758,6 +854,11 @@ export async function register(r, ctx) {
   r.post("/api/feesplit/run", async ({ req, body }) => {
     const s = await import("./auth.mjs").then((m) => m.getSession(req)).catch(() => null);
     if (!s || !admins().includes(lc(s.address))) throw new HttpError(403, "Admins only.");
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(String(body?.hour || ""))) {
+      const hs = hourStart(body.hour);
+      if (!(hs + HOUR <= Date.now())) throw new HttpError(400, "Only an hour that has ended can be run.");
+      return dailyRun({ day: body.hour, start: hs, end: hs + HOUR, reason: "admin", dry: body?.dry !== false });
+    }
     const today = dayStart(Date.now());
     const start = /^\d{4}-\d{2}-\d{2}$/.test(String(body?.day || "")) ? Date.parse(`${body.day}T00:00:00Z`) : today - DAY;
     if (!(start < today)) throw new HttpError(400, "Only a day that has ended can be run.");

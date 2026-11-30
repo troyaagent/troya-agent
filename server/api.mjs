@@ -80,6 +80,7 @@ const MODULES = [
   "./halitherses.mjs", // V11 F88 Halitherses: Troya Check graded against its own 24-hour results, in public (/api/proof/accuracy)
   "./themis.mjs",      // V11 F99 Themis (idea: Xivor70): one signed reply per coin from its Pons deployer or fee wallet (/api/themis)
   "./medon.mjs",       // V11 F100 Medon (idea: lynx_evo): follow a coin's dev wallet in Telegram (/dev), and /api/medon/:wallet
+  "./alcinous.mjs",    // V11 F96 Alcinous (idea: TSUdefi): screen an airdrop list; the send goes from the holder's wallet through Permit2
   "./axes.mjs",        // V11 F89 The Twelve Axes: twelve money and score rules checked against the live code at every start (/api/proof/axes)
   "./phoenix.mjs",     // V9 F57 Phoenix: lessons from every closed Arena trade and graded call, pattern stats, bot corrections (shadow unless PHOENIX_INJECT=1)
   "./seal.mjs",

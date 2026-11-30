@@ -43,6 +43,7 @@ const ROUTES = {
   "/snap": "/snap.html",
   "/oath": "/oath.html",
   "/themis": "/themis.html",
+  "/alcinous": "/alcinous.html",
   "/arena": "/arena.html",
   "/record": "/record.html",
   "/flywheel": "/flywheel.html",

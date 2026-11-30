@@ -62,6 +62,7 @@ async function postGuard(body) {
     const st = store ? await store.readJson("x-post-guard.json", { last: 0, texts: {} }).catch(() => ({ last: 0, texts: {} })) : { last: 0, texts: {} };
     const now = Date.now();
     for (const [k, at] of Object.entries(st.texts || {})) if (now - at > 86400_000) delete st.texts[k];
+    if ((st.lockedUntil || 0) > now) throw new HttpError(423, "X has the account locked: posting paused until it is unlocked (tried again every 30 minutes).");
     if (st.texts?.[key]) throw new HttpError(409, "The same text was posted on X in the last 24 hours: not posted again.");
     const wait = (st.last || 0) + MIN_GAP - now;
     if (wait > 0) await new Promise((res) => setTimeout(res, wait));
@@ -75,7 +76,18 @@ async function xApi(path, { token, method = "GET", body } = {}) {
   if (method === "POST" && path === "/2/tweets") await postGuard(body);
   const r = await fetch(API + path, { method, headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15000) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new HttpError(r.status === 429 ? 429 : 502, `X answered ${r.status}: ${j?.detail || j?.title || j?.errors?.[0]?.message || "error"}`);
+  if (!r.ok) {
+    const msg = `X answered ${r.status}: ${j?.detail || j?.title || j?.errors?.[0]?.message || "error"}`;
+    // a locked account: stop trying for 30 minutes instead of knocking on every mention (each try is one more
+    // "unusual" event on an account X is already watching)
+    if (r.status === 403 && /locked|suspended|restricted/i.test(msg) && store) {
+      const st = await store.readJson("x-post-guard.json", { last: 0, texts: {} }).catch(() => ({ last: 0, texts: {} }));
+      st.lockedUntil = Date.now() + 30 * 60_000; st.lockedWhy = msg.slice(0, 200);
+      await store.writeJson("x-post-guard.json", st).catch(() => {});
+      console.warn("[x] account locked by X: posting paused 30 minutes");
+    }
+    throw new HttpError(r.status === 429 ? 429 : 502, msg);
+  }
   return j;
 }
 async function tokenCall(params) {

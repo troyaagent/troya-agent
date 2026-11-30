@@ -365,6 +365,11 @@ export const TOOLS = [
     run: async (args, ctx) => { if (!ctx.address) throw new HttpError(401, "Filing a call needs your API token or a signed-in session."); return (await import("./registry.mjs")).fileCall(String(ctx.address).toLowerCase(), args); } },
   { name: "gate_check", tier: "read", description: "F23 Troya Gate API: a fresh Gate check for a Robinhood Chain coin at your trade size (route, price impact, depth, fees, simulated buy, test sell, transfer tax, plus The Assay's red and amber flags), signed by Troya's attestor so other agents can verify it. Free checks each day per wallet (more for $TROYA holders), then 0.05 USDG of credit per check; with no credit left it returns how to pay.", schema: S({ token: str("Token contract address"), amountEth: numS("Trade size in ETH (default 0.01)"), assay: { type: "boolean", description: "Include The Assay flags (default true)" } }, ["token"]),
     run: async ({ token, amountEth, assay }, ctx) => (await import("./gateapi.mjs")).paidCheck({ address: ctx.address, ip: ctx.ip, token, amountEth, assay }) },
+  // F78 Peisistratus (V11): Troya's limits inside any other agent. The host agent keeps its own keys; before it buys it asks
+  // this, and obeys the answer. Stateless: the agent sends its own limits and what it spent today.
+  { name: "guard_trade", tier: "read", description: "F78 Peisistratus, Troya's limits for any agent: before your agent buys a Robinhood Chain coin, send the coin, the trade size and your own limits (per trade, per day, already spent today, an optional allowlist of coins, strict to also refuse cautions). It runs a fresh Troya Gate check at that size and answers allow or block with every reason, signed by Troya's attestor. It never trades and never holds funds: your agent keeps its keys and obeys the answer.",
+    schema: S({ token: str("Token contract address"), amountEth: numS("Trade size in ETH"), maxEthPerTrade: numS("Your limit per trade in ETH (optional)"), maxEthPerDay: numS("Your limit per UTC day in ETH (optional)"), spentTodayEth: numS("ETH your agent already spent today (optional)"), allowTokens: { type: "array", items: { type: "string" }, description: "Only these coins may be bought (optional)" }, strict: { type: "boolean", description: "Also block when the Gate says caution (default false)" } }, ["token", "amountEth"]),
+    run: async (a, ctx) => guardTrade(a, ctx) },
   { name: "analyze_token_health", tier: "read", description: "Bytecode heuristics on Robinhood Chain: mint, pause, blacklist, fee setters, proxy and owner status, plus Pons curve and creator tax. Not an audit.", schema: S({ address: str("Token contract address") }, ["address"]),
     run: ({ address }) => tokenHealth(address) },
   { name: "quote_swap", tier: "read", description: "Quote a swap on Robinhood Chain (Pons curves, Uniswap v3/v4, and the other Robinhood Chain launchpads through KyberSwap). tokenIn/tokenOut: ETH, a symbol or an address. Runs Troya Gate on the result.", schema: S({ tokenIn: str("Default ETH"), tokenOut: str("Token to receive"), amountIn: numS("Amount of tokenIn"), slippagePct: numS("Default 1") }, ["tokenOut", "amountIn"]),
@@ -559,6 +564,29 @@ if (!toolByName("troya_check")) TOOLS.push({ name: "troya_check", tier: "read", 
   } });
 
 // run a tool for an identity; tiers enforced by the caller's context
+export async function guardTrade({ token, amountEth, maxEthPerTrade, maxEthPerDay, spentTodayEth = 0, allowTokens, strict = false }, ctx = {}) {
+  const amt = Number(amountEth), reasons = [];
+  if (!(amt > 0)) throw new HttpError(400, "amountEth must be above zero.");
+  const lcs = (x) => String(x || "").toLowerCase();
+  if (Number(maxEthPerTrade) > 0 && amt > Number(maxEthPerTrade)) reasons.push({ level: "block", code: "over_trade_limit", text: `${amt} ETH is over your ${Number(maxEthPerTrade)} ETH per-trade limit.` });
+  if (Number(maxEthPerDay) > 0 && (Number(spentTodayEth) || 0) + amt > Number(maxEthPerDay)) reasons.push({ level: "block", code: "over_day_limit", text: `${(Number(spentTodayEth) || 0) + amt} ETH today would pass your ${Number(maxEthPerDay)} ETH daily limit.` });
+  if (Array.isArray(allowTokens) && allowTokens.length && !allowTokens.map(lcs).includes(lcs(token))) reasons.push({ level: "block", code: "not_allowed", text: "This coin is not on your allowlist." });
+  let gate = null;
+  try {
+    gate = await (await import("./gateapi.mjs")).paidCheck({ address: ctx.address, ip: ctx.ip, token, amountEth: amt, assay: true });
+    const v = gate?.attested?.verdict;
+    for (const c of gate?.attested?.checks || []) if (c.status === "fail" || (strict && c.status === "warn")) reasons.push({ level: "block", code: `gate_${c.key}`, text: `Troya Gate ${c.key}: ${c.detail}` });
+    if (v === "fail" || v === "block") reasons.push({ level: "block", code: "gate_fail", text: `Troya Gate says ${v}: ${gate.attested.reason || "it would not pass"}.` });
+    else if (v === "caution") reasons.push({ level: strict ? "block" : "warn", code: "gate_caution", text: `Troya Gate says caution${gate.attested.reason ? `: ${gate.attested.reason}` : ""}.` });
+  } catch (e) {
+    reasons.push({ level: "block", code: e.status === 402 ? "gate_payment_required" : "gate_unavailable", text: e.status === 402 ? "The Gate check needs payment (free checks used up): no check, no buy." : `The Gate check could not run (${String(e.message).slice(0, 120)}): no check, no buy.` });
+  }
+  const verdict = reasons.some((r) => r.level === "block") ? "block" : "allow";
+  return { verdict, reasons, token, amountEth: amt, limits: { maxEthPerTrade: Number(maxEthPerTrade) || null, maxEthPerDay: Number(maxEthPerDay) || null, spentTodayEth: Number(spentTodayEth) || 0, allowTokens: allowTokens || null, strict: !!strict },
+    gate: gate ? { verdict: gate.attested?.verdict, checks: gate.attested?.checks, hash: gate.hash, signature: gate.signature, attestor: gate.attestor } : null,
+    note: "Troya's limits as a guard: your agent keeps its keys and obeys this answer. Nothing here trades or holds funds. A reading of the chain at this moment, not advice." };
+}
+
 export async function runTool(name, args = {}, ctx = {}) {
   const t = toolByName(name);
   if (!t) throw new HttpError(404, `Unknown tool "${untrusted(name, 40)}".`);

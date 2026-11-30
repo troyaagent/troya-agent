@@ -85,6 +85,33 @@ export const TIERS = everyHour() ? [
   { key: "mid", name: "$35k to $100k", minMc: 35_000, stakerBps: 50, burnBps: 0 },
   { key: "top", name: "$100k and up", minMc: 100_000, stakerBps: 100, burnBps: 10 },
 ];
+// The pocket wallet (owner, 30 Nov 2026; server/pocket.mjs). FEE_POCKET=live: the liquidity set aside and the 2x staker
+// bonuses owed are kept in their own wallet, so a withdrawal from the creator wallet can never take them. Each live hour
+// tops the pocket up from the creator wallet to what it owes plus POCKET_GAS_WEI for its own gas, pays the bonuses from it
+// and adds the liquidity from it; the creator wallet's room no longer counts what the pocket already holds. Off: as before.
+export const pocketMode = () => (process.env.FEE_POCKET === "live" ? "live" : "off");
+export const POCKET_GAS_WEI = 1_000_000_000_000_000n;   // 0.001 ETH
+const POCKET_MIN_SEND_WEI = 100_000_000_000_000n;        // 0.0001 ETH: smaller top-ups wait for the next hour
+const POCKET_RESERVE_WEI = 200_000_000_000_000n;          // 0.0002 ETH left for gas when the pocket pays bonuses
+async function pocketHeld(deps = {}) {
+  if (pocketMode() !== "live") return 0n;
+  const bal = deps.pocketBalanceWei != null ? BigInt(deps.pocketBalanceWei) : await (await import("./pocket.mjs")).pocketBalanceWei().catch(() => 0n);
+  return bal > POCKET_GAS_WEI ? bal - POCKET_GAS_WEI : 0n;
+}
+/** What the creator wallet must still keep for the bonuses owed and the liquidity set aside, after what the pocket holds. */
+export function creatorKeeps(owedWei, liqSavedWei, heldWei) {
+  const o = BigInt(owedWei || 0), l = BigInt(liqSavedWei || 0), h = BigInt(heldWei || 0);
+  const owed = o > h ? o - h : 0n, rest = h > o ? h - o : 0n;
+  return { owedWei: owed, liqSavedWei: l > rest ? l - rest : 0n };
+}
+/** How much the creator wallet sends the pocket now (0n when under the minimum or the creator cannot cover it). */
+export function pocketTopUp({ owedWei, liqSavedWei, pocketBalanceWei, creatorBalanceWei, reserveWei }) {
+  const target = BigInt(owedWei || 0) + BigInt(liqSavedWei || 0) + POCKET_GAS_WEI;
+  const need = target > BigInt(pocketBalanceWei || 0) ? target - BigInt(pocketBalanceWei || 0) : 0n;
+  if (need < POCKET_MIN_SEND_WEI) return 0n;
+  const room = BigInt(creatorBalanceWei || 0) > BigInt(reserveWei || 0) ? BigInt(creatorBalanceWei) - BigInt(reserveWei) : 0n;
+  return need <= room ? need : room >= POCKET_MIN_SEND_WEI ? room : 0n;
+}
 const LIQ_MIN_WEI = 4n * 10n ** 15n;          // 0.004 ETH: the liquidity set aside goes into the pool once it reaches this
 export const liqAddMode = () => (process.env.LIQ_ADD === "live" ? "live" : "off");
 const MIN_BURN_HOURLY_WEI = 5n * 10n ** 14n;  // 0.0005 ETH: the flywheel's smallest buyback (flywheel-auto.mjs buybackAndBurn)
@@ -449,7 +476,8 @@ export async function dailyRun({ day, start, end, reason = "schedule", dry = fal
     const balanceWei = w ? await w.provider.getBalance(w.address) : BigInt(await rpc("robinhood", "eth_getBalance", [CREATOR, "latest"]));
     const reserveWei = weiOfEth(reserveEth());
     const owedWei = await bonus.owedWei();                   // 2x bonuses booked and not sent yet: owed, so not room
-    const decide = (staked) => decideRun({ end, stakerWei: S.stakerWei, burnWei: B.burnWei + burnExtraWei, contractLive: c.live, deployedAt: c.deployedAt || 0, totalStakedRaw: staked || 0n, supplyRaw, targetPct: targetPct(), balanceWei, reserveWei, owedWei, liqSavedWei, hourly });
+    const heldWei = await pocketHeld(deps);                  // what the pocket wallet already holds for them (FEE_POCKET=live)
+    const decide = (staked) => decideRun({ end, stakerWei: S.stakerWei, burnWei: B.burnWei + burnExtraWei, contractLive: c.live, deployedAt: c.deployedAt || 0, totalStakedRaw: staked || 0n, supplyRaw, targetPct: targetPct(), balanceWei, reserveWei, ...creatorKeeps(owedWei, liqSavedWei, heldWei), hourly });
     let dec = decide(totalStakedRaw);
     // 2x for stakers who trade through Troya: the stakes at one block (the paid share follows that block's total), who is
     // active in the window that ends at this run's 01:00 UTC, then X for notifyReward and a bonus per active staker
@@ -512,7 +540,8 @@ export async function dailyRun({ day, start, end, reason = "schedule", dry = fal
       await save();
     }
     // the 2x bonuses due (accrued ≥ STAKE_MIN_SEND_ETH, this run's or older ones): before the burn, inside the reserve
-    entry.bonusPay = bonusPayView(await bonus.payDue({ signer: w, runDay, reserveWei, minSendWei: weiOfEth(minSendEth()) })
+    const pw = pocketMode() === "live" ? await pocketStep({ entry, w, reserveWei, deps }) : null;
+    entry.bonusPay = bonusPayView(await bonus.payDue({ signer: pw || w, runDay, reserveWei: pw ? POCKET_RESERVE_WEI : reserveWei, minSendWei: weiOfEth(minSendEth()) })
       .catch((e) => ({ at: Date.now(), error: String(e.shortMessage || e.message).slice(0, 200), sent: [], skipped: [] })));
     if (dec.burn.action === "send") {
       await sendBurn(dec.burn.sendWei, entry.burn, day, deps.buybackAndBurn);
@@ -535,12 +564,37 @@ export async function dailyRun({ day, start, end, reason = "schedule", dry = fal
 // after its fork test passed: tools/liq-fork-test.mjs). flywheel-auto.mjs addLockedLiquidity: half buys $TROYA through the
 // Gate, both halves go into one full-range position whose NFT is minted to 0x…dEaD. The set-aside is reduced only by what
 // left the wallet: all of it when the add went through, the buy half when only the buy did (that $TROYA waits in the wallet).
+// FEE_POCKET=live: the creator wallet sends the pocket what it is short of (the bonuses owed, the liquidity set aside and
+// 0.001 ETH for its gas), inside the creator's own gas reserve; returns the pocket's signer for the bonus payments.
+async function pocketStep({ entry, w, reserveWei, deps }) {
+  try {
+    const P = await import("./pocket.mjs");
+    const to = deps.pocketAddress || await P.pocketAddress();
+    if (!to || !w) { entry.pocket = { status: "skipped", reason: "No pocket wallet or no creator key." }; return null; }
+    const led = await store.readJson(LEDGER, LDEF);
+    const owed = await bonus.owedWei(), liq = BigInt(led.liqSavedWei || 0);
+    const pbal = deps.pocketBalanceWei != null ? BigInt(deps.pocketBalanceWei) : BigInt(await w.provider.getBalance(to));
+    const cbal = BigInt(await w.provider.getBalance(w.address));
+    const send = pocketTopUp({ owedWei: owed, liqSavedWei: liq, pocketBalanceWei: pbal, creatorBalanceWei: cbal, reserveWei });
+    entry.pocket = { address: to, balanceEth: r6(ethOf(pbal)), owesEth: r6(ethOf(owed + liq)), status: send > 0n ? "sending" : "ok" };
+    if (send > 0n) {
+      const tx = await w.sendTransaction({ to, value: send, chainId: 4663 });
+      const rc = await tx.wait(1, 120_000).catch(() => null);
+      Object.assign(entry.pocket, { status: rc?.status === 1 ? "sent" : "unknown", sentEth: r6(ethOf(send)), hash: tx.hash });
+    }
+    return deps.pocketSigner || await P.pocketSigner("bonus");
+  } catch (e) {
+    entry.pocket = { status: "failed", reason: String(e.shortMessage || e.message).slice(0, 160) };
+    return null;
+  }
+}
 async function liquidityStep({ day, entry, save, deps }) {
   const saved = BigInt((await store.readJson(LEDGER, LDEF)).liqSavedWei || 0);
   if (saved < LIQ_MIN_WEI) { if (entry.liquidity) entry.liquidity.add = { status: "waiting", reason: `Goes into the pool at 0.004 ETH (${r6(ethOf(saved))} set aside so far).` }; return; }
   const add = deps.addLiquidity || (await import("./flywheel-auto.mjs")).addLockedLiquidity;
   try {
-    const r = await add(ethOf(saved), { id: `liq-${day}` });
+    const payer = pocketMode() === "live" ? deps.pocketSigner || await (await import("./pocket.mjs")).pocketSigner("liquidity").catch(() => null) : null;
+    const r = await add(ethOf(saved), { id: `liq-${day}`, ...(payer ? { signer: payer } : {}) });
     const used = saved;
     entry.liquidity.add = { status: "sent", eth: r6(ethOf(used)), troya: Math.round(r.troya), buyHash: r.buyHash, lockHash: r.lockHash, liquidity: r.liquidity };
     await save({}, (x) => { x.liqSavedWei = String(BigInt(x.liqSavedWei || 0) - used); x.liqAddedWei = String(BigInt(x.liqAddedWei || 0) + used); x.liqLastLock = r.lockHash; });
@@ -637,7 +691,9 @@ async function gasTopupStep({ day, entry, w, topLive, creditedWei, balanceWei, r
     if (topLive && !w) { entry.gasTopup = await finalGas(day, { ...rec, status: "returned", returnedEth: rec.dueEth, sendEth: 0, reason: "Stays with the owner: the creator wallet key is not stored on the server." }, save); return; }
     const bal = readFresh && w ? BigInt(await w.provider.getBalance(w.address)) : BigInt(balanceWei);
     const liqKeep = gasEnd != null ? BigInt((await store.readJson(LEDGER, LDEF)).liqSavedWei || 0) : 0n;
-    const owed = (readFresh ? await bonus.owedWei() : BigInt(owedWei || 0)) + (readFresh ? liqKeep : 0n);
+    const owedAll = (readFresh ? await bonus.owedWei() : BigInt(owedWei || 0)) + (readFresh ? liqKeep : 0n);
+    const heldNow = readFresh ? await pocketHeld(deps) : 0n;
+    const owed = owedAll > heldNow ? owedAll - heldNow : 0n;
     const d = decideGasTopup({ creditedWei, bps, sponsor, balanceWei: bal, reserveWei, owedWei: owed, spentWei, sponsorBalanceWei: sponsorBal, hourly: gasEnd != null });
     Object.assign(rec, { action: d.action, sendEth: r6(ethOf(d.sendWei || 0n)), returnedEth: r6(ethOf(d.returnedWei || 0n)), reason: d.reason || null, ...(d.tooSmall ? { tooSmall: true } : {}),
       status: d.action === "send" ? (topLive ? "sending" : "dry") : d.action === "toBurn" ? (topLive ? "toBurn" : "dry") : d.action === "return" ? (gasEnd != null ? "waiting" : "returned") : "none" });
@@ -916,6 +972,13 @@ export async function pocketsView() {
   v.pending = { eth: r6(ethOf(pendingWei)), bonusEth: r6(ethOf(owed || 0n)), liquidityEth: r6(ethOf(BigInt(led.liqSavedWei || 0))), burnEth: r6(ethOf(BigInt(led.burnExtraWei || 0))),
     creatorEth: r6(ethOf(creatorWei)), short: creatorWei < needWei,
     line: creatorWei < needWei ? "Booked and not paid yet: these wait until the creator wallet on Robinhood Chain holds them again (new fees refill it every hour). Nothing is skipped." : null };
+  // the pocket wallet: where the liquidity set aside and the bonuses owed are kept once FEE_POCKET=live
+  try {
+    const P = await import("./pocket.mjs");
+    const a = await P.pocketAddress();
+    if (a) v.pocketWallet = { mode: pocketMode(), address: a, balanceEth: r6(ethOf(await P.pocketBalanceWei().catch(() => 0n))), explorer: `https://robinhoodchain.blockscout.com/address/${a}`,
+      line: pocketMode() === "live" ? "The liquidity set aside and the staker bonuses owed are kept here, apart from the creator wallet." : "Made, and switched on once it is funded." };
+  } catch { /* the view stands without it */ }
   pocketsMemo = { at: Date.now(), v };
   return v;
 }

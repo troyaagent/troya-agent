@@ -351,15 +351,21 @@ async function scan() {
     const cfg = await stakeConfig();
     if (!(await checked(cfg).catch(() => false))) return;
     let idx = await store.readJson(INDEX_FILE, {});
-    // v2 (30 Nov 2026) adds the Hearth age (hsince, pAge below), so an older index is read again from the deploy block
-    if (idx.contract !== cfg.contract || idx.v !== INDEX_V) idx = { v: INDEX_V, contract: cfg.contract, cursor: cfg.deployBlock ? cfg.deployBlock - 1 : null, accounts: {} };
+    const fresh = () => ({ v: INDEX_V, contract: cfg.contract, cursor: cfg.deployBlock ? cfg.deployBlock - 1 : null, accounts: {} });
+    if (idx.contract !== cfg.contract) idx = fresh();
+    // v2 (30 Nov 2026) adds the Hearth age (hsince, pAge below). An older index keeps serving the stats while a v2 copy is
+    // read again from the deploy block beside it (idx.rebuild); the copy takes its place once it reaches the head
+    let work = idx;
+    if (idx.v !== INDEX_V) work = idx.rebuild ||= fresh();
     const head = Number(BigInt(await rpc("robinhood", "eth_blockNumber", [])));
-    if (idx.cursor == null) idx.cursor = head - 1;     // no deploy block configured: from now on only
+    if (work.cursor == null) work.cursor = head - 1;   // no deploy block configured: from now on only
+    const t0 = Date.now();
     // several passes a run while catching up, so a rebuild after a version change ends in a run or two
     // (a node that allows less says so, e.g. "only 100000 are allowed": the span shrinks to that and the run goes on)
     let span = 270_000;   // what the official RPC has always answered here for this address-filtered query
-    for (let pass = 0; pass < 30 && idx.cursor < head; pass++) {
-    const from = idx.cursor + 1;
+    // at most 45 s a run, the progress saved after every pass, so a slow node never holds the scan (or loses its work)
+    for (let pass = 0; pass < 30 && work.cursor < head && Date.now() - t0 < 45_000; pass++) {
+    const from = work.cursor + 1;
     const to = Math.min(head, from + span - 1);
     let logs;
     try { logs = await rpc("robinhood", "eth_getLogs", [{ address: cfg.contract, topics: [Object.values(T)], fromBlock: hex(from), toBlock: hex(to) }], { timeoutMs: 30_000, only: CHAINS.robinhood.wide }); }
@@ -374,7 +380,7 @@ async function scan() {
       let ev;
       try { ev = IFACE.parseLog(l); } catch { continue; }
       const k = lc(ev.args.account);
-      const a = (idx.accounts[k] ||= { staked: "0", since: 0, pending: "0", unlockAt: 0, hsince: 0, pAge: 0 });
+      const a = (work.accounts[k] ||= { staked: "0", since: 0, pending: "0", unlockAt: 0, hsince: 0, pAge: 0 });
       hearth(a, ev, await blockTime(l));   // before the contract fields below change: it needs the state before this event
       // the activity feed: a wallet staking from nothing is a new staker (activity.mjs posts it once, by tx and log index)
       if (ev.name === "Staked") import("./activity.mjs").then((m) => m.emit("stake", { account: k, amount: ev.args.amount, staked: ev.args.staked, since: Number(ev.args.since), first: BigInt(a.staked || 0) === 0n && BigInt(a.pending || 0) === 0n, tx: l.transactionHash, logIndex: Number(l.logIndex) })).catch(() => {});
@@ -386,8 +392,10 @@ async function scan() {
         a.pending = ev.args.pending.toString(); a.unlockAt = Number(ev.args.unlockAt);
       } else if (ev.name === "Withdrawn") { a.pending = "0"; a.unlockAt = 0; }
     }
-    idx.cursor = to;
+    work.cursor = to;
+    await store.writeJson(INDEX_FILE, idx);
     }
+    if (work !== idx && work.cursor >= head) idx = work;   // the v2 copy is complete: it becomes the index
     idx.head = head;
     idx.scannedAt = Date.now();
     await store.writeJson(INDEX_FILE, idx);

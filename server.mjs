@@ -54,6 +54,7 @@ const ROUTES = {
   "/hephaestus": "/hephaestus.html",
   "/philoetius": "/philoetius.html",
   "/dodona": "/dodona.html",
+  "/cattle": "/cattle.html",
   "/arena": "/arena.html",
   "/record": "/record.html",
   "/flywheel": "/flywheel.html",
@@ -211,6 +212,9 @@ await initApi({ dataDir: process.env.DATA_DIR || join(HERE, "data"), root: HERE 
 async function serve(req, res) {
   const url = new URL(req.url, "http://x");
   if (url.pathname === "/.well-known/x402") url.pathname = "/api/gate/x402/well-known";   // x402 discovery (x402scan, Agent402)
+  // the Official MCP Registry proves troya.codes owns the codes.troya/* names with this public key (30 Nov 2026); the private
+  // key never leaves the team's machine
+  if (url.pathname === "/.well-known/mcp-registry-auth") { res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=300" }); res.end("v=MCPv1; k=ed25519; p=FznlbCj4PpqcSRwrDCQOoHqYa9olIyNWjvu5ebS+mk4=\n"); return; }
   // every claim on the site with its evidence, live (server/proof.mjs); read by checkers and agents from any origin
   if (url.pathname === "/proof.json") url.pathname = "/api/proof/claims";
   // V7 F38: the Troya Snap (MetaMask runs it with origin "null") and other bots call these cross-origin; no cookies are involved

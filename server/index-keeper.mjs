@@ -405,6 +405,24 @@ async function weightsView() {
     rule: "A change of weights is scheduled at least 48 hours ahead, announced, and can be cancelled before it activates. Weights must name only assets on the vault's allow-list and add up to 100%." };
 }
 
+/* ---------- F84 Eumaeus: a cost rule instead of a fixed minimum ---------- */
+// Eumaeus the swineherd kept Odysseus's herd in good order for twenty years with what little he had. A small vault had a
+// problem the fixed 0.005 ETH minimum could not see: at $200, a 4-point drift is a $8 trade, under the minimum, so the vault
+// sat off its targets for good. Eumaeus asks what a trade costs instead: the gas (gasUnits × the gas price now) plus the
+// pool's own fee on the trade. A trade goes ahead when that cost is at most maxCostBps (default 1%) of its value and it is
+// above a dust floor (default 0.0005 ETH). On Robinhood Chain the gas is tiny, so the floor lands near 0.001 ETH; a pool
+// whose fee alone is over the limit never qualifies. Everything else the vault enforces stays as it was: the move cap,
+// the cooldown, the median price band, Troya Gate on every buy and the simulation before signing.
+// INDEX_EUMAEUS=live makes the keeper trade with it; otherwise it runs beside the old rule and only says what it would do.
+export function costFloorWei({ gasPriceWei, gasUnits = 350_000n, feePpm = 3000, maxCostBps = 100, dustWei = 500_000_000_000_000n }) {
+  const gasWei = BigInt(gasUnits) * BigInt(gasPriceWei || 0n);
+  const room = BigInt(maxCostBps) * 100n - BigInt(feePpm);   // in ppm: what is left of the limit after the pool fee
+  if (room <= 0n) return null;                                 // the fee alone is over the limit
+  const byGas = (gasWei * 1_000_000n + room - 1n) / room;      // value at which gas + fee = maxCostBps of it
+  return byGas > BigInt(dustWei) ? byGas : BigInt(dustWei);
+}
+export const eumaeusMode = () => (process.env.INDEX_EUMAEUS === "live" ? "live" : "shadow");
+
 /* ---------- the keeper ---------- */
 async function log(entry) {
   const s = await store.readJson(STATE, {});
@@ -455,7 +473,22 @@ export async function keeperTick(deps = {}) {
     await activateDueWeights({ allowed, post: deps.post });
     const wt = await weights(allowed);
     if (!wt.ok) { out.rebalance = { action: "none", reason: `Refused: the active target weights are not usable (${wt.reason}).` }; await log({ kind: "weights", reason: out.rebalance.reason }); return out; }
-    const plan = planRebalance({ assets: d2.assets.map((a) => ({ ...a, sqrt: a.venue?.median })), targets: wt.targets, driftBps: wt.driftBps, maxMoveBps: d2.maxMoveBps, minTradeWei: wt.minTradeWei });
+    const priced = d2.assets.map((a) => ({ ...a, sqrt: a.venue?.median }));
+    const fixedPlan = planRebalance({ assets: priced, targets: wt.targets, driftBps: wt.driftBps, maxMoveBps: d2.maxMoveBps, minTradeWei: wt.minTradeWei });
+    // Eumaeus: the same plan with the cost floor of the pool the fixed plan would use (or the most expensive listed pool)
+    let plan = fixedPlan;
+    try {
+      const gasPriceWei = BigInt(await rpc("eth_gasPrice", []));
+      const venueFor = fixedPlan.venueId != null ? d2.venues[fixedPlan.venueId] : null;
+      const feePpm = venueFor ? venueFor.fee : Math.max(0, ...d2.venues.filter((v) => v.active).map((v) => v.fee || 0));
+      const floor = costFloorWei({ gasPriceWei, feePpm: Math.min(feePpm, 1_000_000) });
+      const ePlan = floor == null ? { action: "none", reason: "The pool's fee alone is over Eumaeus's 1% cost limit." } : planRebalance({ assets: priced, targets: wt.targets, driftBps: wt.driftBps, maxMoveBps: d2.maxMoveBps, minTradeWei: floor });
+      const s = await store.readJson(STATE, {});
+      s.eumaeus = { at: Date.now(), mode: eumaeusMode(), floorEth: floor != null ? Number(formatEther(floor)) : null, gasPriceGwei: Number(gasPriceWei) / 1e9, feePpm,
+        fixed: { action: fixedPlan.action, reason: fixedPlan.reason }, plan: { action: ePlan.action, reason: ePlan.reason, valueEth: ePlan.valueWei != null ? Number(formatEther(ePlan.valueWei)) : null } };
+      await store.writeJson(STATE, s);
+      if (eumaeusMode() === "live") plan = ePlan;
+    } catch (e) { out.eumaeusError = e.message; }
     out.rebalance = ser(plan);
     if (plan.action !== "trade") return out;
     const venue = d2.venues[plan.venueId];
@@ -480,6 +513,14 @@ export async function keeperTick(deps = {}) {
     return out;
   } catch (e) {
     out.error = e.shortMessage || e.message;
+    // a revert from the vault: name the rule that refused it (OutputTooLow, CooldownActive, MoveTooLarge…), not just "reverted"
+    const data = e.data || e.info?.error?.data || e.error?.data;
+    if (typeof data === "string" && data.length >= 10) {
+      try { const pe = V.parseError(data); if (pe) out.error = `${out.error}: ${pe.name}(${pe.args.map((a) => String(a)).join(", ")})`; } catch { out.error = `${out.error} (${data.slice(0, 10)})`; }
+    }
+    // Uniswap's "SPL": the pool's price is already past the vault's median band in the direction of the trade, so the vault
+    // will not buy or sell there yet; the next pass tries again once the price is back inside the band
+    if (/\bSPL\b/.test(out.error)) out.error = "Waiting: the pool's price is outside the vault's median price band (Uniswap SPL), so the vault will not trade at it yet. The next pass tries again.";
     await log({ kind: "error", reason: out.error }).catch(() => {});
     return out;
   } finally {
@@ -591,7 +632,8 @@ export async function indexView() {
         mgmtPctPerYear: d.mgmtFeeBps / 100, mgmtRecipient: d.mgmtFeeRecipient, lastAccrual: d.lastAccrual, maxDepositPct: 2, maxMgmtPctPerYear: 2 },
       rules: { maxMovePct: d.maxMoveBps / 100, cooldownHours: d.cooldown / 3600, timelockHours: 48, nextRebalanceAt: d.nextAt, lastRebalanceAt: d.lastAt },
       paused: { deposits: d.depositsPaused, rebalances: d.rebalancesPaused }, ethOnly: d.assets.every((a) => lc(a.address) === lc(ETH) || a.holding === 0n),
-      keeper: { ...keeper, onChain: d.keeper, matches: !!keeperAddr && lc(d.keeper) === lc(keeperAddr) },
+      keeper: { ...keeper, onChain: d.keeper, matches: !!keeperAddr && lc(d.keeper) === lc(keeperAddr), lastPass: s.lastPass || null },
+      eumaeus: s.eumaeus ? { ...s.eumaeus, mode: eumaeusMode(), rule: "A trade goes ahead when gas plus the pool's fee is at most 1% of its value and it is above 0.0005 ETH, instead of a fixed 0.005 ETH minimum." } : { mode: eumaeusMode(), note: "Eumaeus reads the vault on the keeper's next run." },
       lastRebalance: lastReb ? { tx: lastReb.tx, link: `${EXPLORER}/tx/${lastReb.tx}`, block: lastReb.block, assetIn: SYMBOL[lc(lastReb.assetIn)] || lastReb.assetIn, assetOut: SYMBOL[lc(lastReb.assetOut)] || lastReb.assetOut } : (s.lastRebalance || null),
       pending, recent: events.slice(-12).reverse().map((e) => ({ name: e.name, tx: e.tx, block: e.block, text: e.text || null })),
       zapVenues: rows.map((r) => r.venueId ?? 0), targets: wt.targets, driftPct: wt.driftBps / 100, weights: await weightsView(),
@@ -644,6 +686,13 @@ export async function register(r, ctx) {
     setInterval(() => scanEvents().catch((e) => console.warn("[index-keeper] events", e.message)), 5 * 60_000).unref?.();
     setTimeout(() => scanEvents().catch(() => {}), 60_000).unref?.();
     setInterval(() => activateDueWeights().catch((e) => console.warn("[index-keeper] weights", e.message)), 5 * 60_000).unref?.();
-    if (c.enabled) setInterval(() => keeperTick().then((x) => x.error && console.warn("[index-keeper]", x.error)), c.everyMin * 60_000).unref?.();
+    // every pass leaves its outcome in the state (why it stopped, or what it did), shown on /api/index as keeper.lastPass
+    const pass = () => keeperTick().then(async (x) => {
+      if (x.error) console.warn("[index-keeper]", x.error);
+      const s = await store.readJson(STATE, {});
+      s.lastPass = { at: Date.now(), skipped: x.skipped || null, error: x.error || null, poked: x.poked || null, rebalance: x.rebalance ? { action: x.rebalance.action, reason: x.rebalance.reason || null } : null, eumaeusError: x.eumaeusError || null };
+      await store.writeJson(STATE, s);
+    }).catch((e) => console.warn("[index-keeper] pass", e.message));
+    if (c.enabled) { setTimeout(pass, 90_000).unref?.(); setInterval(pass, c.everyMin * 60_000).unref?.(); }
   }
 }

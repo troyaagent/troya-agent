@@ -188,6 +188,9 @@ export async function mount(view, ctx = {}) {
         h("span", {}, "Caps"), h("span", {}, `${amt(d.caps.total)} TIDX total, ${amt(d.caps.wallet)} per wallet`),
         h("span", {}, "Rebalance"), h("span", {}, `at most ${d.rules.maxMovePct}% per move, every ${d.rules.cooldownHours} h`),
         h("span", {}, "Last rebalance"), h("span", {}, d.lastRebalance?.tx ? txLink(d.lastRebalance.tx, `${d.lastRebalance.assetIn || ""} → ${d.lastRebalance.assetOut || ""}`) : firstTradeNote(d)),
+        // F84 Eumaeus: the cost rule beside the fixed minimum, and what it would do now
+        ...(d.eumaeus?.plan ? [h("span", {}, "Eumaeus"), h("span", {}, `${d.eumaeus.mode === "live" ? "trades" : "would trade"} from ${d.eumaeus.floorEth != null ? d.eumaeus.floorEth.toFixed(4) : "–"} ETH (gas + pool fee ≤ 1%) · `,
+          d.eumaeus.plan.action === "trade" ? `now: ${d.eumaeus.plan.reason}` : `now: ${d.eumaeus.plan.reason}`, d.eumaeus.mode !== "live" ? " (beside the 0.005 ETH rule until it is switched on)" : "")] : []),
         h("span", {}, "Status"), h("span", {}, d.paused.deposits ? "new deposits paused" : "deposits open", " · ", d.paused.rebalances ? "rebalances paused" : "rebalances running", " · withdrawals always open")));
   }
 

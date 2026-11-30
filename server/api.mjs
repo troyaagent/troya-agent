@@ -84,6 +84,7 @@ const MODULES = [
   "./demodocus.mjs",   // V11 F95 Demodocus: Troya Today, one daily edition of Robinhood Chain written from data (/api/today)
   "./routerkeeper.mjs", // TroyaFeeRouter keeper: one poke() an hour from the gas sponsor so the router has its price reads (/api/fee-router)
   "./agora.mjs",       // V11 F94 Agora: holders choose what ships next, one signed vote per wallet per week, weighted by $TROYA held (/api/agora)
+  "./cattle.mjs",      // V11 F77 Cattle of the Sun: rules vaults on chain (principal, loss breaker, price guard), factory 0xd7BC…6ECA (/api/cattle)
   "./dodona.mjs",      // V11 F101 Dodona, first round: daily price forecasts for reputation, Brier-graded against Chainlink (/api/dodona)
   "./philoetius.mjs",  // V11 F73 Philoetius: revoke now, and guards (zero-value permits) sent for you when a spender turns dangerous (/api/philoetius)
   "./hephaestus.mjs",  // V11 F93 Hephaestus: a coin's transfer rules run through simulated cases, the owner's switches tried (/api/hephaestus/:token)
@@ -121,6 +122,7 @@ const MODULES = [
   "./chat.mjs",        // community chat in the app (community request, 21 Nov): public to read, wallet sign-in to post, same guard as the TG group
   "./profile.mjs",     // profiles (community request, 21 Nov): username, bio, avatar, banner per wallet; shown on Portfolio, #/u/<name> and in the chat
   "./stake.mjs",       // $TROYA staking (21 Nov): tiers from TroyaStake on chain and the perks behind them; read-only, off until a contract is set
+  "./pocket.mjs",      // the pocket wallet (30 Nov 2026): liquidity set aside, staker bonuses owed and carried burns, kept apart from the creator wallet (/api/pocket)
   "./feesplit.mjs",    // $TROYA fee split (21 Nov): creator fees split by the hourly market cap (stakers, burn, owner); sent weekly by payouts.mjs (STAKE_REWARDS)
   "./atlas.mjs",       // V9 F49 Swift: one buy box, every venue Troya reaches quoted at once (Troya Atlas), ranked after fees and gas
   "./heel.mjs",        // V9 F47 Heel: paste a coin, dev or agent → its one weak spot in a sentence, with on-chain evidence and a Guard

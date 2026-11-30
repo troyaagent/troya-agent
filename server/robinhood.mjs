@@ -238,7 +238,10 @@ function ordered(chain) {
 }
 // an answer that means "not here, ask another node": a log range this upstream refuses (Chainstack: 10,000 blocks; a free
 // mirror: 100 blocks, "ranges over 100 blocks are not supported on free plan"), or a node over its quota
-const TRY_NEXT = /block range|range limit|too many blocks|more than \d+ (blocks|results)|ranges? over [0-9]+ blocks|not supported on (the )?free (plan|tier)|freetier|limit exceeded|quota|credits/i;
+const TRY_NEXT = /block range|range limit|too many blocks|more than \d+ (blocks|results)|ranges? over [0-9]+ blocks|not supported on (the )?free (plan|tier)|freetier|limit exceeded|quota|credits|free plan|upgrade to (a )?paid|too many requests|rate limit/i;
+// a free node that answers "Request timeout on the free plan" (dRPC, 30 Nov 2026) is out of its share for now: it rests 10
+// minutes, so the index keeper, the buy bot, staking and Sentry stop failing on it and go to the next node at once
+const RESTS_A_WHILE = /free plan|upgrade to (a )?paid/i;
 // Chainstack saver (owner, 30 Nov 2026): the Growth plan's 20M Request Units ran out on 29 Nov, ten days into the period,
 // and extra usage is billed per million, so background work no longer starts on the paid node. RPC_CS_SAVER=0 turns it off.
 const CS_SAVER = process.env.RPC_CS_SAVER !== "0";
@@ -257,6 +260,7 @@ async function forward(chain, payload, { noRetry = false, timeoutMs = Number(pro
     try {
       const r = await post(url, payload, timeoutMs, { ...opts, hasNext: i < urls.length - 1 });
       if (r?.error && /quota|credits|request units/i.test(String(r.error.message || ""))) { restUntil.set(url, Date.now() + 3600_000); lastErr = Object.assign(new Error(r.error.message), { quota: true }); continue; }
+      if (r?.error && RESTS_A_WHILE.test(String(r.error.message || ""))) restUntil.set(url, Date.now() + 600_000);
       if (r?.error && i < urls.length - 1 && TRY_NEXT.test(String(r.error.message || ""))) { lastErr = new Error(r.error.message); continue; }
       return r;
     }

@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troya Agent | Cattle of the Sun</title>
+<meta name="description" content="Cattle of the Sun: your own vault on Robinhood Chain where an agent trades under three rules the contract enforces: a principal, a loss breaker and a Chainlink price guard.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Troya Agent">
+<meta property="og:title" content="Cattle of the Sun: three rules on chain">
+<meta property="og:description" content="Rules an agent cannot break, because the contract will not let it.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@Troyaagent">
+<link rel="canonical" href="https://troya.codes/cattle">
+<meta property="og:url" content="https://troya.codes/cattle">
+<meta property="og:image" content="https://troya.codes/og.png?v=2">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Troya Agent: every token opened at the gate before you sign">
+<meta name="twitter:image" content="https://troya.codes/og.png?v=2">
+<meta name="theme-color" content="#0d0c0b">
+<link rel="icon" href="/img/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="/img/favicon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+<link rel="preload" href="/fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/site.css">
+<link rel="preload" href="/home/fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/home/pages.css">
+<link rel="stylesheet" href="/css/buybar.css">
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js"}}</script>
+<script src="/config.js"></script>
+<script src="/js/i18n.js"></script>
+</head>
+<body class="site pn">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="pn-nav" data-pn-nav>
+  <a class="pn-logo" href="/" aria-label="Troya Agent home"><span>Troya</span><b>Agent</b><small>MMXXVI</small></a>
+  <div class="pn-r">
+    <nav class="bb-soc" aria-label="Troya elsewhere"><a class="bb-com" href="/proof">Proof</a><a class="bb-com" href="/roadmap">Roadmap</a><a class="bb-com" href="/community">Community</a><a class="bb-com" href="/stake">Stake</a><a href="https://x.com/Troyaagent" target="_blank" rel="noopener" aria-label="Troya on X" title="X"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a><a href="https://t.me/troyaagent" target="_blank" rel="noopener" aria-label="Troya on Telegram" title="Telegram"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg></a><a href="https://github.com/troyaagent/troya-agent" target="_blank" rel="noopener" aria-label="Troya on GitHub" title="GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg></a></nav>
+    <div class="bb-buy" data-bb><button class="bb-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="bb-menu" data-bb-btn><img src="/img/logo-3d-128.png" alt="" width="24" height="24">Buy <span class="bb-t">$TROYA</span><svg class="bb-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></button><div class="bb-menu" id="bb-menu" hidden data-bb-menu><a class="bb-i bb-main" href="/agent/#/swap?out=0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="/agent/#/swap?out={ca}"><img src="/img/logo-3d-128.png" alt="" width="36" height="36"><span><b>Troya Swap</b><small>Our own desk. The Gate checks $TROYA first, then Troya routes the best price on Robinhood Chain.</small></span><em>Best</em></a><a class="bb-i" href="https://ponsfamily.com/launchpad/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://ponsfamily.com/launchpad/{ca}" target="_blank" rel="noopener"><img src="/img/logos/pons.svg" alt="" width="36" height="36"><span><b>Pons</b><small>The launchpad where $TROYA started</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><a class="bb-i" href="https://fomo.family/tokens/robinhood/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://fomo.family/tokens/robinhood/{ca}" target="_blank" rel="noopener"><img src="/img/logos/fomo.png" alt="" width="36" height="36"><span><b>Fomo</b><small>The social trading app, on web and phone</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><a class="bb-i" href="https://dexscreener.com/robinhood/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://dexscreener.com/robinhood/{ca}" target="_blank" rel="noopener"><img src="/img/logos/dexscreener.png" alt="" width="36" height="36"><span><b>DexScreener</b><small>Live chart, pools and trades</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><button class="bb-ca" type="button" data-bb-ca><span>CA</span><code data-bb-ca-full>0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074</code><b>Copy</b></button></div></div>
+    <a class="pn-pill" href="/agent">Open app</a>
+    <button class="pn-burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="pn-menu" data-pn-burger><i></i><i></i></button>
+  </div>
+</header>
+<nav class="pn-menu" id="pn-menu" aria-label="Site" data-pn-menu></nav>
+
+<main id="main">
+  <section class="page-hero" aria-labelledby="ph">
+    <canvas class="rain" data-rain aria-hidden="true"></canvas>
+    <span class="eyebrow"><i class="dot"></i>Agents · Cattle of the Sun</span>
+    <h1 id="ph" class="words" data-words>Three rules on chain</h1>
+    <p class="lead rv">Your own vault on Robinhood Chain, with your Agent Wallet as the agent and three rules the contract itself enforces, so no server, key or prompt can break them. You can take everything out at any time; the agent can only trade.</p>
+  </section>
+  <section class="ip" aria-labelledby="r-h">
+    <div class="eyebrow-line"><span>The rules</span></div>
+    <h2 id="r-h" class="h2">What the contract will not allow</h2>
+    <ol class="c-list">
+      <li><b>The principal.</b> After every trade, the vault's value priced by Chainlink must stay at or above the amount you set. A trade that would take it lower reverts.</li>
+      <li><b>The loss breaker.</b> When the value falls more than the share you set below its high-water mark, the vault freezes. The agent cannot trade until you unfreeze it.</li>
+      <li><b>The price guard.</b> A trade that fills worse than the Chainlink price minus the slippage you allow reverts, so a bad route, a sandwich or a router that sends the coins elsewhere fails.</li>
+    </ol>
+    <p class="c-small" data-c-factory>Factory: loading…</p>
+  </section>
+  <section class="ip" aria-labelledby="v-h">
+    <div class="eyebrow-line"><span>Your vault</span></div>
+    <h2 id="v-h" class="h2">Make or manage yours</h2>
+    <p class="oath-act"><button class="pn-pill" type="button" data-c-connect>Connect your wallet</button><span class="oath-out" data-c-who></span></p>
+    <div data-c-vaults></div>
+    <div class="c-card" data-c-create hidden>
+      <b>New rules vault</b>
+      <div class="c-grid">
+        <label>Agent (your Agent Wallet)<input class="oath-in" data-c-agent placeholder="0x… Agent → Wallet in the app" autocomplete="off" spellcheck="false"></label>
+        <label>Principal, USD<input class="oath-in" data-c-principal type="number" min="0" step="1" value="0"></label>
+        <label>Loss breaker, % below the high<input class="oath-in" data-c-dd type="number" min="1" max="90" step="1" value="20"></label>
+        <label>Price guard, % slippage allowed<input class="oath-in" data-c-slip type="number" min="0.1" max="10" step="0.1" value="1"></label>
+      </div>
+      <span class="c-small">Assets beside ETH (each with its Chainlink feed):</span>
+      <div class="c-assets" data-c-assets></div>
+      <p class="oath-act"><button class="pn-pill" type="button" data-c-make>Make my vault</button><span class="oath-out" data-c-makeout></span></p>
+    </div>
+  </section>
+</main>
+
+<footer class="pn-foot" data-pn-foot></footer>
+<div class="toasts" aria-live="polite" data-toasts></div>
+<style>
+  .c-small { display: block; color: var(--fg-2, #a9a39a); font-size: 13px; max-width: 760px; overflow-wrap: anywhere; margin-top: 6px; }
+  .c-card { border: 1px solid var(--line, rgba(255,255,255,.1)); border-radius: 14px; padding: 14px 16px; margin: 12px 0; font-size: 14px; overflow-wrap: anywhere; }
+  .c-list { margin: 0; padding-left: 20px; line-height: 1.6; max-width: 760px; font-size: 14px; }
+  .c-list li { margin-bottom: 6px; }
+  .c-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 10px 0; }
+  .c-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--fg-2, #a9a39a); }
+  .c-grid .oath-in { width: 100%; box-sizing: border-box; }
+  .c-assets { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; font-size: 13px; }
+  .c-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+  .c-ok { color: #4fd18b; } .c-bad { color: #ff6b6b; }
+</style>
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const SCAN = "https://robinhoodchain.blockscout.com";
+const usd = (n) => (n == null ? "–" : "$" + Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 }));
+let me = null, info = null;
+async function onRobinhood(eth) {
+  try { await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0x1237" }] }); }
+  catch (e) { if (e?.code !== 4902) throw e; await eth.request({ method: "wallet_addEthereumChain", params: [{ chainId: "0x1237", chainName: "Robinhood Chain", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: ["https://rpc.mainnet.chain.robinhood.com"], blockExplorerUrls: [SCAN] }] }); }
+}
+async function receipt(eth, hash) { for (let i = 0; i < 90; i++) { const r = await eth.request({ method: "eth_getTransactionReceipt", params: [hash] }).catch(() => null); if (r) return r; await new Promise((x) => setTimeout(x, 2000)); } return null; }
+async function send(tx, msg) {
+  const eth = window.ethereum;
+  try {
+    await onRobinhood(eth);
+    msg.textContent = "Confirm in your wallet.";
+    const hash = await eth.request({ method: "eth_sendTransaction", params: [{ from: me, to: tx.to, data: tx.data || "0x", value: tx.value || "0x0" }] });
+    msg.textContent = "Waiting for the chain…";
+    const r = await receipt(eth, hash);
+    msg.innerHTML = r && r.status === "0x1" ? `Done. <a class="link" href="${SCAN}/tx/${esc(hash)}" target="_blank" rel="noopener">tx</a>` : `It did not go through. <a class="link" href="${SCAN}/tx/${esc(hash)}" target="_blank" rel="noopener">tx</a>`;
+    if (r && r.status === "0x1") setTimeout(loadMine, 2500);
+  } catch (e) { msg.textContent = e?.message ? e.message.slice(0, 160) : "Cancelled."; }
+}
+const build = (body) => fetch("/api/cattle/build", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+async function loadInfo() {
+  info = await fetch("/api/cattle").then((r) => r.json()).catch(() => null);
+  if (!info) return;
+  $("[data-c-factory]").innerHTML = `Factory <a class="link" href="${esc(info.factoryExplorer)}" target="_blank" rel="noopener">${esc(info.factory.slice(0, 10))}…</a>, source verified on Blockscout. Trades go through KyberSwap's router. ${esc(info.note)}`;
+  $("[data-c-assets]").innerHTML = info.assets.filter((a) => a.symbol !== "ETH").map((a) => `<label><input type="checkbox" value="${esc(a.symbol)}" ${["NVDA", "SPY", "TSLA"].includes(a.symbol) ? "checked" : ""}> ${esc(a.symbol)}</label>`).join("");
+}
+async function loadMine() {
+  if (!me) return;
+  const d = await fetch(`/api/cattle/${me}`).then((r) => r.json()).catch(() => null);
+  const box = $("[data-c-vaults]");
+  $("[data-c-create]").hidden = false;
+  if (!d || d.error) { box.innerHTML = `<p class="c-card">${esc(d?.error || "Could not read your vaults right now.")}</p>`; return; }
+  box.innerHTML = d.vaults.map((v, i) => v.error ? `<p class="c-card">${esc(v.error)}</p>` : `<div class="c-card"><b>Vault <a class="link" href="${esc(v.explorer)}" target="_blank" rel="noopener">${esc(v.vault.slice(0, 10))}…</a></b> · ${v.frozen ? '<span class="c-bad">frozen</span>' : '<span class="c-ok">trading allowed</span>'}
+      <span class="c-small">Value ${usd(v.navUsd)} · principal ${usd(v.principalUsd)} · high ${usd(v.highWaterUsd)} · freezes under ${usd(v.breakerAtUsd)} (${v.maxDrawdownPct}% breaker) · price guard ${v.maxSlippagePct}%</span>
+      <span class="c-small">Agent ${esc(v.agent)} · assets ${esc(v.assets.map((a) => a.symbol).join(", "))}</span>
+      <div class="c-btns"><input class="oath-in" data-c-dep="${i}" type="number" min="0" step="0.001" placeholder="ETH" style="width:110px"><button class="pn-pill" type="button" data-c-deposit="${i}">Deposit ETH</button>
+        <button class="pn-pill" type="button" data-c-out="${i}">Withdraw all ETH</button>${v.frozen ? `<button class="pn-pill" type="button" data-c-unfreeze="${i}">Unfreeze</button>` : `<button class="pn-pill" type="button" data-c-freeze="${i}">Freeze now</button>`}<span class="oath-out" data-c-msg="${i}"></span></div></div>`).join("")
+    || `<p class="c-small">No vault yet from ${esc(me.slice(0, 8))}…: make one below.</p>`;
+  d.vaults.forEach((v, i) => {
+    const msg = () => box.querySelector(`[data-c-msg="${i}"]`);
+    box.querySelector(`[data-c-deposit="${i}"]`)?.addEventListener("click", () => { const eth = Number(box.querySelector(`[data-c-dep="${i}"]`).value); if (!(eth > 0)) { msg().textContent = "Type an amount of ETH."; return; } send({ to: v.vault, value: "0x" + BigInt(Math.round(eth * 1e18)).toString(16) }, msg()); });
+    box.querySelector(`[data-c-out="${i}"]`)?.addEventListener("click", async () => { const bal = await window.ethereum.request({ method: "eth_getBalance", params: [v.vault, "latest"] }); const tx = await build({ action: "withdraw", vault: v.vault, asset: "0x0000000000000000000000000000000000000000", amount: BigInt(bal).toString(), to: me }); if (tx.error) { msg().textContent = tx.error; return; } send(tx, msg()); });
+    for (const act of ["freeze", "unfreeze"]) box.querySelector(`[data-c-${act}="${i}"]`)?.addEventListener("click", async () => { const tx = await build({ action: act, vault: v.vault }); if (tx.error) { msg().textContent = tx.error; return; } send(tx, msg()); });
+  });
+}
+$("[data-c-connect]").addEventListener("click", async () => {
+  try { const eth = window.ethereum; if (!eth) throw new Error("Open this page in a wallet browser or with a wallet extension."); [me] = await eth.request({ method: "eth_requestAccounts" }); $("[data-c-who]").textContent = `Connected ${me.slice(0, 8)}…`; loadMine();
+    const aw = await fetch("/api/agent-wallet", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).catch(() => null); if (aw?.address) $("[data-c-agent]").value = aw.address; }
+  catch (e) { $("[data-c-who]").textContent = e?.message || "Cancelled."; }
+});
+$("[data-c-make]").addEventListener("click", async () => {
+  const out = $("[data-c-makeout]");
+  const assets = [...document.querySelectorAll("[data-c-assets] input:checked")].map((x) => x.value);
+  const tx = await build({ action: "create", agent: $("[data-c-agent]").value.trim(), assets, principalUsd: $("[data-c-principal]").value, drawdownPct: $("[data-c-dd]").value, slippagePct: $("[data-c-slip]").value });
+  if (tx.error) { out.textContent = tx.error; return; }
+  out.textContent = tx.summary;
+  send(tx, out);
+});
+loadInfo();
+</script>
+<script type="module" src="/js/site.js"></script>
+<script type="module" src="/home/pages.js"></script>
+<script src="/js/buybar.js" defer></script>
+<script src="/home/rain.js" defer></script>
+</body>
+</html>

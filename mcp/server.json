@@ -1,0 +1,19 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "codes.troya/troya-agent",
+  "title": "Troya Agent",
+  "description": "Robinhood Chain checks before you trade: Troya Gate, Troya Check scores, prices, wallets and limits.",
+  "version": "1.0.0",
+  "websiteUrl": "https://troya.codes/api-and-mcp",
+  "repository": {
+    "url": "https://github.com/troyaagent/troya-agent",
+    "source": "github",
+    "subfolder": "mcp"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://troya.codes/mcp"
+    }
+  ]
+}

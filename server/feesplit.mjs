@@ -899,8 +899,8 @@ export async function pocketsView() {
       { key: "gas", name: "Free gas", pct: SPLIT.gas, dueEth: share(SPLIT.gas), sentEth: sum((d) => (d.gasTopup?.status === "sent" ? d.gasTopup.sentEth : 0)),
         toBurnEth: sum((d) => (d.gasTopup?.status === "toBurn" ? d.gasTopup.burnEth : 0)), where: `The gas wallet that pays holders' free swaps; while it holds ${gasCapEth()} ETH or more, this share goes to the burn`,
         lastTx: tx(last((d) => (d.gasTopup?.status === "sent" ? d.gasTopup.hash : null))) },
-      { key: "operations", name: "Operations", pct: SPLIT.operations, dueEth: share(SPLIT.operations), where: "Servers, data, audits: stays in the creator wallet", lastTx: null },
-      { key: "team", name: "Team", pct: SPLIT.team, dueEth: share(SPLIT.team), where: "Stays in the creator wallet", lastTx: null },
+      { key: "operations", name: "Operations", pct: SPLIT.operations, dueEth: share(SPLIT.operations), where: "The team's share for servers, data and audits", lastTx: null },
+      { key: "team", name: "Team", pct: SPLIT.team, dueEth: share(SPLIT.team), where: "The team's share", lastTx: null },
     ],
     hours: runs.slice(-24).reverse().map((d) => ({ hour: d.day, start: d.start, feesEth: d.stats?.creditedEth ?? 0, mode: d.mode,
       stakers: { status: d.stakers?.status, eth: d.stakers?.status === "sent" ? d.stakers.notifyEth ?? d.stakers.sentEth : 0, bonusEth: d.stakers?.bonusEth || 0, tx: d.stakers?.hash || null },
@@ -909,6 +909,13 @@ export async function pocketsView() {
       claim: d.claim?.hash ? { eth: d.claim.waitingEth, tx: d.claim.hash } : null })),
     note: "Read from the fee-split ledger and the creator-fee credits on chain. Every payment links to its transaction.",
   };
+  const owed = await bonus.owedWei().catch(() => 0n);
+  const pendingWei = BigInt(owed || 0) + BigInt(led.liqSavedWei || 0) + BigInt(led.burnExtraWei || 0);
+  const creatorWei = BigInt(await rpc("robinhood", "eth_getBalance", [CREATOR, "latest"]).catch(() => "0x0"));
+  const needWei = pendingWei + weiOfEth(reserveEth());
+  v.pending = { eth: r6(ethOf(pendingWei)), bonusEth: r6(ethOf(owed || 0n)), liquidityEth: r6(ethOf(BigInt(led.liqSavedWei || 0))), burnEth: r6(ethOf(BigInt(led.burnExtraWei || 0))),
+    creatorEth: r6(ethOf(creatorWei)), short: creatorWei < needWei,
+    line: creatorWei < needWei ? "Booked and not paid yet: these wait until the creator wallet on Robinhood Chain holds them again (new fees refill it every hour). Nothing is skipped." : null };
   pocketsMemo = { at: Date.now(), v };
   return v;
 }

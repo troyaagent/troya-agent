@@ -144,9 +144,9 @@ async function playbooksText(base) {
 
 /* ---------- the assistant's answer with its tickets as buttons ---------- */
 const mdToHtml = (t) => esc(t).replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/^\s*[-*]\s+/gm, "• ").replace(/^#+\s*/gm, "");
-async function assistantReply(base, text) {
+async function assistantReply(base, text, { forwarded = false } = {}) {
   const as = await import("./assistant.mjs");
-  const r = await as.answerFor(base.owner, text, { via: "telegram" });
+  const r = await as.answerFor(base.owner, text, { via: "telegram", forwarded });
   const rows = [];
   for (const p of (r.proposals || []).slice(0, 4)) {
     if (["swap", "perp", "hl_fund", "watch", "close"].includes(p.kind)) rows.push([{ text: `Run: ${String(p.summary).slice(0, 40)}`, callback_data: issue({ ...base, step: "ticket", kind: p.kind, params: p.params, proposalId: p.id, label: p.summary }, PICK_TTL) }]);
@@ -196,10 +196,13 @@ export async function handleMessage(m, tg, st) {
   if (!owner) { await send(NEED_LINK, { inline_keyboard: [appBtn("/agent")] }); return true; }
   const aw = await getAgentWallet(owner);
   const base = { chat, owner };
+  // Moly (F76): a forwarded message is someone else's words. It is answered, never run as a command or turned into a ticket
+  const forwarded = (await import("./moly.mjs")).isForwarded(m);
+  if (forwarded && c) { await send("This command was forwarded, so it does not run: those are someone else's words. Send it yourself if you mean it (troya.codes/moly)."); return true; }
   try {
     if (!c) {
       await tg("sendChatAction", { chat_id: chat, action: "typing" }).catch(() => {});
-      const r = await assistantReply(base, text);
+      const r = await assistantReply(base, text, { forwarded });
       await send(r.text, r.markup);
       return true;
     }

@@ -8,6 +8,7 @@ import { Wallet, JsonRpcProvider, Interface, parseUnits, formatUnits, getAddress
 import { requireSession, makeChallenge, consumeChallenge } from "./auth.mjs";
 import { HttpError } from "./api.mjs";
 import { checkAction, recordUsage, getPolicy, operatorPolicy, usedTodayBy, AUTO_JOBS, swapSide } from "./policy.mjs";
+import { refuseSource } from "./moly.mjs";
 import { logAction } from "./journal.mjs";
 import { RPC, getBalances, quoteSwap, gateSwap, simulatePerp, gatePerp, ethUsd } from "./tools.mjs";
 import { buildSwapTx, hlFundQuote } from "./robinhood.mjs";
@@ -362,6 +363,9 @@ export async function executeForUser(owner, opts) {
 async function execute(owner, { kind, params = {}, rationale = "", source = "app", proposalId = null, lot = null }) {
   const r = await rec(owner);
   if (!r) throw new HttpError(400, "No Agent Wallet yet. Create one in Agent → Wallet.");
+  // Moly (F76): only the paths listed on troya.codes/moly may move money; anything else is refused (deny by default)
+  const molyWhy = refuseSource(source);
+  if (molyWhy) return blocked(owner, kind, rationale || kind, [molyWhy], null, source, proposalId);
   // the lot ledger, before the trust ladder: a proposal must show the amount this position may really sell, and a position
   // whose coins are gone (or one already bought) must not become a proposal at all. Executing the proposal later runs this
   // again, so the amount is read fresh at the moment it sends.

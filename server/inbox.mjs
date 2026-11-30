@@ -99,8 +99,10 @@ async function onTelegramMessage(m) {
       }
     }
   }
-  // V6 F27: /launch (a coin from a private chat); the steps of a launch in progress
-  if (await import("./tglaunch.mjs").then((t) => t.handleMessage(m, tg, store)).catch((e) => { console.warn("[telegram launch]", e.message); return false; })) return;
+  // V6 F27: /launch (a coin from a private chat); the steps of a launch in progress. Moly (F76): never from a forwarded
+  // message, which is someone else's words
+  const forwarded = await import("./moly.mjs").then((x) => x.isForwarded(m)).catch(() => true);
+  if (!forwarded && await import("./tglaunch.mjs").then((t) => t.handleMessage(m, tg, store)).catch((e) => { console.warn("[telegram launch]", e.message); return false; })) return;
   // Phase 2: trade messages in a private chat (TG_TRADE=1); everything else goes to the normal bot
   if (await import("./tgtrade.mjs").then((t) => t.handleMessage(m, tg, store)).catch((e) => { console.warn("[telegram trade]", e.message); return false; })) return;
   // Phase 5: perps, Fund Hyperliquid, positions, playbooks and the assistant in a linked private chat

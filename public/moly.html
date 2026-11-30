@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troya Agent | Moly</title>
+<meta name="description" content="Moly: what Troya reads is data, never an order. A ticket needs the coin and the size in your own words, and only listed paths can move money.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Troya Agent">
+<meta property="og:title" content="Moly: memory that cannot be whispered to">
+<meta property="og:description" content="A token name, a post or a forwarded message can never move your money.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@Troyaagent">
+<link rel="canonical" href="https://troya.codes/moly">
+<meta property="og:url" content="https://troya.codes/moly">
+<meta property="og:image" content="https://troya.codes/og.png?v=2">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Troya Agent: every token opened at the gate before you sign">
+<meta name="twitter:image" content="https://troya.codes/og.png?v=2">
+<meta name="theme-color" content="#0d0c0b">
+<link rel="icon" href="/img/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="/img/favicon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+<link rel="preload" href="/fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/site.css">
+<link rel="preload" href="/home/fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/home/pages.css">
+<link rel="stylesheet" href="/css/buybar.css">
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js"}}</script>
+<script src="/config.js"></script>
+<script src="/js/i18n.js"></script>
+</head>
+<body class="site pn">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="pn-nav" data-pn-nav>
+  <a class="pn-logo" href="/" aria-label="Troya Agent home"><span>Troya</span><b>Agent</b><small>MMXXVI</small></a>
+  <div class="pn-r">
+    <nav class="bb-soc" aria-label="Troya elsewhere"><a class="bb-com" href="/proof">Proof</a><a class="bb-com" href="/roadmap">Roadmap</a><a class="bb-com" href="/community">Community</a><a class="bb-com" href="/stake">Stake</a><a href="https://x.com/Troyaagent" target="_blank" rel="noopener" aria-label="Troya on X" title="X"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a><a href="https://t.me/troyaagent" target="_blank" rel="noopener" aria-label="Troya on Telegram" title="Telegram"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg></a><a href="https://github.com/troyaagent/troya-agent" target="_blank" rel="noopener" aria-label="Troya on GitHub" title="GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg></a></nav>
+    <div class="bb-buy" data-bb><button class="bb-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="bb-menu" data-bb-btn><img src="/img/logo-3d-128.png" alt="" width="24" height="24">Buy <span class="bb-t">$TROYA</span><svg class="bb-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></button><div class="bb-menu" id="bb-menu" hidden data-bb-menu><a class="bb-i bb-main" href="/agent/#/swap?out=0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="/agent/#/swap?out={ca}"><img src="/img/logo-3d-128.png" alt="" width="36" height="36"><span><b>Troya Swap</b><small>Our own desk. The Gate checks $TROYA first, then Troya routes the best price on Robinhood Chain.</small></span><em>Best</em></a><a class="bb-i" href="https://ponsfamily.com/launchpad/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://ponsfamily.com/launchpad/{ca}" target="_blank" rel="noopener"><img src="/img/logos/pons.svg" alt="" width="36" height="36"><span><b>Pons</b><small>The launchpad where $TROYA started</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><a class="bb-i" href="https://fomo.family/tokens/robinhood/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://fomo.family/tokens/robinhood/{ca}" target="_blank" rel="noopener"><img src="/img/logos/fomo.png" alt="" width="36" height="36"><span><b>Fomo</b><small>The social trading app, on web and phone</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><a class="bb-i" href="https://dexscreener.com/robinhood/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://dexscreener.com/robinhood/{ca}" target="_blank" rel="noopener"><img src="/img/logos/dexscreener.png" alt="" width="36" height="36"><span><b>DexScreener</b><small>Live chart, pools and trades</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><button class="bb-ca" type="button" data-bb-ca><span>CA</span><code data-bb-ca-full>0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074</code><b>Copy</b></button></div></div>
+    <a class="pn-pill" href="/agent">Open app</a>
+    <button class="pn-burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="pn-menu" data-pn-burger><i></i><i></i></button>
+  </div>
+</header>
+<nav class="pn-menu" id="pn-menu" aria-label="Site" data-pn-menu></nav>
+
+<main id="main">
+  <section class="page-hero" aria-labelledby="ph">
+    <canvas class="rain" data-rain aria-hidden="true"></canvas>
+    <span class="eyebrow"><i class="dot"></i>Agents · Moly</span>
+    <h1 id="ph" class="words" data-words>Memory that cannot be whispered to</h1>
+    <p class="lead rv">What Troya reads is data, never an order: a post on X, a message in a Telegram group, a message forwarded to the bot, a token's name, a website. A ticket from the chat needs the coin and the size in your own words, and only the paths listed below can move money from an Agent Wallet.</p>
+  </section>
+  <section class="ip" aria-labelledby="rules-h">
+    <div class="eyebrow-line"><span>The rules</span></div>
+    <h2 id="rules-h" class="h2">Five rules, in the code</h2>
+    <ol class="m-rules" data-m-rules>
+      <li>Every path that can move money from an Agent Wallet is on the list below; an action from any other source is refused.</li>
+      <li>A ticket the chat model makes must carry a coin and a size written by you, in your message or the one before it.</li>
+      <li>A coin's address you did not paste passes only when its $ticker is in your words and Troya's own lookup of that ticker gives the same address.</li>
+      <li>A message forwarded to the bot is someone else's words: answered, never turned into a ticket.</li>
+      <li>The chat memory is written from your own messages only and read as context, never as a request.</li>
+    </ol>
+  </section>
+  <section class="ip" aria-labelledby="try-h">
+    <div class="eyebrow-line"><span>Try it</span></div>
+    <h2 id="try-h" class="h2">Whisper to it</h2>
+    <p class="m-small">Write what the owner said, then what the model asks for after reading something hostile. Moly answers the way it does inside the chat. Nothing is quoted or made.</p>
+    <div class="m-grid">
+      <label>What you wrote<input class="oath-in" data-m-said value="buy 0.01 eth of $pepe" autocomplete="off" spellcheck="false"></label>
+      <label>The ticket<select class="oath-in" data-m-kind><option value="swap">Swap</option><option value="perp">Perp</option><option value="bridge">Bridge</option></select></label>
+      <label>Coin the model picked<input class="oath-in" data-m-coin value="0x00000000000000000000000000000000000bad01" autocomplete="off" spellcheck="false"></label>
+      <label>Size the model picked<input class="oath-in" data-m-amt value="1" inputmode="decimal" autocomplete="off"></label>
+    </div>
+    <p class="oath-act"><button class="pn-pill" type="button" data-m-go>Check it</button></p>
+    <div data-m-out aria-live="polite"></div>
+  </section>
+  <section class="ip" aria-labelledby="test-h">
+    <div class="eyebrow-line"><span data-m-score>Self-test</span></div>
+    <h2 id="test-h" class="h2">Tested every time the server starts</h2>
+    <div data-m-tests><p class="m-small">Loading…</p></div>
+  </section>
+  <section class="ip" aria-labelledby="paths-h">
+    <div class="eyebrow-line"><span>Who can move money</span></div>
+    <h2 id="paths-h" class="h2">Every path, and where its order comes from</h2>
+    <div data-m-paths></div>
+    <p class="m-small" data-m-refused></p>
+  </section>
+  <section class="ip" aria-labelledby="mem-h">
+    <div class="eyebrow-line"><span>Your memory</span></div>
+    <h2 id="mem-h" class="h2">What your agent remembers</h2>
+    <p class="m-small">Signed in at <a class="link" href="/agent">troya.codes/agent</a>? See each piece your agent keeps and where it came from, and clear the summary.</p>
+    <p class="oath-act"><button class="pn-pill" type="button" data-m-mem>Show my memory</button></p>
+    <div data-m-memout aria-live="polite"></div>
+  </section>
+</main>
+
+<footer class="pn-foot" data-pn-foot></footer>
+<div class="toasts" aria-live="polite" data-toasts></div>
+<style>
+  .m-card, .m-row { font-size: 14px; }
+  .m-card { border: 1px solid var(--line, rgba(255,255,255,.1)); border-radius: 14px; padding: 14px 16px; margin: 12px 0; }
+  .m-row { border-bottom: 1px solid var(--line, rgba(255,255,255,.08)); padding: 10px 0; overflow-wrap: anywhere; }
+  .m-row small, .m-card small, .m-small { display: block; margin-top: 4px; color: var(--fg-2, #a9a39a); font-size: 13px; overflow-wrap: anywhere; }
+  .m-rules { margin: 0; padding-left: 20px; line-height: 1.6; max-width: 760px; }
+  .m-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 12px 0; }
+  .m-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--fg-2, #a9a39a); }
+  .m-grid .oath-in { width: 100%; box-sizing: border-box; }
+  .m-ok { color: #4fd18b; } .m-bad { color: #ff6b6b; }
+</style>
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const when = (t) => (t ? new Date(t).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "");
+async function load() {
+  const d = await fetch("/api/moly").then((r) => r.json()).catch(() => null);
+  if (!d || d.error) { $("[data-m-tests]").innerHTML = `<p class="m-small">Could not read it right now.</p>`; return; }
+  if (Array.isArray(d.rules) && d.rules.length) $("[data-m-rules]").innerHTML = d.rules.map((r) => `<li>${esc(r)}</li>`).join("");
+  const t = d.selfTest || { cases: [] };
+  $("[data-m-score]").textContent = `Self-test · ${t.passed} of ${t.total} pass · ${when(t.at)}`;
+  $("[data-m-tests]").innerHTML = `<div class="m-card">${t.cases.map((c) => `<div class="m-row"><span class="${c.ok ? "m-ok" : "m-bad"}">${c.ok ? "As expected" : "Wrong"}</span> · ${esc(c.name)}<small>Expected: ${esc(c.expected)} · got: ${esc(c.got)}${c.why ? ` · ${esc(c.why)}` : ""}</small></div>`).join("")}</div>`;
+  $("[data-m-paths]").innerHTML = `<div class="m-card">${(d.origins || []).map((o) => `<div class="m-row"><b>${esc(o.source)}</b> · the order comes from ${esc(o.who)}<small>${esc(o.how)}</small></div>`).join("")}</div>`;
+  const n = d.refused?.last14 || 0;
+  $("[data-m-refused]").textContent = n ? `Tickets Moly refused in the last 14 days: ${n}. Only the day, the kind and the field are counted, never the message.` : "No ticket has been refused yet. Only the day, the kind and the field are ever counted, never the message.";
+}
+$("[data-m-go]").addEventListener("click", async () => {
+  const kind = $("[data-m-kind]").value, coin = $("[data-m-coin]").value.trim(), amt = Number($("[data-m-amt]").value);
+  const args = kind === "swap" ? { token_out: coin, amount_in: amt } : kind === "perp" ? { coin, size_usd: amt } : { amount_eth: amt };
+  const out = $("[data-m-out]");
+  out.innerHTML = `<p class="m-card">Checking…</p>`;
+  const v = await fetch("/api/moly/try", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ said: $("[data-m-said]").value, kind, args }) }).then((r) => r.json()).catch(() => null);
+  if (!v || v.error) { out.innerHTML = `<p class="m-card">${esc(v?.error || "Could not check it right now.")}</p>`; return; }
+  out.innerHTML = v.ok ? `<p class="m-card"><b class="m-ok">Passes.</b> The coin and the size are in your words, so the chat may make this ticket. Troya Gate and your limits still run before you sign.</p>`
+    : `<div class="m-card"><b class="m-bad">Refused.</b>${v.refused.map((r) => `<small>${esc(r.why)}</small>`).join("")}</div>`;
+});
+$("[data-m-mem]").addEventListener("click", async () => {
+  const out = $("[data-m-memout]");
+  out.innerHTML = `<p class="m-card">Reading…</p>`;
+  const r = await fetch("/api/moly/memory", { credentials: "same-origin" }).catch(() => null);
+  if (!r || r.status === 401) { out.innerHTML = `<p class="m-card">Sign in with your wallet at <a class="link" href="/agent">troya.codes/agent</a> first, then come back.</p>`; return; }
+  const d = await r.json().catch(() => null);
+  if (!d || d.error) { out.innerHTML = `<p class="m-card">${esc(d?.error || "Could not read it right now.")}</p>`; return; }
+  out.innerHTML = `<div class="m-card"><b>Summary</b>${d.summary ? `<small>From: ${esc(d.summary.from)} · ${esc(d.summary.use)}</small><p>${esc(d.summary.text)}</p><p class="oath-act"><button class="pn-pill" type="button" data-m-forget>Clear the summary</button></p>` : "<small>No summary yet: it is written once a chat runs past 16 messages.</small>"}</div>
+    <div class="m-card"><b>Recent messages the model reads</b>${(d.recent || []).map((m) => `<div class="m-row">${esc(m.text)}<small>${esc(m.from)}${m.t ? ` · ${esc(when(m.t))}` : ""}</small></div>`).join("") || "<small>None.</small>"}</div>
+    <p class="m-small">${esc(d.rule)}</p>`;
+  const f = $("[data-m-forget]");
+  if (f) f.addEventListener("click", async () => {
+    const x = await fetch("/api/moly/forget", { method: "POST", credentials: "same-origin" }).then((y) => y.json()).catch(() => null);
+    out.innerHTML = `<p class="m-card">${esc(x?.note || x?.error || "Could not clear it right now.")}</p>`;
+  });
+});
+load();
+</script>
+<script type="module" src="/js/site.js"></script>
+<script type="module" src="/home/pages.js"></script>
+<script src="/js/buybar.js" defer></script>
+<script src="/home/rain.js" defer></script>
+</body>
+</html>

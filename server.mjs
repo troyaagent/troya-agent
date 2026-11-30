@@ -49,6 +49,7 @@ const ROUTES = {
   "/agora": "/agora.html",
   "/hecatomb": "/hecatomb.html",
   "/phemius": "/phemius.html",
+  "/moly": "/moly.html",
   "/arena": "/arena.html",
   "/record": "/record.html",
   "/flywheel": "/flywheel.html",

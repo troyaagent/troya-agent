@@ -25,6 +25,26 @@ function disputeLine(d) {
   return `<p class="cv-dispute"><b>Disputed${when ? ` since ${when}` : ""}.</b> The token team contested this score and the Troya team is reviewing it. The score stays as read from the chain until the review ends.${d.note ? ` Note: ${esc(d.note)}` : ""}</p>`;
 }
 
+// V11 Themis (idea: Xivor70): the coin team's one signed reply, shown as their words, never as a Troya verdict
+function themisCard(r) {
+  const t = r.reply, A = esc(r.address);
+  const day = (ms) => { const d = new Date(ms); return `${d.toISOString().slice(0, 10)} ${d.toISOString().slice(11, 16)} UTC`; };
+  if (t?.status === "hidden") return `<section class="cv-reply hidden"><h3>The team's reply</h3><p>A reply from this coin's team was hidden by Troya on ${esc(day(t.hiddenAt))}. Reason: ${esc(t.reason)}</p></section>`;
+  if (t?.status === "shown") {
+    const now = r.score != null ? r.score : null, then = t.scoreAtReply?.score;
+    return `<section class="cv-reply">
+      <div class="cv-reply-h"><h3>The team's reply</h3><span>Signed by the coin's ${esc(t.by)} · ${esc(day(t.signedAt))}</span></div>
+      <p class="cv-reply-on">On: <b>${esc(t.finding)}</b></p>
+      <blockquote>${esc(t.text)}</blockquote>
+      <p class="cv-reply-ev">Evidence: <a href="${esc(t.evidenceUrl)}" target="_blank" rel="noopener nofollow"><code>${esc(t.evidence.slice(0, 10))}…${esc(t.evidence.slice(-6))}</code></a>${t.receipt ? ` · <a href="/api/seal/receipts?day=${esc(t.receipt.day)}&kind=themis" target="_blank" rel="noopener">Sealed receipt #${esc(t.receipt.seq)}</a>` : ""}</p>
+      ${then != null ? `<p class="cv-reply-score">Score when they replied: <b>${esc(then)}</b>${now != null ? ` · now: <b>${esc(now)}</b>` : ""}</p>` : ""}
+      <p class="cv-reply-note">${esc(t.label)} <i>${esc(t.oathLine)}</i> <a href="/oath">What an Oath is</a></p>
+      <p class="cv-reply-team"><a href="/themis?token=${A}">Team: replace this reply</a></p>
+    </section>`;
+  }
+  return r.creator ? `<p class="cv-reply-ask">Are you this coin's team? <a href="/themis?token=${A}">Reply on this page</a>, signed from the deployer or creator-fee wallet. Your words show as yours; the score moves only with the chain.</p>` : "";
+}
+
 // idea E: Check Watch, what changed on chain since Troya started reading this coin (each change → a fresh check)
 function watchCard(r) {
   const w = r.watch || {};
@@ -347,6 +367,7 @@ function showCoin(r) {
         </article>
         ${storyCard(r.story)}
         ${f.length ? `<section class="cv-find"><div class="cv-find-h"><h3>Findings <small>${f.length}</small></h3><span class="cv-counts">${["risk", "missing", "works", "info"].filter(count).map((kd) => `<i style="--c:${KIND[kd][1]}"></i>${KIND[kd][0]} ${count(kd)}`).join("")}</span></div><ul class="cv-flist">${findings}</ul></section>` : ""}
+        ${r.kind === "coin" ? themisCard(r) : ""}
         ${r.changes?.length ? `<p class="cv-change"><b>What would change this</b>${esc(sentence(r.changes.length > 1 ? `${r.changes.slice(0, -1).join(", ")} or ${r.changes.at(-1)}` : r.changes[0]))}</p>` : ""}
         ${(r.parts || []).length ? `<details class="cv-parts"><summary>Every part, its weight and its evidence</summary><ul class="ck-parts">${r.parts.map(partHtml).join("")}</ul></details>` : ""}
         <p class="ck-note">Automated checks, not an audit. A snapshot from the chain at the time above; a coin can change after a check. Never a safe stamp and never advice to buy.</p>

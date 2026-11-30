@@ -197,11 +197,13 @@ export async function tierOf(address, { fresh = false } = {}) {
   try {
     if (!(await checked(cfg))) return base;
     const [sup, st] = await Promise.all([supply(cfg), readStake(cfg, base.address, fresh)]);
-    const place = placeOf(cfg, sup, st.amount, st.since);
+    const hs = await hearthSince(cfg, base.address, st).catch(() => null);
+    const place = placeOf(cfg, sup, st.amount, hs || st.since);
     return {
       ...base, deployed: true,
       staked: toNum(st.amount, sup.decimals), stakedRaw: st.amount.toString(),
-      since: st.since ? st.since * 1000 : null, stakedDays: place.stakedDays,
+      since: (hs || st.since) ? (hs || st.since) * 1000 : null, stakedDays: place.stakedDays,
+      ...(hs ? { hearth: { contractSince: st.since * 1000, keptDays: (st.since - hs) / 86_400, rule: "A restake during the cooldown keeps the days your stake had (F97 Hearth), replayed from the contract's own events." } } : {}),
       pending: toNum(st.pending, sup.decimals), pendingRaw: st.pending.toString(),
       unlockAt: st.unlockAt ? st.unlockAt * 1000 : null, canWithdraw: st.pending > 0n && Date.now() >= st.unlockAt * 1000,
       earnedEth: Number(st.earnedWei) / 1e18, earnedWei: st.earnedWei.toString(),
@@ -291,6 +293,55 @@ export async function totalStakedRaw() {
 // Every Staked / UnstakeRequested / UnstakeCancelled / Withdrawn event carries the account's new state, so the latest one per
 // account is that account. Scanned forward from deployBlock, at most 270,000 blocks a pass, kept in data/stake-index.json.
 
+// F97 Hearth (V11, idea by Roq in the Telegram group, 30 Nov 2026): a restake during the cooldown keeps the age the stake
+// had. The contract counts cancelUnstake() as a top-up made now, so its own start time resets. Troya's tiers do not take
+// that start time as it is: they replay the contract's own events with one rule. Coins asked to unstake freeze their age
+// (pAge, weighted when several requests add up); cancelUnstake() puts them back with that age; a withdraw ends it, since
+// the coins left the contract. Days in the cooldown do not count (those coins earn nothing and hold no tier). Nothing
+// moves on chain and no contract changes: anyone can replay the same events and get the same days.
+const INDEX_V = 2;
+function hearth(a, ev, t) {
+  const big = (x) => BigInt(x || 0);
+  const w = (n1, v1, n2, v2) => { const n = n1 + n2; return n > 0n ? Number((n1 * BigInt(Math.round(v1)) + n2 * BigInt(Math.round(v2))) / n) : 0; };
+  if (!t) return;
+  if (ev.name === "Staked") {
+    const got = big(ev.args.amount), old = big(ev.args.staked) - got;
+    a.hsince = old > 0n && a.hsince ? w(old, a.hsince, got, t) : t;
+  } else if (ev.name === "UnstakeRequested") {
+    const amt = big(ev.args.amount), pend = big(ev.args.pending), pendOld = pend - amt;
+    const age = a.hsince ? Math.max(0, t - a.hsince) : 0;
+    a.pAge = pendOld > 0n ? w(pendOld, a.pAge || 0, amt, age) : age;
+    if (big(ev.args.staked) === 0n) a.hsince = 0;
+  } else if (ev.name === "UnstakeCancelled") {
+    const p = big(ev.args.amount), old = big(ev.args.staked) - p, back = t - (a.pAge || 0);
+    a.hsince = old > 0n && a.hsince ? w(old, a.hsince, p, back) : back;
+    a.pAge = 0;
+  } else if (ev.name === "Withdrawn") a.pAge = 0;
+}
+const blockTimes = new Map();
+async function blockTime(l) {
+  const lt = l.blockTimestamp ? Number(BigInt(l.blockTimestamp)) : 0;   // some nodes send "0x0" for older logs: read the block then
+  if (lt > 0) return lt;
+  const n = String(l.blockNumber);
+  if (blockTimes.has(n)) return blockTimes.get(n);
+  const b = await rpc("robinhood", "eth_getBlockByNumber", [n, false]).catch(() => null);
+  const t = b?.timestamp ? Number(BigInt(b.timestamp)) : 0;
+  if (t) { blockTimes.set(n, t); if (blockTimes.size > 2000) blockTimes.delete(blockTimes.keys().next().value); }
+  return t;
+}
+// the Hearth start time of one wallet, when the index is in step with the contract for it (same amount and start time as
+// stakeOf just read); else null and the contract's own start time is used
+let idxMemo = { at: 0, v: null };
+async function hearthSince(cfg, address, st) {
+  if (!store) return null;
+  if (!idxMemo.v || Date.now() - idxMemo.at > 30_000) idxMemo = { at: Date.now(), v: await store.readJson(INDEX_FILE, {}).catch(() => ({})) };
+  const idx = idxMemo.v;
+  if (idx.contract !== cfg.contract || idx.v !== INDEX_V) return null;
+  const a = idx.accounts?.[lc(address)];
+  if (!a || BigInt(a.staked || 0) !== st.amount || Number(a.since) !== st.since) return null;
+  return a.hsince && st.since && a.hsince < st.since ? a.hsince : null;
+}
+
 let scanning = false;
 export async function scanStake() { return scan(); }
 async function scan() {
@@ -300,19 +351,31 @@ async function scan() {
     const cfg = await stakeConfig();
     if (!(await checked(cfg).catch(() => false))) return;
     let idx = await store.readJson(INDEX_FILE, {});
-    if (idx.contract !== cfg.contract) idx = { contract: cfg.contract, cursor: cfg.deployBlock ? cfg.deployBlock - 1 : null, accounts: {} };
+    // v2 (30 Nov 2026) adds the Hearth age (hsince, pAge below), so an older index is read again from the deploy block
+    if (idx.contract !== cfg.contract || idx.v !== INDEX_V) idx = { v: INDEX_V, contract: cfg.contract, cursor: cfg.deployBlock ? cfg.deployBlock - 1 : null, accounts: {} };
     const head = Number(BigInt(await rpc("robinhood", "eth_blockNumber", [])));
     if (idx.cursor == null) idx.cursor = head - 1;     // no deploy block configured: from now on only
+    // several passes a run while catching up, so a rebuild after a version change ends in a run or two
+    // (a node that allows less says so, e.g. "only 100000 are allowed": the span shrinks to that and the run goes on)
+    let span = 270_000;   // what the official RPC has always answered here for this address-filtered query
+    for (let pass = 0; pass < 30 && idx.cursor < head; pass++) {
     const from = idx.cursor + 1;
-    if (from > head) return;
-    const to = Math.min(head, from + 269_999);
-    const logs = await rpc("robinhood", "eth_getLogs", [{ address: cfg.contract, topics: [Object.values(T)], fromBlock: hex(from), toBlock: hex(to) }], { timeoutMs: 30_000, only: CHAINS.robinhood.wide });
+    const to = Math.min(head, from + span - 1);
+    let logs;
+    try { logs = await rpc("robinhood", "eth_getLogs", [{ address: cfg.contract, topics: [Object.values(T)], fromBlock: hex(from), toBlock: hex(to) }], { timeoutMs: 30_000, only: CHAINS.robinhood.wide }); }
+    catch (e) {
+      const allowed = Number(/only (\d+) are allowed/.exec(e.message || "")?.[1] || 0);
+      if (allowed > 0 && allowed < span) { span = allowed; pass--; continue; }
+      if (/range|blocks/i.test(e.message || "") && span > 20_000) { span = Math.floor(span / 2); pass--; continue; }
+      throw e;
+    }
     logs.sort((a, b) => Number(BigInt(a.blockNumber) - BigInt(b.blockNumber)) || Number(BigInt(a.logIndex) - BigInt(b.logIndex)));
     for (const l of logs) {
       let ev;
       try { ev = IFACE.parseLog(l); } catch { continue; }
       const k = lc(ev.args.account);
-      const a = (idx.accounts[k] ||= { staked: "0", since: 0, pending: "0", unlockAt: 0 });
+      const a = (idx.accounts[k] ||= { staked: "0", since: 0, pending: "0", unlockAt: 0, hsince: 0, pAge: 0 });
+      hearth(a, ev, await blockTime(l));   // before the contract fields below change: it needs the state before this event
       // the activity feed: a wallet staking from nothing is a new staker (activity.mjs posts it once, by tx and log index)
       if (ev.name === "Staked") import("./activity.mjs").then((m) => m.emit("stake", { account: k, amount: ev.args.amount, staked: ev.args.staked, since: Number(ev.args.since), first: BigInt(a.staked || 0) === 0n && BigInt(a.pending || 0) === 0n, tx: l.transactionHash, logIndex: Number(l.logIndex) })).catch(() => {});
       if (ev.name === "Staked" || ev.name === "UnstakeCancelled") {
@@ -324,6 +387,7 @@ async function scan() {
       } else if (ev.name === "Withdrawn") { a.pending = "0"; a.unlockAt = 0; }
     }
     idx.cursor = to;
+    }
     idx.head = head;
     idx.scannedAt = Date.now();
     await store.writeJson(INDEX_FILE, idx);
@@ -347,7 +411,7 @@ export async function stakeStats() {
       if (BigInt(a.pending || 0) > 0n) waiting++;
       if (amt === 0n) continue;
       stakers++; sum += amt;
-      byTier[placeOf(cfg, sup, amt, a.since).tier?.key || "none"]++;
+      byTier[placeOf(cfg, sup, amt, (a.hsince && a.hsince < a.since ? a.hsince : 0) || a.since).tier?.key || "none"]++;
     }
   }
   const v = {
@@ -397,6 +461,8 @@ export async function register(r, ctx) {
   r.get("/api/stake/stats", () => stakeStats(), { weight: 1 });
   r.get("/api/stake/:address", async ({ params, query }) => {
     if (!isAddress(params.address)) throw new HttpError(400, "That is not a wallet address.");
+    // right after a transaction: the event index catches up first, so a restake shows the days it kept (F97 Hearth)
+    if (query.fresh === "1") await Promise.race([scan().catch(() => {}), new Promise((r) => setTimeout(r, 8000))]);
     const t = await tierOf(params.address, { fresh: query.fresh === "1" });
     if (!t.known) throw new HttpError(503, "Couldn't read the stake from Robinhood Chain right now. Try again in a minute.");
     // 2x for traders (stakebonus.mjs): active, lastTradeAt, weight, bonusAccrued, bonusPaid and the bonus payments
@@ -406,4 +472,4 @@ export async function register(r, ctx) {
 }
 
 // tests only: forget the cached config, contract check and reads (data/stake.json is otherwise re-read every 30 s)
-export const _test = { reset: () => { cfgMemo = null; checkMemo = null; memo.clear(); statsMemo = null; } };
+export const _test = { reset: () => { cfgMemo = null; checkMemo = null; memo.clear(); statsMemo = null; idxMemo = { at: 0, v: null }; }, hearth };

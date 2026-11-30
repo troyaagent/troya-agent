@@ -16,9 +16,14 @@ const coder = AbiCoder.defaultAbiCoder();
 // true when "signature" is a valid signature of "message" by the contract wallet "address" on any chain Troya reads
 // (the chain the sign-in message names first, then Base, Ethereum, Arbitrum and Robinhood Chain)
 export async function contractWalletSigned(address, message, signature, chainId) {
+  return contractWalletSignedHash(address, hashMessage(message), signature, chainId);
+}
+// the same check for any 32-byte digest, for example an EIP-712 typed-data hash (Themis replies, 30 Nov 2026)
+export async function contractWalletSignedHash(address, digest, signature, chainId) {
   const sig = String(signature || "");
   if (!/^0x[0-9a-fA-F]*$/.test(sig) || sig.length < 4 || sig.length > 20_000) return false;
-  const data = VALIDATOR + coder.encode(["address", "bytes32", "bytes"], [getAddress(address), hashMessage(message), sig]).slice(2);
+  if (!/^0x[0-9a-fA-F]{64}$/.test(String(digest || ""))) return false;
+  const data = VALIDATOR + coder.encode(["address", "bytes32", "bytes"], [getAddress(address), digest, sig]).slice(2);
   const { rpc } = await import("./robinhood.mjs");
   const order = [CHAIN_OF[Number(chainId)], "base", "ethereum", "arbitrum", "robinhood"].filter((c, i, a) => c && a.indexOf(c) === i);
   for (const chain of order) {

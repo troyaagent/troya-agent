@@ -28,6 +28,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import { themisOf } from "./themis.mjs";   // V11 Themis: the signed right of reply on each check page
 import { getAddress, isAddress } from "ethers";
 import { HttpError } from "./api.mjs";
 
@@ -858,6 +859,14 @@ async function cachedRows() {
   return rowsMemo.rows;
 }
 /** The latest complete check per coin, with the price at the latest check that kept one. */
+// the score a coin has right now (the answer in memory, else the latest saved check): Themis keeps it next to a team's reply
+export async function scoreNow(address) {
+  const A = getAddress(lc(address));
+  const h = cached(A);
+  if (h && h.kind === "coin" && h.score != null) return { score: h.score, label: h.label, checkedAt: h.checkedAt || null };
+  const last = latestChecks(await cachedRows().catch(() => [])).get(lc(A));
+  return last && last.score != null ? { score: last.score, label: last.label, checkedAt: last.at || null } : null;
+}
 export function latestChecks(rows) {
   const out = new Map();
   for (const r of rows || []) {
@@ -1140,7 +1149,7 @@ async function loadDisputes() { try { const d = store ? await store.readJson("ch
 export const disputeOf = (address) => { const d = disputes[lc(address)]; return d ? { status: "disputed", since: d.since || null, note: d.note || null } : null; };
 export function publicResult(r) {
   const A = r.address;
-  return { ...r, dispute: disputeOf(A), page: `${SITE}/check/${A}`, card: `${SITE}/api/check/${A}/card.png`, swap: r.gatePassed ? `${SITE}/agent#/swap?out=${A}` : null,
+  return { ...r, dispute: disputeOf(A), reply: themisOf(A), page: `${SITE}/check/${A}`, card: `${SITE}/api/check/${A}/card.png`, swap: r.gatePassed ? `${SITE}/agent#/swap?out=${A}` : null,
     note: "Automated checks, not an audit. A snapshot from the chain at checkedAt; a coin can change after a check. Never a safe stamp and never advice to buy." };
 }
 
@@ -1793,6 +1802,8 @@ export async function sitemapXml() {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`;
 }
 /** html = public/check.html; address = the coin. Replaces the dashboard's meta block and fills the first answer. */
+const themisLine = (t) => t?.status === "shown" ? `<br>The team's reply (signed by the coin's ${esc(t.by)}, not checked by Troya): on "${esc(t.finding)}": ${esc(t.text)}`
+  : t?.status === "hidden" ? `<br>A reply from the team was hidden by Troya: ${esc(t.reason)}` : "";
 export async function renderPage(html, address, { crawler = false } = {}) {
   const A = getAddress(String(address).toLowerCase());
   // only a settled answer goes into the page; otherwise the page opens in its "reading" state and check.js polls
@@ -1827,7 +1838,7 @@ export async function renderPage(html, address, { crawler = false } = {}) {
   const data = JSON.stringify({ address: A, result: r ? publicResult(await enrich(r)) : null }).replace(/</g, "\\u003c");
   // no finished check yet: the latest saved one goes into the HTML, marked as such (holder review, 27 Nov 2026: readers
   // without JavaScript saw "Checking…" only)
-  const storyLine = r?.story?.status === "scored" && r.story.headline ? `<br>Story: ${esc(r.story.word)} ${r.story.score}/100. ${esc(r.story.headline)}` : "";
+  const storyLine = (r?.story?.status === "scored" && r.story.headline ? `<br>Story: ${esc(r.story.word)} ${r.story.score}/100. ${esc(r.story.headline)}` : "") + themisLine(themisOf(A));
   const noscript = r ? `<p class="ck-ssr"><b>${esc(title)}</b>${r.checkedAt ? ` (checked ${esc(new Date(r.checkedAt).toISOString().slice(0, 16).replace("T", " "))} UTC)` : ""}${storyLine}<br>${(r.reasons || []).map((x) => esc(x.text)).join("<br>")}</p>`
     : last ? `<p class="ck-ssr"><b>${esc(`${last.symbol ? `$${last.symbol}` : short(A)}: ${last.label}, ${last.score}/100`)}</b> (last check ${esc(new Date(last.at).toISOString().slice(0, 16).replace("T", " "))} UTC${crawler ? "" : "; a new one is running"})<br>${(last.reasons || []).map((x) => esc(x.text)).join("<br>")}</p>`
     : `<p class="ck-ssr">Checking ${esc(A)}…</p>`;
@@ -1878,7 +1889,9 @@ export async function register(r, ctx) {
     const r0 = settled(hit) || usable(hit) ? hit : null;
     if (!r0 || r0.kind !== "coin" || r0.score == null) return { text: null, pending: true };
     const r = { ...r0, story: await storyFor(A, r0).catch(() => null) };
-    return { text: `${xRichText(r)}\n\n(Troya Check, read ${new Date(r.checkedAt || Date.now()).toISOString().slice(0, 16).replace("T", " ")} UTC. Automated checks, not an audit.)`, pending: false };
+    const t = themisOf(A);
+    const said = t?.status === "shown" ? `\n\nThe team's reply (signed by the coin's ${t.by}, not checked by Troya, the score does not move because of it): on "${t.finding}": ${t.text} Evidence: ${t.evidenceUrl}` : "";
+    return { text: `${xRichText(r)}${said}\n\n(Troya Check, read ${new Date(r.checkedAt || Date.now()).toISOString().slice(0, 16).replace("T", " ")} UTC. Automated checks, not an audit.)`, pending: false };
   }, { weight: 1, perMin: 30 });
   r.get("/api/check/:address/card.png", async ({ params, req, res }) => {
     if (!isAddress(String(params.address || ""))) throw new HttpError(400, "That is not a token address.");

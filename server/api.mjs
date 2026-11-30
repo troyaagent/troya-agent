@@ -78,6 +78,7 @@ const MODULES = [
   "./scar.mjs",        // V11 F72 Scar: look-alike addresses and zero-value transfers from strangers, and a destination check (/api/scar/:wallet?to=)
   "./suitors.mjs",     // V11 F71 Suitors: every live approval and Permit2 allowance of a wallet, judged (/api/suitors/:wallet)
   "./halitherses.mjs", // V11 F88 Halitherses: Troya Check graded against its own 24-hour results, in public (/api/proof/accuracy)
+  "./themis.mjs",      // V11 F99 Themis (idea: Xivor70): one signed reply per coin from its Pons deployer or fee wallet (/api/themis)
   "./axes.mjs",        // V11 F89 The Twelve Axes: twelve money and score rules checked against the live code at every start (/api/proof/axes)
   "./phoenix.mjs",     // V9 F57 Phoenix: lessons from every closed Arena trade and graded call, pattern stats, bot corrections (shadow unless PHOENIX_INJECT=1)
   "./seal.mjs",

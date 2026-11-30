@@ -60,6 +60,13 @@ function place(terms, amountRaw, sinceSec, now = Date.now()) {
   return { idx, tier: terms.tiers[idx] || null, next: terms.tiers[idx + 1] || null, held };
 }
 // the start time a top-up of `add` would leave (weighted average, as the contract does it)
+// F97 Hearth (idea: Roq): a restake during the cooldown keeps the days the stake had. The contract restarts its own start
+// time on cancelUnstake(); Troya's tiers replay the contract's events instead (server/stake.mjs), and /api/stake/:address
+// says so in "hearth". Used only while it is about the start time the chain shows now.
+function sinceOf(me, mine) {
+  const h = mine?.hearth;
+  return me && h && h.contractSince === me.since * 1000 && mine.since && mine.since < me.since * 1000 ? Math.floor(mine.since / 1000) : me?.since || 0;
+}
 function sinceAfter(amountRaw, sinceSec, add, nowSec = Math.floor(Date.now() / 1000)) {
   if (amountRaw === 0n) return nowSec;
   return Number((amountRaw * BigInt(sinceSec) + add * BigInt(nowSec)) / (amountRaw + add));
@@ -201,7 +208,8 @@ export async function mount(view) {
       tile("Stakers", s?.deployed ? String(s.stakers) : "–", s?.deployed ? `${s.waiting} waiting to leave` : null),
     ];
     if (!t.deployed || !me) { clear(tiles, ...pub, tile("Cooldown", "3 days", "between unstake and withdraw"), tile("Fee", "None", "no owner, no admin")); return; }
-    const p = place(t, me.amount, me.since);
+    const hs = sinceOf(me, st.mine), kept = hs < me.since ? (me.since - hs) / 86_400 : 0;
+    const p = place(t, me.amount, hs);
     // one plain line on top (community asked 22 Nov: "how do I know if I'm at 7, 14 or 30 days?")
     let status = "";
     if (me.amount > 0n) {
@@ -215,7 +223,7 @@ export async function mount(view) {
     clear(tiles,
       status ? h("div", { class: "stk-tile stk-status", style: { gridColumn: "1 / -1" } }, h("b", {}, status)) : null,
       tile("Your stake", `${tok(me.amount)} $TROYA`, me.amount ? `${t.supply ? ((Number(me.amount) / 1e18 / t.supply) * 100).toFixed(3) : "–"}% of the supply` : "nothing staked yet"),
-      tile("Time staked", me.since ? `${days(p.held).toFixed(1)} days` : "–", me.since ? `counted from ${dateOf(me.since * 1000)}` : "starts when you stake"),
+      tile("Time staked", me.since ? `${days(p.held).toFixed(1)} days` : "–", me.since ? (kept > 0 ? `counted from ${dateOf(hs * 1000)} · ${kept.toFixed(1)} days kept by your restake` : `counted from ${dateOf(me.since * 1000)}`) : "starts when you stake"),
       h("div", { class: "stk-tile stk-tile-tier" }, h("span", {}, "Your tier"), h("b", {}, medal(p.tier?.key), p.tier?.name || "No tier yet"), h("small", {}, p.next ? `${p.next.name} next` : "the top tier")),
       tile("Waiting to leave", me.pending ? `${tok(me.pending)} $TROYA` : "Nothing", me.pending ? (Date.now() >= me.unlockAt * 1000 ? "ready to withdraw" : `unlocks ${timeOf(me.unlockAt * 1000)}`) : "no cooldown running"),
       ...pub.slice(0, 1));
@@ -252,7 +260,7 @@ export async function mount(view) {
         } else clear(hint, "Approving lets the stake contract take exactly this amount, nothing more.");
       } else {
         clear(go, icon("clock"), st.busy || (bad ? "Enter an amount" : over ? "More than you have staked" : "Start the 3-day cooldown"));
-        clear(hint, raw != null && raw === me.amount && raw > 0n ? "Unstaking everything resets your stake's age: a new stake starts from zero days." : "Coins you unstake stop counting for your tier right away and can be withdrawn after 3 days.");
+        clear(hint, raw != null && raw === me.amount && raw > 0n ? "Unstaking everything pauses your stake's age for the 3-day wait. Put the coins back before you withdraw and the days you had are kept; once you withdraw, a new stake starts from zero days." : "Coins you unstake stop counting for your tier right away and can be withdrawn after 3 days.");
       }
     };
     input.addEventListener("input", () => { st.amount = input.value; paintGo(); });
@@ -324,7 +332,7 @@ export async function mount(view) {
 
   function paintProg() {
     const t = st.terms, me = st.me;
-    const amount = me?.amount || 0n, since = me?.since || 0;
+    const amount = me?.amount || 0n, since = sinceOf(me, st.mine);
     const p = place(t, amount, since);
     const bar = (label, frac, text) => h("div", { class: "stk-bar-row" },
       h("div", { class: "stk-bar-l" }, h("span", {}, label), h("small", {}, text)),
@@ -450,7 +458,7 @@ export async function mount(view) {
       warn: "The coins rejoin your stake as if added today, which moves your start time forward in proportion." });
     if (!okd) return;
     try {
-      await step("Confirm in your wallet…", { to: S(), data: STAKE.encodeFunctionData("cancelUnstake") }, "stake-cancel", `Put ${tok(me.pending)} $TROYA back into staking`);
+      await step("Confirm in your wallet…", { to: S(), data: STAKE.encodeFunctionData("cancelUnstake") }, "stake-cancel", `Put ${tok(me.pending)} $TROYA back into staking (your days are kept)`);
       toast("Back in your stake.", "ok");
     } catch (e) { toast(reason(e), "error", 6000); }
     await reloadMine();

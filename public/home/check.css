@@ -506,3 +506,16 @@ body.ck-coinpage .ck-page::before { height: 900px; }
 .ck-rec-story h3 { margin: 0 0 8px; font: 500 10.5px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
 .ck-rec-story .small { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
 .ck-rec-story td, .ck-rec-story th { text-align: left; }
+
+/* V11 Themis: the coin team's signed reply (their words, not a Troya verdict) */
+.cv-reply { margin: 16px 0 0; padding: 14px 16px; border-radius: 14px; border: 1px solid color-mix(in srgb, #8fb3ff 40%, transparent); background: color-mix(in srgb, #8fb3ff 6%, transparent); }
+.cv-reply.hidden { border-style: dashed; opacity: .85; }
+.cv-reply h3 { margin: 0; font-size: 15px; }
+.cv-reply-h { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; justify-content: space-between; }
+.cv-reply-h span, .cv-reply-on, .cv-reply-ev, .cv-reply-score, .cv-reply-note, .cv-reply-team { font-size: 12.5px; color: var(--fg2, #a9b8bf); }
+.cv-reply-on { margin: 8px 0 4px; }
+.cv-reply blockquote { margin: 6px 0 8px; padding: 2px 0 2px 12px; border-left: 3px solid color-mix(in srgb, #8fb3ff 70%, transparent); font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.cv-reply-ev, .cv-reply-score, .cv-reply-note, .cv-reply-team { margin: 4px 0 0; }
+.cv-reply-note i { font-style: italic; color: var(--fg, #eef6f9); }
+.cv-reply-ask { margin: 14px 0 0; font-size: 12.5px; color: var(--fg2, #a9b8bf); }
+.cv-reply-ask a { color: var(--cy, #5fd3ef); text-decoration: underline; text-underline-offset: 2px; }

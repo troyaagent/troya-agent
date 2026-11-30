@@ -1312,6 +1312,9 @@ const firstSentence = (t, n = 110) => { const v = String(t || "").replace(/\s+/g
  * and people want to know the CA is the right one). Second line, not last: for a long post X hands other apps only the first
  * 280 characters as the post's text. Each "same as" is only what was read: the website naming this exact contract (the
  * Story), the project's X account showing it (bio, pinned or recent posts), and the launchpad the coin was born on. */
+// "Weakest spot: X", "1 red flag: X", "Amber: X" are X with a label in front ($GREM, 30 Nov 2026: "1 red flag:" in the list,
+// and the change block called a flag "gone" that was still there under that label)
+const flagBare = (x) => String(x || "").replace(/^(?:(?:weak(?:est)? spot(?: \(heel\))?|\d+ (?:red|amber) flags?|amber|red)\s*:\s*)+/i, "");
 const PAD_NAME = { pons: "Pons", bankr: "Bankr", clanker: "Clanker", long: "Long", uniswap: "Uniswap" };
 export function caLine(r, xShows = false) {
   if (!r?.address) return null;
@@ -1340,7 +1343,7 @@ export function xRichText(r, extras = [], opts = {}) {
   const f = r.findings || [];
   // one line per thing: "Weakest spot: X" (Heel) is the same as the dev-side line X, so the prefix goes and lines that start
   // the same are kept once ($ZKEDGE, 30 Nov 2026, listed the dev wallet's sale twice)
-  const bare = (x) => String(x || "").replace(/^(?:weak(?:est)? spot(?: \(heel\))?:\s*)+/i, "");
+  const bare = flagBare;
   const keyOf = (x) => bare(x).toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 44);
   const uniq = (xs) => { const seen = new Set(); return xs.map((x) => firstSentence(bare(x))).filter((x) => x && !seen.has(keyOf(x)) && seen.add(keyOf(x))); };
   // a finding marked risk is a red flag only when its part did not read as a plain note: "$5.3K of liquidity and 118 holders"
@@ -1424,18 +1427,23 @@ export function changeBlock(r, prev, fresh = false) {
   if (!prev || r?.score == null) return null;
   const st = r.story?.status === "scored" ? r.story : null;
   const tNow = totalOf(r), tThen = prev.story?.score != null ? Math.round((prev.score + prev.story.score) / 2) : null;
-  const moved = prev.score !== r.score || (!!st && prev.story?.score != null && prev.story.score !== st.score);
+  // a real move, not a point of drift: the total by 3 or more, the story's word, or (no story) the coin by 5 or more
+  const moved = tNow != null && tThen != null ? Math.abs(tNow - tThen) >= 3 || (st?.word && prev.story?.word && st.word !== prev.story.word)
+    : Math.abs((r.score ?? 0) - (prev.score ?? 0)) >= 5;
   if (!moved && !fresh) return null;
   const since = agoText(Date.now() - prev.at);
   const head = !moved ? `Re-checked: no change since the last check ${since} ago.`
     : tNow != null && tThen != null ? `Re-checked: TOTAL ${tThen} → ${tNow} since the last check ${since} ago (coin ${prev.score} → ${r.score}, story ${prev.story.score} → ${st.score}).`
     : `Re-checked: coin ${prev.score} → ${r.score} since the last check ${since} ago.`;
   // a flag is the same flag when its words match without the numbers ("$0.02 of liquidity" and "$5.3K of liquidity")
-  const key = (x) => String(x || "").toLowerCase().replace(/\$?\d[\d.,]*\s*[kmb%]?/g, "").replace(/[^a-z]+/g, "").slice(0, 40);
+  const key = (x) => flagBare(x).toLowerCase().replace(/\$?\d[\d.,]*\s*[kmb%]?/g, "").replace(/[^a-z]+/g, "").slice(0, 32);
   const bad = (xs) => (xs || []).filter((x) => x.tone === "bad" || x.tone === "risky").map((x) => String(x.short || x.text || ""));
-  const nowK = new Set(bad(r.reasons).map(key)), thenK = new Set(bad(prev.reasons).map(key));
-  const gone = bad(prev.reasons).filter((x) => !nowK.has(key(x))).map((x) => firstSentence(x, 90)).slice(0, 2);
-  const added = bad(r.reasons).filter((x) => !thenK.has(key(x))).map((x) => firstSentence(x, 90)).slice(0, 2);
+  // what is still flagged now: the reasons and the risk findings, so a flag that only changed its label or its numbers stays
+  const nowAll = [...bad(r.reasons), ...(r.findings || []).filter((x) => x.kind === "risk").map((x) => String(x.text || ""))].map(key).filter(Boolean);
+  const thenAll = bad(prev.reasons).map(key).filter(Boolean);
+  const holds = (all, k) => all.some((x) => x.includes(k) || k.includes(x));
+  const gone = bad(prev.reasons).filter((x) => key(x) && !holds(nowAll, key(x))).map((x) => firstSentence(flagBare(x), 90)).slice(0, 2);
+  const added = bad(r.reasons).filter((x) => key(x) && !holds(thenAll, key(x))).map((x) => firstSentence(flagBare(x), 90)).slice(0, 2);
   return [head, gone.length ? `Gone: ${gone.join("; ")}` : null, added.length ? `New: ${added.join("; ")}` : null].filter(Boolean).join("\n");
 }
 /** A check request from X → { reply, address?, result?, card?, project? } (the caller posts it within its own caps). */

@@ -961,6 +961,30 @@ export function coinsLike(r, rows) {
     rate: Math.round((alive / n) * 100), lowerBound: Math.round(wilson95(alive, n) * 100), thin: n < 30,
     rule: "graded coins whose coin score was within 10 points of this one (and their Story within 15), as they stood 24 hours after their own check. A count of how they ended, not a forecast for this coin." };
 }
+/* ---------- F85 Horn and Ivory (V11 Penelope, 30 Nov 2026): the real market, beside the screen one ----------
+ * In Penelope's speech true dreams come through the gate of horn and false ones through the gate of ivory. A market cap on a
+ * screen is only the last price times the supply; what you could actually get out is what the pools can take. From Sirens
+ * (V10 F63, its own cache): the best price impact for selling $1,000 and $10,000 across every venue, the volume left after
+ * the wash filters, and whether look-alike tokens use the same ticker. Shown only when Sirens has it ready (a short wait),
+ * so the check page never waits on it. */
+function realOf(sir) {
+  if (!sir?.depth?.venues?.length) return null;
+  const best = (usd) => { const xs = sir.depth.venues.flatMap((v) => (v.sell || []).filter((x) => x.sizeUsd === usd && x.ok && Number.isFinite(x.impactPct)).map((x) => x.impactPct)); return xs.length ? Math.round(Math.min(...xs) * 10) / 10 : null; };
+  const s1k = best(1000), s10k = best(10000);
+  if (s1k == null && s10k == null) return null;
+  return { sell1k: s1k, sell10k: s10k, lookalikes: sir.family?.status === "done" ? (sir.family.members || []).length : null, family: sir.family?.headline || null, volume: sir.volume?.status === "done" ? sir.volume.headline || null : null, at: sir.checkedAt || null };
+}
+// never waits: the last Sirens read for the coin (10 minutes), and a fresh read started in the background when it is older
+const realMemo = new Map(), realBusy = new Set();
+function realMarket(A) {
+  const k = lc(A), hit = realMemo.get(k);
+  if ((!hit || Date.now() - hit.at > 10 * 60_000) && !realBusy.has(k)) {
+    realBusy.add(k);
+    import("./sirens.mjs").then((SI) => SI.sirens(A, { waitMs: 25_000 })).then((sir) => { realMemo.set(k, { at: Date.now(), v: realOf(sir) }); if (realMemo.size > 500) realMemo.delete(realMemo.keys().next().value); })
+      .catch(() => {}).finally(() => realBusy.delete(k));
+  }
+  return hit?.v || null;
+}
 export async function enrich(r, deps = {}) {
   if (!r?.address) return r;
   const rows = deps.rows || (await cachedRows().catch(() => []));
@@ -980,7 +1004,8 @@ export async function enrich(r, deps = {}) {
   const p0 = first ? first.p0 ?? first.track?.p0 : null;
   // idea E: since when Check Watch reads this coin and what changed on chain (each change triggered a fresh check)
   const watch = deps.market ? null : await import("./checkwatch.mjs").then((m) => m.watchOf(r.address)).catch(() => null);
-  return { ...r, like: coinsLike(r, rows), history, devRecord, creator: creator?.pons ? creator : null, watch, spark, sinceFirstCheck: first ? { at: first.at, change: pctChange(r.coin?.priceUsd ?? r.priceUsd, p0) } : null };
+  const real = r.kind === "coin" && r.score != null && !deps.rows ? realMarket(r.address) : null;
+  return { ...r, like: coinsLike(r, rows), real, history, devRecord, creator: creator?.pons ? creator : null, watch, spark, sinceFirstCheck: first ? { at: first.at, change: pctChange(r.coin?.priceUsd ?? r.priceUsd, p0) } : null };
 }
 
 /* ---------- the track record: every tracked check graded at 1 hour and 24 hours (the rules fates.mjs uses) ---------- */

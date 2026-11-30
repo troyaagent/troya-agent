@@ -84,6 +84,7 @@ const MODULES = [
   "./demodocus.mjs",   // V11 F95 Demodocus: Troya Today, one daily edition of Robinhood Chain written from data (/api/today)
   "./routerkeeper.mjs", // TroyaFeeRouter keeper: one poke() an hour from the gas sponsor so the router has its price reads (/api/fee-router)
   "./agora.mjs",       // V11 F94 Agora: holders choose what ships next, one signed vote per wallet per week, weighted by $TROYA held (/api/agora)
+  "./philoetius.mjs",  // V11 F73 Philoetius: revoke now, and guards (zero-value permits) sent for you when a spender turns dangerous (/api/philoetius)
   "./hephaestus.mjs",  // V11 F93 Hephaestus: a coin's transfer rules run through simulated cases, the owner's switches tried (/api/hephaestus/:token)
   "./icarius.mjs",     // V11 F81 Icarius: stock token premium vs Chainlink, the issuer's switches, Guardian for Morpho loans (/api/icarius)
   "./moly.mjs",        // V11 F76 Moly: a ticket's coin and size must be the owner's words; unlisted sources never move money (/api/moly)

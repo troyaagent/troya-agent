@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troya Agent | Philoetius</title>
+<meta name="description" content="Philoetius: every permission your wallet gave on Robinhood Chain, a revoke button for each, and a guard that revokes for you when a spender turns dangerous. It can only set an allowance to zero.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Troya Agent">
+<meta property="og:title" content="Philoetius: revoked for you">
+<meta property="og:description" content="A helper that can only shut the door, never move a coin.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@Troyaagent">
+<link rel="canonical" href="https://troya.codes/philoetius">
+<meta property="og:url" content="https://troya.codes/philoetius">
+<meta property="og:image" content="https://troya.codes/og.png?v=2">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Troya Agent: every token opened at the gate before you sign">
+<meta name="twitter:image" content="https://troya.codes/og.png?v=2">
+<meta name="theme-color" content="#0d0c0b">
+<link rel="icon" href="/img/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="/img/favicon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+<link rel="preload" href="/fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/site.css">
+<link rel="preload" href="/home/fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/home/pages.css">
+<link rel="stylesheet" href="/css/buybar.css">
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js"}}</script>
+<script src="/config.js"></script>
+<script src="/js/i18n.js"></script>
+</head>
+<body class="site pn">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="pn-nav" data-pn-nav>
+  <a class="pn-logo" href="/" aria-label="Troya Agent home"><span>Troya</span><b>Agent</b><small>MMXXVI</small></a>
+  <div class="pn-r">
+    <nav class="bb-soc" aria-label="Troya elsewhere"><a class="bb-com" href="/proof">Proof</a><a class="bb-com" href="/roadmap">Roadmap</a><a class="bb-com" href="/community">Community</a><a class="bb-com" href="/stake">Stake</a><a href="https://x.com/Troyaagent" target="_blank" rel="noopener" aria-label="Troya on X" title="X"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a><a href="https://t.me/troyaagent" target="_blank" rel="noopener" aria-label="Troya on Telegram" title="Telegram"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg></a><a href="https://github.com/troyaagent/troya-agent" target="_blank" rel="noopener" aria-label="Troya on GitHub" title="GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg></a></nav>
+    <div class="bb-buy" data-bb><button class="bb-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="bb-menu" data-bb-btn><img src="/img/logo-3d-128.png" alt="" width="24" height="24">Buy <span class="bb-t">$TROYA</span><svg class="bb-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></button><div class="bb-menu" id="bb-menu" hidden data-bb-menu><a class="bb-i bb-main" href="/agent/#/swap?out=0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="/agent/#/swap?out={ca}"><img src="/img/logo-3d-128.png" alt="" width="36" height="36"><span><b>Troya Swap</b><small>Our own desk. The Gate checks $TROYA first, then Troya routes the best price on Robinhood Chain.</small></span><em>Best</em></a><a class="bb-i" href="https://ponsfamily.com/launchpad/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://ponsfamily.com/launchpad/{ca}" target="_blank" rel="noopener"><img src="/img/logos/pons.svg" alt="" width="36" height="36"><span><b>Pons</b><small>The launchpad where $TROYA started</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><a class="bb-i" href="https://fomo.family/tokens/robinhood/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://fomo.family/tokens/robinhood/{ca}" target="_blank" rel="noopener"><img src="/img/logos/fomo.png" alt="" width="36" height="36"><span><b>Fomo</b><small>The social trading app, on web and phone</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><a class="bb-i" href="https://dexscreener.com/robinhood/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://dexscreener.com/robinhood/{ca}" target="_blank" rel="noopener"><img src="/img/logos/dexscreener.png" alt="" width="36" height="36"><span><b>DexScreener</b><small>Live chart, pools and trades</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><button class="bb-ca" type="button" data-bb-ca><span>CA</span><code data-bb-ca-full>0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074</code><b>Copy</b></button></div></div>
+    <a class="pn-pill" href="/agent">Open app</a>
+    <button class="pn-burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="pn-menu" data-pn-burger><i></i><i></i></button>
+  </div>
+</header>
+<nav class="pn-menu" id="pn-menu" aria-label="Site" data-pn-menu></nav>
+
+<main id="main">
+  <section class="page-hero" aria-labelledby="ph">
+    <canvas class="rain" data-rain aria-hidden="true"></canvas>
+    <span class="eyebrow"><i class="dot"></i>Wallet · Philoetius</span>
+    <h1 id="ph" class="words" data-words>Revoked for you</h1>
+    <p class="lead rv">Every permission your wallet has given on Robinhood Chain, with a revoke button for each. Then arm a guard: you sign, once, a permit whose value is zero. It can only set that allowance to zero, never move a coin, and Troya sends it for you, gas paid, the moment the spender turns dangerous.</p>
+  </section>
+  <section class="ip" aria-labelledby="w-h">
+    <div class="eyebrow-line"><span data-p-mode>Your permissions</span></div>
+    <h2 id="w-h" class="h2">What can move your coins</h2>
+    <p class="oath-act"><input class="oath-in" data-p-w placeholder="0x… your wallet" autocomplete="off" spellcheck="false" style="flex:1 1 360px"><button class="pn-pill" type="button" data-p-go>Show my permissions</button><button class="pn-pill" type="button" data-p-me>Use my connected wallet</button></p>
+    <div class="p-rules">
+      <span class="p-small">A guard fires when the spender lands on the exploit list, turns out to be a plain wallet, or its code changes. Also when unused for:</span>
+      <select class="oath-in" data-p-unused aria-label="Unused for"><option value="">never mind unused</option><option value="30">30 days</option><option value="90" selected>90 days</option><option value="180">180 days</option></select>
+    </div>
+    <div data-p-out aria-live="polite"></div>
+  </section>
+  <section class="ip" aria-labelledby="how-h">
+    <div class="eyebrow-line"><span>Why it is safe</span></div>
+    <h2 id="how-h" class="h2">A helper that can only shut the door</h2>
+    <ol class="p-list">
+      <li><b>The guard is a zero.</b> On tokens with a permit (EIP-2612) you sign permit(spender, value 0). For Permit2 allowances you sign a PermitSingle with amount 0 and expiry 0. Troya rebuilds that zero itself and refuses any signature over anything else.</li>
+      <li><b>Anyone may send it, and that is fine.</b> All it can do is set that one allowance to zero. It cannot raise it, move a coin or touch another spender.</li>
+      <li><b>It goes stale on its own.</b> If you sign another permit on that token, its nonce moves and the old guard stops working; Troya tells you to sign again.</li>
+      <li><b>Some tokens have no permit.</b> Then only you can revoke: Revoke now sends approve(spender, 0) from your wallet.</li>
+    </ol>
+    <p class="p-small" data-p-stats></p>
+  </section>
+</main>
+
+<footer class="pn-foot" data-pn-foot></footer>
+<div class="toasts" aria-live="polite" data-toasts></div>
+<style>
+  .p-small { display: block; color: var(--fg-2, #a9a39a); font-size: 13px; max-width: 760px; overflow-wrap: anywhere; margin-top: 4px; }
+  .p-card { border: 1px solid var(--line, rgba(255,255,255,.1)); border-radius: 14px; padding: 14px 16px; margin: 12px 0; font-size: 14px; overflow-wrap: anywhere; }
+  .p-row { border-top: 1px solid var(--line, rgba(255,255,255,.08)); padding: 12px 0; }
+  .p-row:first-of-type { border-top: 0; }
+  .p-danger { color: #ff6b6b; } .p-warn { color: #ffb454; } .p-ok { color: #4fd18b; }
+  .p-list { margin: 0; padding-left: 20px; line-height: 1.6; max-width: 760px; font-size: 14px; }
+  .p-list li { margin-bottom: 6px; }
+  .p-rules { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 8px 0; }
+  .p-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
+</style>
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ADDR = /^0x[0-9a-fA-F]{40}$/, SCAN = "https://robinhoodchain.blockscout.com";
+const short = (a) => `${a.slice(0, 8)}…${a.slice(-4)}`;
+const when = (t) => (t ? new Date(t).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "");
+let last = null;
+async function onRobinhood(eth) {
+  try { await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0x1237" }] }); }
+  catch (e) { if (e?.code !== 4902) throw e; await eth.request({ method: "wallet_addEthereumChain", params: [{ chainId: "0x1237", chainName: "Robinhood Chain", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: ["https://rpc.mainnet.chain.robinhood.com"], blockExplorerUrls: [SCAN] }] }); }
+}
+async function receipt(eth, hash) { for (let i = 0; i < 90; i++) { const r = await eth.request({ method: "eth_getTransactionReceipt", params: [hash] }).catch(() => null); if (r) return r; await new Promise((x) => setTimeout(x, 2000)); } return null; }
+async function account() {
+  const eth = window.ethereum;
+  if (!eth) throw new Error("Open this page in a wallet browser or with a wallet extension.");
+  const [me] = await eth.request({ method: "eth_requestAccounts" });
+  if (last && me.toLowerCase() !== last.wallet.toLowerCase()) throw new Error(`Connect ${short(last.wallet)}: these permissions belong to it.`);
+  await onRobinhood(eth);
+  return { eth, me };
+}
+async function sendTx(tx, msg) {
+  try {
+    const { eth, me } = await account();
+    msg.textContent = "Confirm in your wallet.";
+    const hash = await eth.request({ method: "eth_sendTransaction", params: [{ from: me, to: tx.to, data: tx.data }] });
+    msg.textContent = "Waiting for the chain…";
+    const r = await receipt(eth, hash);
+    msg.innerHTML = r && r.status === "0x1" ? `Revoked. <a class="link" href="${SCAN}/tx/${esc(hash)}" target="_blank" rel="noopener">tx</a>` : `It did not go through. <a class="link" href="${SCAN}/tx/${esc(hash)}" target="_blank" rel="noopener">tx</a>`;
+    if (r && r.status === "0x1") setTimeout(show, 3000);
+  } catch (e) { msg.textContent = e?.message ? e.message.slice(0, 160) : "Cancelled."; }
+}
+async function armGuard(a, msg) {
+  try {
+    const { eth, me } = await account();
+    msg.textContent = "Preparing the zero-value permit…";
+    const kind = a.kind === "permit2" ? "permit2" : "permit";
+    const p = await fetch(`/api/philoetius/${me}/payload?kind=${kind}&token=${a.token}&spender=${a.spender}`).then((r) => r.json());
+    if (!p || p.error) { msg.textContent = p?.error || "Could not prepare it."; return; }
+    const typed = { domain: p.domain, types: { EIP712Domain: Object.keys(p.domain).map((k) => ({ name: k, type: { name: "string", version: "string", chainId: "uint256", verifyingContract: "address" }[k] })), ...p.types }, primaryType: p.primaryType, message: p.message };
+    msg.textContent = "Sign in your wallet: a permit whose value is zero.";
+    const signature = await eth.request({ method: "eth_signTypedData_v4", params: [me, JSON.stringify(typed)] });
+    const unusedDays = $("[data-p-unused]").value || null;
+    const r = await fetch("/api/philoetius/arm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ wallet: me, kind, token: a.token, spender: a.spender, nonce: p.nonce, deadline: p.deadline, signature, rules: { unusedDays } }) }).then((x) => x.json());
+    msg.textContent = r.error || r.note;
+    if (!r.error) setTimeout(show, 1500);
+  } catch (e) { msg.textContent = e?.message ? e.message.slice(0, 160) : "Cancelled."; }
+}
+async function show() {
+  const w = $("[data-p-w]").value.trim(), out = $("[data-p-out]");
+  if (!ADDR.test(w)) { out.innerHTML = `<p class="p-card">Paste a wallet address: 0x followed by 40 characters.</p>`; return; }
+  history.replaceState(null, "", "?wallet=" + w);
+  out.innerHTML = `<p class="p-card">Reading every approval this wallet ever gave…</p>`;
+  const d = await fetch(`/api/philoetius/${w}`).then((r) => r.json()).catch(() => null);
+  if (!d || d.error) { out.innerHTML = `<p class="p-card">${esc(d?.error || "Could not read it right now.")}</p>`; return; }
+  last = d;
+  if (!d.approvals.length) { out.innerHTML = `<p class="p-card"><b class="p-ok">Nothing can move this wallet's coins.</b> No live allowance on Robinhood Chain.</p>`; return; }
+  out.innerHTML = `<div class="p-card"><b>${d.live} live permission${d.live === 1 ? "" : "s"}</b>${d.danger ? ` · <span class="p-danger">${d.danger} dangerous</span>` : ""}${d.warn ? ` · <span class="p-warn">${d.warn} to look at</span>` : ""}
+    ${d.approvals.map((a, i) => `<div class="p-row"><b>${esc(a.symbol || short(a.token))}</b> · ${esc(a.amount)}${a.kind === "permit2" ? " · through Permit2" : ""} → <a class="link" href="${SCAN}/address/${esc(a.spender)}" target="_blank" rel="noopener">${esc(a.spenderName || short(a.spender))}</a>
+      <span class="p-small ${a.risk === "danger" ? "p-danger" : a.risk === "warn" ? "p-warn" : ""}">${esc(a.why || "")}</span>
+      ${a.guard.armed ? `<span class="p-small p-ok">Guard ${esc(a.guard.armed.status)} since ${esc(when(a.guard.armed.armedAt))}${a.guard.armed.rules?.unusedDays ? `, fires after ${esc(a.guard.armed.rules.unusedDays)} unused days too` : ""}${a.guard.armed.fired ? ` · fired: ${esc(a.guard.armed.fired.why)}` : ""}</span>` : a.guard.why ? `<span class="p-small">${esc(a.guard.why)}</span>` : ""}
+      <div class="p-btns"><button class="pn-pill" type="button" data-rv="${i}">Revoke now</button>${a.guard.can && !(a.guard.armed && a.guard.armed.status === "armed") ? `<button class="pn-pill" type="button" data-arm="${i}">Arm a guard</button>` : ""}<span class="oath-out" data-msg="${i}"></span></div></div>`).join("")}
+    ${d.lockdown ? `<div class="p-row"><div class="p-btns"><button class="pn-pill" type="button" data-lock>${esc(d.lockdown.label)}</button><span class="oath-out" data-msg="lock"></span></div></div>` : ""}</div>
+    <p class="p-small">${esc(d.note)}${d.sending !== "live" ? " Sending is being switched on: until then a fired guard sends you the one-tap revoke, already rehearsed on chain." : ""}</p>`;
+  out.querySelectorAll("[data-rv]").forEach((b) => b.addEventListener("click", () => sendTx(d.approvals[+b.dataset.rv].revoke, out.querySelector(`[data-msg="${b.dataset.rv}"]`))));
+  out.querySelectorAll("[data-arm]").forEach((b) => b.addEventListener("click", () => armGuard(d.approvals[+b.dataset.arm], out.querySelector(`[data-msg="${b.dataset.arm}"]`))));
+  const lk = out.querySelector("[data-lock]");
+  if (lk) lk.addEventListener("click", () => sendTx(d.lockdown, out.querySelector('[data-msg="lock"]')));
+}
+$("[data-p-go]").addEventListener("click", show);
+$("[data-p-me]").addEventListener("click", async () => {
+  try { const eth = window.ethereum; if (!eth) throw new Error("Open this page in a wallet browser or with a wallet extension."); const [me] = await eth.request({ method: "eth_requestAccounts" }); $("[data-p-w]").value = me; last = null; show(); }
+  catch (e) { $("[data-p-out]").innerHTML = `<p class="p-card">${esc(e?.message || "Cancelled.")}</p>`; }
+});
+fetch("/api/philoetius").then((r) => r.json()).then((s) => { $("[data-p-stats]").textContent = `Guards armed: ${s.armed} across ${s.wallets} wallet${s.wallets === 1 ? "" : "s"} · revoked for holders so far: ${s.fired} · spenders on the exploit list: ${s.exploitList.length}.`; }).catch(() => {});
+const q = new URLSearchParams(location.search).get("wallet");
+if (q && ADDR.test(q)) { $("[data-p-w]").value = q; show(); }
+</script>
+<script type="module" src="/js/site.js"></script>
+<script type="module" src="/home/pages.js"></script>
+<script src="/js/buybar.js" defer></script>
+<script src="/home/rain.js" defer></script>
+</body>
+</html>

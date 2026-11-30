@@ -74,6 +74,7 @@ const MODULES = [
   "./nekyia.mjs",      // V10 F67 Nekyia: a wallet's trades replayed as the paths not taken (held, sold at the top, followed the Gate)
   "./tiresias.mjs",    // V10 F68 Tiresias: what the chain showed before past pumps and dumps, nearest analogs + base rates
   "./patroclus.mjs",   // V9 F54 Patroclus: the Heel card as an embeddable SVG image (GET /api/heelcard/:address.svg) and its embed kit
+  "./halitherses.mjs", // V11 F88 Halitherses: Troya Check graded against its own 24-hour results, in public (/api/proof/accuracy)
   "./axes.mjs",        // V11 F89 The Twelve Axes: twelve money and score rules checked against the live code at every start (/api/proof/axes)
   "./phoenix.mjs",     // V9 F57 Phoenix: lessons from every closed Arena trade and graded call, pattern stats, bot corrections (shadow unless PHOENIX_INJECT=1)
   "./seal.mjs",

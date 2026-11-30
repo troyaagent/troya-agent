@@ -54,7 +54,7 @@
     <span class="eyebrow"><i class="dot"></i>Proof</span>
     <h1 id="ph">Every claim, checkable</h1>
     <p class="lead">No wallet and no account needed. Every number on this page is read from Robinhood Chain or from Troya's own records at the moment the page is served, and each one links to where you can check it yourself. Anything not running yet is marked coming soon. The same claims, machine-readable, each with its transactions, contracts and the eth_call to send yourself: <a class="ulink" href="/proof.json">proof.json</a>.</p>
-    <p class="pf-glance"><span><b data-live="claims.live">–</b> claims live</span><span><a href="/api/proof/axes" title="Twelve rules the money and the scores run on, checked against the live code every time the server starts"><b id="pf-axes">–</b> rules held at the last start</a></span><span><b data-live="claims.planned">–</b> coming soon</span><span><b data-live="burn.total">–</b> $TROYA burned</span><span><b data-live="trades.arena">–</b> Arena live trades</span><span>Gate on $TROYA <b data-live="gate.verdict">–</b> · <span data-live="gate.when">–</span></span></p>
+    <p class="pf-glance"><span><b data-live="claims.live">–</b> claims live</span><span><a href="/api/proof/accuracy" title="Troya Check graded against what each coin did 24 hours later"><b id="pf-acc">–</b> of coins scored 50+ still trading a day later</a></span><span><a href="/api/proof/axes" title="Twelve rules the money and the scores run on, checked against the live code every time the server starts"><b id="pf-axes">–</b> rules held at the last start</a></span><span><b data-live="claims.planned">–</b> coming soon</span><span><b data-live="burn.total">–</b> $TROYA burned</span><span><b data-live="trades.arena">–</b> Arena live trades</span><span>Gate on $TROYA <b data-live="gate.verdict">–</b> · <span data-live="gate.when">–</span></span></p>
     <nav class="pf-jump" aria-label="On this page"><a href="#burn">Burn</a><a href="#gate">Gate</a><a href="#trades">Agent trades</a><a href="#contracts">Contracts</a><a href="#team">Team</a><a href="#claims">Live and coming soon</a><a href="/proof.json">proof.json</a></nav>
   </section>
 
@@ -185,6 +185,7 @@
 <script src="/home/rain.js" defer></script>
 <script type="module" src="/home/proof.js"></script>
 <script>/* V11 F89 The Twelve Axes: the rules checked at the last server start */
+fetch("/api/proof/accuracy").then(function (r) { return r.json(); }).then(function (d) { var el = document.getElementById("pf-acc"); var hi = (d.bands || []).filter(function (b) { return /^(50|75)/.test(b.scores); }); var c = hi.reduce(function (a, b) { return a + b.coins; }, 0), k = hi.reduce(function (a, b) { return a + b.stillAlive; }, 0); if (el && c) { el.textContent = Math.round(k / c * 100) + "%"; el.parentNode.title = d.headline + " Brier " + d.brier + " (always-average " + d.brierIfAlwaysAverage + ")."; } }).catch(function () {});
 fetch("/api/proof/axes").then(function (r) { return r.json(); }).then(function (d) { var el = document.getElementById("pf-axes"); if (el && d && d.total) { el.textContent = d.held + "/" + d.total; el.parentNode.title = (d.axes || []).map(function (a) { return (a.ok ? "held: " : "FAILED: ") + a.rule; }).join("\n"); } }).catch(function () {});</script>
 </body>
 </html>

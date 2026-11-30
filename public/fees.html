@@ -112,7 +112,9 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const HASH = /^0x[0-9a-fA-F]{64}$/;
 const SCAN = "https://robinhoodchain.blockscout.com/tx/";
 const COLORS = { stakers: "#5fd3ef", burn: "#ff7a59", liquidity: "#4fd18b", gas: "#f5c451", operations: "#8fb3ff", team: "#8a979e" };
-const e4 = (x) => `${Number(x || 0).toLocaleString("en-US", { maximumFractionDigits: 4, minimumFractionDigits: Number(x) ? 4 : 0 })} ETH`;
+let ETHUSD = null;   // today's ETH price from /api/feesplit/pockets: every ETH amount also shows in dollars
+const dollars = (x) => { const v = Number(x || 0) * ETHUSD; return v >= 100 ? `$${Math.round(v).toLocaleString("en-US")}` : `$${v.toFixed(2)}`; };
+const e4 = (x) => `${Number(x || 0).toLocaleString("en-US", { maximumFractionDigits: 4, minimumFractionDigits: Number(x) ? 4 : 0 })} ETH${ETHUSD ? ` (${dollars(x)})` : ""}`;
 const num = (x) => Number(x || 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
 const link = (h, t = "tx") => (HASH.test(h || "") ? `<a href="${SCAN}${h}" target="_blank" rel="noopener">${t}</a>` : "");
 const utc = (ms) => new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC";
@@ -140,9 +142,11 @@ async function load() {
   const d = await fetch("/api/feesplit/pockets").then((r) => r.json()).catch(() => null);
   if (!d || d.error) { $("[data-f-since]").textContent = "Could not load right now."; return; }
   if (!d.started) { $("[data-f-since]").textContent = d.note || "The hourly split has not run yet."; return; }
+  ETHUSD = Number(d.ethUsd) > 0 ? Number(d.ethUsd) : null;
   $("[data-f-since]").textContent = `Since ${utc(d.since)} · ${d.runs} hourly run${d.runs === 1 ? "" : "s"}`;
   $("[data-f-total]").textContent = e4(d.fees.eth);
-  $("[data-f-totsub]").textContent = `${d.fees.credits} fee credit${d.fees.credits === 1 ? "" : "s"} split so far`;
+  $("[data-f-totsub]").textContent = `${ETHUSD ? `≈ ${dollars(d.fees.eth)} · ` : ""}${d.fees.credits} fee credit${d.fees.credits === 1 ? "" : "s"} split so far`;
+  $("[data-f-total]").textContent = `${Number(d.fees.eth).toLocaleString("en-US", { maximumFractionDigits: 4 })} ETH`;
   const next = new Date(); next.setUTCMinutes(5, 0, 0); if (next <= new Date()) next.setUTCHours(next.getUTCHours() + 1);
   $("[data-f-next]").textContent = `Next split ${next.toISOString().slice(11, 16)} UTC, every hour`;
   $("[data-f-pockets]").innerHTML = d.pockets.map((p) => `<article class="fx-p" data-pocket data-pct="${Number(p.pct) || 0}" data-color="${COLORS[p.key] || "#888"}" style="--c:${COLORS[p.key] || "#888"}">
@@ -158,7 +162,7 @@ async function load() {
       <td>${h.liquidityEth ? e4(h.liquidityEth) : "–"}</td>
       <td>${h.gas.status === "sent" ? `${e4(h.gas.eth)} ${link(h.gas.tx)}` : h.gas.status === "toBurn" ? "to burn" : esc(h.gas.status || "–")}</td>
     </tr>`).join("") || `<tr><td colspan="6">No hourly run yet.</td></tr>`;
-  $("[data-f-note]").textContent = `${d.note} Operations and team stay in the creator wallet; the liquidity share is set aside there and kept out of every other payment.`;
+  $("[data-f-note]").textContent = `${d.note} Operations and team stay in the creator wallet; the liquidity share is set aside there and kept out of every other payment.${ETHUSD ? ` Dollar amounts at today's ETH price ($${ETHUSD.toLocaleString("en-US")}).` : ""}`;
   requestAnimationFrame(draw);
 }
 addEventListener("resize", () => requestAnimationFrame(draw));

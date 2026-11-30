@@ -852,12 +852,13 @@ export async function pocketsView() {
   let feesWei = 0n, credits = 0;
   for (const [k, c] of Object.entries(hours)) { const hs = hourStart(k); if (hs >= since && hs < upTo) { feesWei += BigInt(c.wei); credits += c.n || 0; } }
   const share = (pct) => r6(ethOf((feesWei * BigInt(pct)) / 100n));
+  const ethUsd = await import("./market.mjs").then((m) => m.getEthUsd()).then(Number).catch(() => null);
   const sum = (f) => r6(runs.reduce((a, d) => a + (Number(f(d)) || 0), 0));
   const last = (f) => { for (let i = runs.length - 1; i >= 0; i--) { const v = f(runs[i]); if (v) return v; } return null; };
   const tx = (h) => (h ? { hash: h, url: `https://robinhoodchain.blockscout.com/tx/${h}` } : null);
   const v = {
     started: true, since, upTo, runs: runs.length, fees: { eth: r6(ethOf(feesWei)), credits, rule: "2.6% of every $TROYA trade, claimed from the Pons fee escrow and split every hour" },
-    split: SPLIT, gasCapEth: gasCapEth(),
+    split: SPLIT, gasCapEth: gasCapEth(), ethUsd: ethUsd > 0 ? Math.round(ethUsd * 100) / 100 : null,
     pockets: [
       { key: "stakers", name: "Stakers", pct: SPLIT.stakers, dueEth: share(SPLIT.stakers), sentEth: sum((d) => (d.stakers?.status === "sent" ? d.stakers.notifyEth ?? d.stakers.sentEth : 0)),
         bonusEth: sum((d) => d.stakers?.bonusEth || 0), where: "TroyaStake: shared by every staked coin, claim any time; active traders' 2x bonus to their wallets",

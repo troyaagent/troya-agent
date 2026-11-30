@@ -266,6 +266,11 @@ async function handleMention(t, { users, media, bot, m, L }) {
       const lastHour = log.filter((x) => x.authorId === t.author_id && x.kind === "check" && Date.now() - x.at < 3600_000).length;
       if (recent >= 12) { entry.why = `${recent} answers to this account in 6 hours`; return entry; }
       if (lastHour >= 5) { entry.why = `${lastHour} checks for this account in the last hour`; return entry; }
+      // no twin replies (30 Nov 2026: X locked @Troyaagent for "unusual activity" after two identical check replies went out
+      // seconds apart when one person mentioned twice): the same account asking about the same coin within 15 minutes is
+      // answered once
+      const twin = log.find((x) => x.kind === "check" && x.status === "posted" && x.authorId === t.author_id && Date.now() - x.at < 15 * 60_000 && String(x.text || "") === String(entry.text || ""));
+      if (twin) { entry.why = "the same request from the same account was answered minutes ago: no twin reply"; return entry; }
       const out = await C.xCheckReply(req, { by: u.username || null, hints: hints.filter((x) => !/^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/[^/]+\/status\//i.test(x)).slice(0, 4) }).catch((e) => ({ reply: null, error: e.message }));
       entry.token = out.address || null; entry.why = out.error || out.why || null;
       if (out.result) entry.score = out.result.score;

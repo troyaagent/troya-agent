@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troya Agent | Dodona</title>
+<meta name="description" content="Dodona: daily price questions on ETH, BTC and stock tokens, answered with a probability and graded by Brier score against Chainlink. Reputation only: no money, no prizes.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Troya Agent">
+<meta property="og:title" content="Dodona: read the oak">
+<meta property="og:description" content="Who reads the market best? Forecasts graded by Chainlink.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@Troyaagent">
+<link rel="canonical" href="https://troya.codes/dodona">
+<meta property="og:url" content="https://troya.codes/dodona">
+<meta property="og:image" content="https://troya.codes/og.png?v=2">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Troya Agent: every token opened at the gate before you sign">
+<meta name="twitter:image" content="https://troya.codes/og.png?v=2">
+<meta name="theme-color" content="#0d0c0b">
+<link rel="icon" href="/img/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="/img/favicon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+<link rel="preload" href="/fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/site.css">
+<link rel="preload" href="/home/fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/home/pages.css">
+<link rel="stylesheet" href="/css/buybar.css">
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js"}}</script>
+<script src="/config.js"></script>
+<script src="/js/i18n.js"></script>
+</head>
+<body class="site pn">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="pn-nav" data-pn-nav>
+  <a class="pn-logo" href="/" aria-label="Troya Agent home"><span>Troya</span><b>Agent</b><small>MMXXVI</small></a>
+  <div class="pn-r">
+    <nav class="bb-soc" aria-label="Troya elsewhere"><a class="bb-com" href="/proof">Proof</a><a class="bb-com" href="/roadmap">Roadmap</a><a class="bb-com" href="/community">Community</a><a class="bb-com" href="/stake">Stake</a><a href="https://x.com/Troyaagent" target="_blank" rel="noopener" aria-label="Troya on X" title="X"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a><a href="https://t.me/troyaagent" target="_blank" rel="noopener" aria-label="Troya on Telegram" title="Telegram"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg></a><a href="https://github.com/troyaagent/troya-agent" target="_blank" rel="noopener" aria-label="Troya on GitHub" title="GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg></a></nav>
+    <div class="bb-buy" data-bb><button class="bb-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="bb-menu" data-bb-btn><img src="/img/logo-3d-128.png" alt="" width="24" height="24">Buy <span class="bb-t">$TROYA</span><svg class="bb-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></button><div class="bb-menu" id="bb-menu" hidden data-bb-menu><a class="bb-i bb-main" href="/agent/#/swap?out=0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="/agent/#/swap?out={ca}"><img src="/img/logo-3d-128.png" alt="" width="36" height="36"><span><b>Troya Swap</b><small>Our own desk. The Gate checks $TROYA first, then Troya routes the best price on Robinhood Chain.</small></span><em>Best</em></a><a class="bb-i" href="https://ponsfamily.com/launchpad/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://ponsfamily.com/launchpad/{ca}" target="_blank" rel="noopener"><img src="/img/logos/pons.svg" alt="" width="36" height="36"><span><b>Pons</b><small>The launchpad where $TROYA started</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><a class="bb-i" href="https://fomo.family/tokens/robinhood/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://fomo.family/tokens/robinhood/{ca}" target="_blank" rel="noopener"><img src="/img/logos/fomo.png" alt="" width="36" height="36"><span><b>Fomo</b><small>The social trading app, on web and phone</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><a class="bb-i" href="https://dexscreener.com/robinhood/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://dexscreener.com/robinhood/{ca}" target="_blank" rel="noopener"><img src="/img/logos/dexscreener.png" alt="" width="36" height="36"><span><b>DexScreener</b><small>Live chart, pools and trades</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><button class="bb-ca" type="button" data-bb-ca><span>CA</span><code data-bb-ca-full>0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074</code><b>Copy</b></button></div></div>
+    <a class="pn-pill" href="/agent">Open app</a>
+    <button class="pn-burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="pn-menu" data-pn-burger><i></i><i></i></button>
+  </div>
+</header>
+<nav class="pn-menu" id="pn-menu" aria-label="Site" data-pn-menu></nav>
+
+<main id="main">
+  <section class="page-hero" aria-labelledby="ph">
+    <canvas class="rain" data-rain aria-hidden="true"></canvas>
+    <span class="eyebrow"><i class="dot"></i>Forecasts · Dodona</span>
+    <h1 id="ph" class="words" data-words>Read the oak</h1>
+    <p class="lead rv">A few plain questions a day: will ETH, BTC or a stock token be above a line at 00:00 UTC tomorrow? Answer with a probability, signed for free with your wallet. Chainlink settles each question and every forecast is graded with a Brier score. For reputation only: no money, no stakes, no prizes.</p>
+  </section>
+  <section class="ip" aria-labelledby="o-h">
+    <div class="eyebrow-line"><span data-d-me>Open questions</span></div>
+    <h2 id="o-h" class="h2">Today's questions</h2>
+    <p class="oath-act"><button class="pn-pill" type="button" data-d-connect>Connect a wallet</button><span class="oath-out" data-d-who></span></p>
+    <div data-d-open><p class="d-small">Loading…</p></div>
+  </section>
+  <section class="ip" aria-labelledby="l-h">
+    <div class="eyebrow-line"><span>Locked</span></div>
+    <h2 id="l-h" class="h2">Waiting for 00:00 UTC</h2>
+    <div data-d-locked><p class="d-small">Loading…</p></div>
+  </section>
+  <section class="ip" aria-labelledby="s-h">
+    <div class="eyebrow-line"><span>Settled</span></div>
+    <h2 id="s-h" class="h2">What the oak said</h2>
+    <div data-d-settled><p class="d-small">Loading…</p></div>
+  </section>
+  <section class="ip" aria-labelledby="b-h">
+    <div class="eyebrow-line"><span>Reputation</span></div>
+    <h2 id="b-h" class="h2">Who reads the market best</h2>
+    <p class="d-small">Ranked by mean Brier score, lower is better, from 5 settled forecasts. Skill compares it with always answering 50% (0.25): 100% is perfect, 0% is a coin flip, below zero is worse than one.</p>
+    <div data-d-board><p class="d-small">Loading…</p></div>
+  </section>
+</main>
+
+<footer class="pn-foot" data-pn-foot></footer>
+<div class="toasts" aria-live="polite" data-toasts></div>
+<style>
+  .d-small { display: block; color: var(--fg-2, #a9a39a); font-size: 13px; max-width: 760px; overflow-wrap: anywhere; margin-top: 4px; }
+  .d-card { border: 1px solid var(--line, rgba(255,255,255,.1)); border-radius: 14px; padding: 14px 16px; margin: 12px 0; font-size: 14px; overflow-wrap: anywhere; }
+  .d-row { border-top: 1px solid var(--line, rgba(255,255,255,.08)); padding: 12px 0; }
+  .d-row:first-of-type { border-top: 0; }
+  .d-yes { color: #4fd18b; } .d-no { color: #ff6b6b; }
+  .d-pick { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
+  .d-pick input[type=range] { flex: 1 1 200px; accent-color: #5fd3ef; }
+  .d-pct { min-width: 48px; font-weight: 600; font-size: 16px; }
+</style>
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const SCAN = "https://robinhoodchain.blockscout.com/address/";
+const hm = (t) => new Date(t).toISOString().slice(11, 16) + " UTC";
+const day = (t) => new Date(t).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+const short = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+const money = (x) => "$" + Number(x).toLocaleString("en-US", { maximumFractionDigits: x >= 1000 ? 0 : 2 });
+let me = null, data = null;
+async function onRobinhood(eth) {
+  try { await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0x1237" }] }); }
+  catch (e) { if (e?.code !== 4902) throw e; await eth.request({ method: "wallet_addEthereumChain", params: [{ chainId: "0x1237", chainName: "Robinhood Chain", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: ["https://rpc.mainnet.chain.robinhood.com"], blockExplorerUrls: ["https://robinhoodchain.blockscout.com"] }] }); }
+}
+async function load() {
+  data = await fetch(`/api/dodona${me ? `?address=${me}` : ""}`).then((r) => r.json()).catch(() => null);
+  if (!data || data.error) { $("[data-d-open]").innerHTML = `<p class="d-small">Could not read it right now.</p>`; return; }
+  $("[data-d-me]").textContent = data.you ? `Your record · ${data.you.forecasts} settled · Brier ${data.you.brier}` : "Open questions";
+  $("[data-d-open]").innerHTML = data.open.length ? `<div class="d-card">${data.open.map((q, i) => `<div class="d-row"><b>${esc(q.question)}</b>
+      <span class="d-small">Opened at ${money(q.openPrice)} on <a class="link" href="${SCAN}${esc(q.feedAddress)}" target="_blank" rel="noopener">${esc(q.feed)}</a> · locks ${esc(hm(q.lockAt))} · ${q.forecasts} forecast${q.forecasts === 1 ? "" : "s"} so far${q.mine != null ? ` · yours: ${q.mine}%` : ""}</span>
+      <div class="d-pick"><input type="range" min="1" max="99" value="${q.mine ?? 50}" data-d-r="${i}" aria-label="Probability it ends above the line"><span class="d-pct" data-d-p="${i}">${q.mine ?? 50}%</span><button class="pn-pill" type="button" data-d-sign="${i}">${q.mine != null ? "Change my forecast" : "Sign my forecast"}</button><span class="oath-out" data-d-msg="${i}"></span></div></div>`).join("")}</div>`
+    : `<p class="d-small">No open question right now: the next ones open at 00:00 UTC.</p>`;
+  $("[data-d-open]").querySelectorAll("[data-d-r]").forEach((r) => r.addEventListener("input", () => { $(`[data-d-p="${r.dataset.dR}"]`).textContent = r.value + "%"; }));
+  $("[data-d-open]").querySelectorAll("[data-d-sign]").forEach((b) => b.addEventListener("click", () => sign(+b.dataset.dSign)));
+  $("[data-d-locked]").innerHTML = data.locked.length ? `<div class="d-card">${data.locked.map((q) => `<div class="d-row"><b>${esc(q.question)}</b><span class="d-small">${q.forecasts} forecast${q.forecasts === 1 ? "" : "s"}${q.crowd != null ? ` · the crowd says ${q.crowd}%` : ""}${q.mine != null ? ` · yours ${q.mine}%` : ""} · settles ${esc(day(q.resolveAt))}</span></div>`).join("")}</div>` : `<p class="d-small">Nothing locked right now.</p>`;
+  $("[data-d-settled]").innerHTML = data.settled.length ? `<div class="d-card">${data.settled.map((q) => `<div class="d-row"><b>${esc(q.question)}</b> <span class="${q.result.outcome ? "d-yes" : "d-no"}">${q.result.outcome ? "Yes" : "No"}</span>
+      <span class="d-small">${esc(q.asset)} was ${money(q.result.price)} (Chainlink round ${esc(q.result.roundId)}, ${esc(day(q.result.priceAt))}) · ${q.forecasts} forecast${q.forecasts === 1 ? "" : "s"}${q.crowd != null ? ` · crowd ${q.crowd}%, Brier ${q.result.crowdBrier.toFixed(3)}` : ""}${q.myBrier != null ? ` · yours ${q.mine}%, Brier ${q.myBrier}` : ""}</span></div>`).join("")}</div>` : `<p class="d-small">The first questions settle at 00:00 UTC.</p>`;
+  $("[data-d-board]").innerHTML = data.leaderboard.length ? `<div class="d-card">${data.leaderboard.map((x, i) => `<div class="d-row">${i + 1}. <a class="link" href="${SCAN}${esc(x.address)}" target="_blank" rel="noopener">${esc(short(x.address))}</a> · Brier ${esc(x.brier)} · skill ${esc(x.skill)}% · ${esc(x.forecasts)} forecasts</div>`).join("")}</div>`
+    : `<p class="d-small">Nobody has ${data.minRanked} settled forecasts yet: the board fills as the days settle.</p>`;
+}
+async function connect() {
+  const eth = window.ethereum;
+  if (!eth) throw new Error("Open this page in a wallet browser or with a wallet extension.");
+  const [a] = await eth.request({ method: "eth_requestAccounts" });
+  me = a; $("[data-d-who]").textContent = `Connected ${short(a)}`;
+  return eth;
+}
+async function sign(i) {
+  const q = data.open[i], msg = $(`[data-d-msg="${i}"]`), p = Number($(`[data-d-r="${i}"]`).value);
+  try {
+    const eth = me ? window.ethereum : await connect();
+    await onRobinhood(eth);
+    const issuedAt = Math.floor(Date.now() / 1000);
+    const td = data.typedData;
+    const typed = { domain: td.domain, types: { EIP712Domain: [{ name: "name", type: "string" }, { name: "version", type: "string" }, { name: "chainId", type: "uint256" }], ...td.types }, primaryType: td.primaryType, message: { question: q.id, probability: p, issuedAt } };
+    msg.textContent = "Sign in your wallet: free, nothing is sent.";
+    const signature = await eth.request({ method: "eth_signTypedData_v4", params: [me, JSON.stringify(typed)] });
+    const r = await fetch("/api/dodona/forecast", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question: q.id, probability: p, issuedAt, signature, address: me }) }).then((x) => x.json());
+    msg.textContent = r.error || r.note;
+    if (!r.error) setTimeout(load, 800);
+  } catch (e) { msg.textContent = e?.message ? e.message.slice(0, 160) : "Cancelled."; }
+}
+$("[data-d-connect]").addEventListener("click", async () => { try { await connect(); load(); } catch (e) { $("[data-d-who]").textContent = e?.message || "Cancelled."; } });
+load();
+</script>
+<script type="module" src="/js/site.js"></script>
+<script type="module" src="/home/pages.js"></script>
+<script src="/js/buybar.js" defer></script>
+<script src="/home/rain.js" defer></script>
+</body>
+</html>

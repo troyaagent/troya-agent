@@ -329,7 +329,7 @@ function showCoin(r) {
   const sub = r.sub || {};
   const facts = [
     ["Contract", `<code>${short(r.address)}</code> <button type="button" class="cv-copy" data-copy="${esc(r.address)}" aria-label="Copy the contract address">${ICON.copy}</button>`],
-    k.dev ? ["Dev wallet", `<a href="https://robinhoodchain.blockscout.com/address/${esc(k.dev)}" target="_blank" rel="noopener"><code>${short(k.dev)}</code></a>`] : null,
+    k.dev ? ["Dev wallet", `<a href="https://robinhoodchain.blockscout.com/address/${esc(k.dev)}" target="_blank" rel="noopener"><code>${short(k.dev)}</code></a> <a class="cv-follow-dev" href="https://t.me/TrojanTroya_bot?start=dev_${esc(k.dev)}" target="_blank" rel="noopener" title="Medon: a Telegram note when this wallet sells, burns, moves liquidity or launches another coin">Follow the dev</a>`] : null,
     r.devRecord ? ["Dev record", r.devRecord.checked ? `${r.devRecord.checked} other coin${r.devRecord.checked === 1 ? "" : "s"} checked, ${r.devRecord.good} scored 50+` : "No other coin of this dev checked yet"] : null,
     r.creator ? ["Creator fee", creatorFeeRow(r.creator)] : null,
     r.creator?.deployerCoins ? ["Deployer's launches", r.creator.deployerCoins.count <= 1 ? "This is the deployer's only Pons coin" : `${r.creator.deployerCoins.count} Pons coins, ${r.creator.deployerCoins.count - 1} besides this one`] : null,

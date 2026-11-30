@@ -60,6 +60,7 @@ Or just write it: "long ETH $20 at 3x" gets you a ticket to confirm.
 /gate 0x… · Troya Gate token check
 /check 0x…, /check $TICKER or /check @account · Troya Check: one score from 0 to 100 with its three reasons and a shareable card (with @account: the coin that X account shows in its bio, pinned post or recent posts)
 /follow 0x… · a note here when the coin's fee recipient, code, owner or liquidity changes, with a fresh Troya Check (/following, /unfollow)
+/dev 0x… · follow a coin's dev wallet: a note when it sells, burns, adds or pulls liquidity, or launches another coin (/devs, /undev)
 /assay 0x… · The Assay: dev, holders, bundles, wash trades
 /ring 0x… · Ring Radar: a rigged Pons launch? (exempt wallets, bundles, decoys)
 /council 0x… · three reasons not to buy, then a bull/bear/risk debate on Troya's data
@@ -891,6 +892,8 @@ export async function guardJoin (m, tg, me) {
 export async function handleCallback (cq, tg) {
   // Check Watch buttons: Alert me on changes / Stop alerts
   if (/^cw:[fu]:0x[0-9a-fA-F]{40}$/.test(cq.data || '')) return import('./checkwatch.mjs').then((W) => W.onCallback(cq, tg))
+  // V11 Medon: Stop notes for a followed dev wallet
+  if (/^md:u:0x[0-9a-fA-F]{40}$/.test(cq.data || '')) return import('./medon.mjs').then((M) => M.onCallback(cq, tg))
   // /persona buttons: whoever taps sets their own voice (a toast, the shared message stays as it is)
   if (/^pz:/.test(cq.data || '')) {
     const P = await personasMod()
@@ -1015,7 +1018,7 @@ export async function handleBotMessage(m, tg, me) {
   const [, cmdRaw, at, arg = ""] = cm;
   if (at && me?.username && at.toLowerCase() !== me.username.toLowerCase()) return;
   const cmd = cmdRaw.toLowerCase();
-  if (!["start", "help", "links", "ca", "price", "p", "gas", "gate", "check", "follow", "unfollow", "following", "assay", "ring", "council", "oath", "aegis", "smart", "raid", "persona", "personas", "rules", "sentry", "badge", "perks", "reports", "flywheel", "lesson", "gatebuttons"].includes(cmd)) return;
+  if (!["start", "help", "links", "ca", "price", "p", "gas", "gate", "check", "follow", "unfollow", "following", "dev", "devs", "undev", "assay", "ring", "council", "oath", "aegis", "smart", "raid", "persona", "personas", "rules", "sentry", "badge", "perks", "reports", "flywheel", "lesson", "gatebuttons"].includes(cmd)) return;
   // one answer per person every 3 s keeps the group readable
   const who = `${chatId}:${m.from?.id}`;
   if (Date.now() - (lastReply.get(who) || 0) < 3000) return;
@@ -1062,6 +1065,14 @@ export async function handleBotMessage(m, tg, me) {
       if (parts.length < 2) { await say("Write it as: <code>/lesson what the bot got wrong =&gt; what is right</code>"); return; }
       const r = await ph.addBotLesson({ wrong: parts[0], right: parts.slice(1).join(" => "), source: "team, /lesson in the admin chat" }).catch((e) => ({ ok: false, why: e.message }));
       await say(r.ok ? `Saved. The bot follows it from its next answer (${r.active} correction${r.active === 1 ? "" : "s"} active).` : esc(r.why || "Could not save it."));
+      return;
+    }
+    // V11 Medon (idea: lynx_evo): follow a coin's dev wallet (a note when it sells, burns, moves liquidity or launches again)
+    if (cmd === "dev" || cmd === "devs" || cmd === "undev" || (cmd === "start" && /^dev_0x[0-9a-fA-F]{40}$/.test(arg.trim()))) {
+      const M = await import("./medon.mjs");
+      const out = await M.botCommand(cmd === "start" ? "dev" : cmd, cmd === "start" ? arg.trim().slice(4) : arg, m).catch((e) => "Could not do that just now: " + esc(e.message));
+      const o = typeof out === "string" ? { text: out } : out;
+      await tg("sendMessage", { chat_id: chatId, text: o.text, parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...(o.markup ? { reply_markup: o.markup } : {}) });
       return;
     }
     // idea E: Check Watch follows (a note in this chat when a followed coin changes on chain, with its new Troya Check)

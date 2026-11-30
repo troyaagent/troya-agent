@@ -1840,7 +1840,7 @@ export async function renderPage(html, address, { crawler = false } = {}) {
   // without JavaScript saw "Checking…" only)
   const storyLine = (r?.story?.status === "scored" && r.story.headline ? `<br>Story: ${esc(r.story.word)} ${r.story.score}/100. ${esc(r.story.headline)}` : "") + themisLine(themisOf(A));
   const noscript = r ? `<p class="ck-ssr"><b>${esc(title)}</b>${r.checkedAt ? ` (checked ${esc(new Date(r.checkedAt).toISOString().slice(0, 16).replace("T", " "))} UTC)` : ""}${storyLine}<br>${(r.reasons || []).map((x) => esc(x.text)).join("<br>")}</p>`
-    : last ? `<p class="ck-ssr"><b>${esc(`${last.symbol ? `$${last.symbol}` : short(A)}: ${last.label}, ${last.score}/100`)}</b> (last check ${esc(new Date(last.at).toISOString().slice(0, 16).replace("T", " "))} UTC${crawler ? "" : "; a new one is running"})<br>${(last.reasons || []).map((x) => esc(x.text)).join("<br>")}</p>`
+    : last ? `<p class="ck-ssr"><b>${esc(`${last.symbol ? `$${last.symbol}` : short(A)}: ${last.label}, ${last.score}/100`)}</b> (last check ${esc(new Date(last.at).toISOString().slice(0, 16).replace("T", " "))} UTC${crawler ? "" : "; a new one is running"})<br>${(last.reasons || []).map((x) => esc(x.text)).join("<br>")}${themisLine(themisOf(A))}</p>`
     : `<p class="ck-ssr">Checking ${esc(A)}…</p>`;
   return { html: html.replace(/<!--meta-->[\s\S]*?<!--\/meta-->/, meta).replace("<!--check-data-->", `<script type="application/json" id="check-data">${data}</script>`).replace("<!--check-ssr-->", noscript), pending: !r };
 }

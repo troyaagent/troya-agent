@@ -286,9 +286,10 @@ function robinhoodTab(box, go, query) {
       };
       askAges(2);
       if (!state.q && state.offset === 0 && state.launchpad === "all") {
-        const top = state.cat === "all" && state.sort === "volume" && state.dir === "desc" ? d : await api.get("market/robinhood?cat=all&sort=volume&dir=desc&limit=12&tradable=1").catch(() => null);
+        // gated=1: the featured cards never show a coin Troya's own Gate blocks (the board below still lists every coin)
+        const top = await api.get("market/robinhood?cat=all&sort=volume&dir=desc&limit=12&tradable=1&gated=1").catch(() => null);
         if (id !== reqId) return;
-        const busy = (top?.tokens || rows).filter((t) => t.priceUsd != null && !t.washVolume).sort((a, b) => (b.volume24hUsd || 0) - (a.volume24hUsd || 0));
+        const busy = (top?.tokens || []).filter((t) => t.priceUsd != null && !t.washVolume).sort((a, b) => (b.volume24hUsd || 0) - (a.volume24hUsd || 0));
         if (busy.length) paintTop(busy);
       }
       if (!topPainted) clear(topBox);   // no cards to show (a search or a launchpad from the link): drop the placeholders

@@ -1108,6 +1108,29 @@ async function trendingOn(gtNet, chain) {
 // the answer waits at most 8 s and is otherwise empty, so the page keeps its Busiest cards (29 Nov 2026: a cold read behind
 // the GeckoTerminal queue ran past Cloudflare's 100 s and answered 524)
 let trendLast = null, trendBusy = null;
+// Troya's featured rows (Trending on Troya's networks, Busiest today) never show a coin Troya's own Gate blocks. 1 Dec 2026:
+// "NVIDIA 3x Long", ticker NVDA, 80% fees and taxes, the dev side holding all of it, led "Trending on Troya's networks" on
+// $45.7M of volume. The full board still lists every coin alike (owner, 18 Nov); only the featured picks are gated. A Gate
+// that cannot run, or a route that fails (often an RPC hiccup), never hides a coin.
+const gateSeen = new Map();   // address → { blocked, why, at }
+export async function gateBlocks(address) {
+  const k = String(address || "").toLowerCase(), c = gateSeen.get(k);
+  if (c && Date.now() - c.at < 30 * 60_000) return c.blocked ? c.why : null;
+  let why = null;
+  try {
+    const { gateCheck } = await import("./robinhood.mjs");
+    const g = await gateCheck({ tokenIn: "ETH", tokenOut: address, amountIn: "0.01" });
+    const fail = g && g.pass === false ? (g.checks || []).find((x) => x.status === "fail" && x.key !== "route") : null;
+    why = fail ? `${fail.label}: ${fail.detail}` : null;
+  } catch { why = null; }
+  gateSeen.set(k, { blocked: !!why, why, at: Date.now() });
+  if (gateSeen.size > 2000) gateSeen.delete(gateSeen.keys().next().value);
+  return why;
+}
+const gatedFirst = async (rows, n) => {
+  const verdicts = await Promise.all(rows.map((t) => gateBlocks(t.address).catch(() => null)));
+  return rows.filter((_, i) => !verdicts[i]).slice(0, n);
+};
 export async function trendingMix() {
   const fresh = trendLast && Date.now() - trendLast.at < 10 * 60_000;
   if (!fresh && !trendBusy) trendBusy = buildTrendingMix().then((v) => { if (v?.coins?.length) trendLast = v; return v; }).catch(() => null).finally(() => { trendBusy = null; });
@@ -1118,7 +1141,7 @@ export async function trendingMix() {
 async function buildTrendingMix() {
   return memo("trend:mix", 10 * 60_000, async () => {
     const rh = await getRobinhoodTokens({ cat: "all", sort: "volume", dir: "desc", limit: 12, tradable: 1 }).catch(() => null);
-    const lists = [(rh?.tokens || []).slice(0, 8).map((t) => ({ chain: "robinhood", address: t.address, symbol: t.symbol, name: t.name, image: t.image || null,
+    const lists = [(await gatedFirst((rh?.tokens || []).filter((t) => !t.washVolume), 8)).map((t) => ({ chain: "robinhood", address: t.address, symbol: t.symbol, name: t.name, image: t.image || null,
       priceUsd: t.priceUsd ?? null, change24h: t.change24h ?? null, volume24hUsd: t.volume24hUsd ?? null, mcapUsd: t.mcapUsd ?? null,
       liquidityUsd: t.realLiquidityUsd ?? t.liquidityUsd ?? null, x: xUrl(t.socials?.x) }))];
     for (const [g, c] of TREND_NETS) lists.push(await trendingOn(g, c).catch(() => []));
@@ -2227,7 +2250,12 @@ export async function register(r) {
     if (!g || g.count == null) throw httpErr(503, "Holder data is unavailable right now. Try again in a few minutes.");
     return { count: g.count, top10: g.top10, holders: [], source: "GeckoTerminal", note: "The list of top wallets is unavailable right now; the holder count and the top-10 share are live." };
   }, { weight: 2, perMin: 60 });
-  r.get("/api/market/robinhood", ({ query }) => getRobinhoodTokens(query), { weight: 1 });
+  // ?gated=1 (the Busiest cards): the same rows without the coins Troya's Gate blocks (gateBlocks above)
+  r.get("/api/market/robinhood", async ({ query }) => {
+    const out = await getRobinhoodTokens(query);
+    if (String(query?.gated) !== "1" || !out?.tokens?.length) return out;
+    return { ...out, tokens: await gatedFirst(out.tokens.slice(0, 12), 12) };
+  }, { weight: 1 });
   r.get("/api/market/trending-mix", () => trendingMix(), { weight: 1 });
   // warm the cross-network strip a minute after a start, so the first visitor already gets it
   setTimeout(() => trendingMix().catch(() => {}), 60_000).unref?.();

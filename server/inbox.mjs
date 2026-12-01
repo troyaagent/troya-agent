@@ -11,6 +11,9 @@ const file = (a) => `inbox/${String(a).toLowerCase()}.json`;
 const clip = (s, n) => String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ").slice(0, n);
 const id = () => randomBytes(8).toString("hex");
 
+/** Ops scripts only: the store without register() (which would also start the Telegram poller). */
+export function useStore(s) { store = s; }
+
 export async function addInbox(address, { kind = "note", title, body = "", data = null }) {
   const item = { id: id(), t: Date.now(), kind: clip(kind, 30), title: clip(title, 160), body: clip(body, 1200), data, read: false };
   await store.update(file(address), { items: [] }, (box) => { box.items.unshift(item); box.items = box.items.slice(0, MAX_ITEMS); });

@@ -80,6 +80,8 @@ const micro = (usdg) => Math.round(Number(usdg) * 1e6);
 const styx = (paid, payer, token, out) => { if (paid?.by === "credit" && payer) import("./styx.mjs").then((m) => m.notePaid({ method: "credit", payer, token, verdict: out?.attested?.verdict, micro: micro(paid.costUsdg) })).catch(() => {}); };
 const admins = () => String(process.env.X_ADMINS || process.env.TROYA_ADMINS || "").split(",").map((a) => a.trim().toLowerCase()).filter((a) => /^0x[0-9a-f]{40}$/.test(a));
 let store = null, dir = null, attestor = null, scanning = false;
+/** Ops scripts only: the data folder for attest() without register() (which starts the burn scanner). */
+export function useDir(d) { dir = d; }
 const seenSigs = new Map();                  // signature → expiry, so a signed request is used once
 
 /* ---------- the attestor key: signs results, holds no funds; made on the server, stored encrypted ---------- */

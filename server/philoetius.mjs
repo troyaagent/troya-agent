@@ -213,6 +213,16 @@ async function fire(g, why) {
   }
   return { status: "armed", lastError: "the revoke did not go through", at: Date.now() };
 }
+const applyPatch = (g, patch) => store.update(FILE, { guards: [] }, (x) => { const k = (x.guards || []).find((y) => y.id === g.id); if (k) Object.assign(k, patch, patch.status === "fired" ? { fired: { why: patch.why, tx: patch.tx, at: patch.at } } : {}); if (patch.status === "fired") x.fired = (x.fired || 0) + 1; return x; });
+/** Ops (tools/ops/philoetius_fire.mjs): fires one armed guard now, on the owner's request, by the same path a trigger takes. */
+export async function fireNow(id, why = "Sent on the owner's request (live test).") {
+  const d = await store.readJson(FILE, { guards: [] });
+  const g = (d.guards || []).find((x) => x.id === String(id) && x.status === "armed");
+  if (!g) throw new Error("No armed guard with that id.");
+  const patch = await fire(g, why);
+  await applyPatch(g, patch);
+  return patch;
+}
 async function tick() {
   if (busy || !store) return;
   busy = true;
@@ -238,7 +248,7 @@ async function tick() {
           if (why && !recently) patch = await fire(g, why);
           else if (g.rules.unusedDays && Date.now() - (g.lastUseCheck || 0) > DAY) patch = { lastUseCheck: Date.now() };
         }
-        if (patch) await store.update(FILE, { guards: [] }, (x) => { const k = (x.guards || []).find((y) => y.id === g.id); if (k) Object.assign(k, patch, patch.status === "fired" ? { fired: { why: patch.why, tx: patch.tx, at: patch.at } } : {}); if (patch.status === "fired") x.fired = (x.fired || 0) + 1; return x; });
+        if (patch) await applyPatch(g, patch);
       } catch (e) { console.warn("[philoetius]", g.id, e.message); }
     }
   } finally { busy = false; }

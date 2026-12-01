@@ -193,3 +193,11 @@ html[data-theme="light"] .sw-gstrip { background: var(--bg-2); }
 }
 /* the share-of-balance, dollar and SL/TP picks (29 Nov 2026) */
 .sw-quick .sw-chip-sltp { text-decoration: none; display: inline-flex; align-items: center; border-style: dashed; color: var(--accent, #5fd3ef); }
+
+/* option A and C (owner, 1 Dec 2026): the Gate beside "You get", and on the button */
+.sw-get-lab { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.sw-gbadge { height: 20px; padding: 0 8px; font-size: 10.5px; cursor: pointer; white-space: nowrap; border: 1px solid transparent; }
+.sw-gbadge.v-idle { color: var(--muted); background: var(--bg-2); }
+.sw-gbadge:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.btn.primary.sw-btn-blocked, .btn.primary.sw-btn-blocked:disabled { background: var(--down-bg); color: var(--down); border-color: rgba(255, 125, 125, .45); box-shadow: none; opacity: 1; }
+.btn.primary.sw-btn-notes { box-shadow: inset 0 0 0 1px rgba(240, 196, 110, .55); }

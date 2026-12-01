@@ -203,6 +203,9 @@ export async function mount(view, ctx) {
   // phones: the Gate card sits far below the button, so a one-line strip of it sits right above the button (CSS shows
   // it at 760 px and under); a tap scrolls to the full card
   const gateStrip = h("button", { class: "sw-gstrip", type: "button", hidden: true, onclick: () => gateCard.scrollIntoView({ behavior: "smooth", block: "start" }) });
+  // the Gate's verdict beside the coin you get (owner, 1 Dec 2026, option A after TSUdefi: on an iPhone with Safari's bars the
+  // strip and the button sit below the fold): on screen on every width once the checks start; a tap opens the full card
+  const gateBadge = h("button", { class: "dk-v sw-gbadge", type: "button", hidden: true, onclick: () => gateCard.scrollIntoView({ behavior: "smooth", block: "start" }) });
 
   const card = h("div", { class: "sw-card panel" },
     h("div", { class: "sw-leg" },
@@ -211,7 +214,7 @@ export async function mount(view, ctx) {
       payUsd, quick),
     h("div", { class: "sw-mid" }, flip),
     h("div", { class: "sw-leg" },
-      h("div", { class: "sw-leg-top" }, h("span", {}, "You get"), buySub),
+      h("div", { class: "sw-leg-top" }, h("span", { class: "sw-get-lab" }, "You get", gateBadge), buySub),
       h("div", { class: "sw-leg-main" }, buyOut, buyTok), getUsd),
     h("div", { class: "sw-meta" }, h("span", { class: "muted" }, "Slippage"), slipSeg,
       infoTip("The most the price may move against you between quote and inclusion. If it moves further, the swap reverts and only the network fee is spent.", "Slippage")),
@@ -592,12 +595,20 @@ export async function mount(view, ctx) {
     else if (!q) { label = st.quoteErr ? "No route" : "Getting a quote…"; disabled = true; }
     else if (blocked()) { label = "Blocked by Troya Gate"; disabled = true; }
     if (st.busy) { label = st.busy; disabled = true; }
+    const ready = label === "Review swap" && !disabled;
+    // option C (owner, 1 Dec 2026): the Gate's verdict is written on the button you press, so it cannot be missed
+    if (ready && st.gate) {
+      const v = verdictOf(st.gate), c = gateCount(st.gate);
+      label = v.word === "notes" ? `Review swap · Gate ${c.passed}/${c.total}, read the notes` : v.word === "untestable" ? "Review swap · Gate: not testable yet" : `Review swap · Gate passed ${c.passed}/${c.total}`;
+    }
     btn.textContent = label;
     btn.disabled = disabled;
+    btn.classList.toggle("sw-btn-blocked", label === "Blocked by Troya Gate");
+    btn.classList.toggle("sw-btn-notes", ready && !!st.gate && verdictOf(st.gate).word === "notes");
     paintStrip();
     tickBusy();
     tickFresh();
-    autoReview(label === "Review swap" && !disabled);
+    autoReview(ready);
   }
   // ?review=1: once the quote and the Gate are in for the linked coin and amount, with a wallet and its balance read and
   // the button at "Review swap", the review opens by itself (act() reuses this Gate run and its transaction). Anything
@@ -615,9 +626,30 @@ export async function mount(view, ctx) {
     drop();
     if (ready) setTimeout(() => { if (alive && !st.busy && st.quote) act(); }, 0);
   }
+  // option A: the short form beside "You get" (Checking… while the Gate runs, then "Gate 7/7" or "Gate blocked")
+  function paintBadge() {
+    const g = st.gate;
+    if (!st.buy || (!g && !st.gating)) { gateBadge.hidden = true; gateBadge.dataset.k = ""; return; }
+    let cls = "idle", text = "Gate checking…", title = "Troya Gate is simulating the exact swap and a test sell.";
+    if (g) {
+      const c = gateCount(g), v = verdictOf(g);
+      cls = v.cls;
+      text = v.word === "blocked" ? "Gate blocked" : v.word === "untestable" ? "Gate: not testable" : `Gate ${c.passed}/${c.total}`;
+      title = `Troya Gate: ${v.label}. ${v.word === "passed" ? c.tally : v.answer}`;
+    }
+    const k = `${cls}|${text}`;
+    gateBadge.hidden = false;
+    if (gateBadge.dataset.k === k) return;
+    gateBadge.dataset.k = k;
+    gateBadge.className = `dk-v sw-gbadge v-${cls}`;
+    gateBadge.textContent = text;
+    gateBadge.title = title;
+    gateBadge.setAttribute("aria-label", `${title} Show every check`);
+  }
   // the Gate in one line above the button (phones): verdict, checks passed and the first reason that failed (or a note)
   function paintStrip() {
     const g = st.gate;
+    paintBadge();
     if (!st.buy || (!g && !st.gating && !st.loading)) { gateStrip.hidden = true; gateStrip.dataset.k = ""; return; }
     gateStrip.hidden = false;
     let verdict = "idle", pill = st.gating ? "Checking…" : "Routing…", count = "",

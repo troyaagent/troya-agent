@@ -509,6 +509,7 @@ async function agentAnswer(ctx, text, lang) {
       const v = await moly.checkTicket({ said: text, before: lastUser, kind, args: a, resolve: (x) => resolveToken(x), forwarded: !!ctx.forwarded });
       if (!v.ok) {
         moly.noteRefusal(kind, v.refused);
+        if (ctx.forwarded && v.refused.some((r) => r.field === "message")) ctx.molyForwarded = true;
         return { error: `No ticket (Moly, troya.codes/moly): ${v.refused.map((r) => r.why).join(" ")} Tell the user exactly this. Never retry with other values.` };
       }
     }
@@ -551,8 +552,12 @@ async function agentAnswer(ctx, text, lang) {
 
 export async function answer(ctx, text, lang) {
   const out = await answerAny(ctx, text, lang);
+  const note = T(lang, "This message was forwarded, so no ticket was made from it: those are someone else's words. Write the order yourself if you want one (troya.codes/moly).", "Pesan ini diteruskan (forward), jadi tidak ada tiket dibuat: itu kata-kata orang lain. Tulis order-nya sendiri kalau mau (troya.codes/moly).");
+  // the order was refused because it was forwarded: say exactly that (the model sometimes called it an error and suggested
+  // trying again; the Moly live test, 1 Dec 2026)
+  if (ctx.forwarded && ctx.molyForwarded) return { ...(out || {}), text: note, proposals: [] };
   if (!ctx.forwarded || !out?.proposals?.length) return out;
-  return { text: `${out.text}\n\n${T(lang, "This message was forwarded, so no ticket was made from it: those are someone else's words. Write the order yourself if you want one (troya.codes/moly).", "Pesan ini diteruskan (forward), jadi tidak ada tiket dibuat: itu kata-kata orang lain. Tulis order-nya sendiri kalau mau (troya.codes/moly).")}`, proposals: [] };
+  return { text: `${out.text}\n\n${note}`, proposals: [] };
 }
 async function answerAny(ctx, text, lang) {
   if (llmOn() && (await underCap())) {

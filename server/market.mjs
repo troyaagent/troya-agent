@@ -1112,31 +1112,54 @@ let trendLast = null, trendBusy = null;
 // "NVIDIA 3x Long", ticker NVDA, 80% fees and taxes, the dev side holding all of it, led "Trending on Troya's networks" on
 // $45.7M of volume. The full board still lists every coin alike (owner, 18 Nov); only the featured picks are gated. A Gate
 // that cannot run, or a route that fails (often an RPC hiccup), never hides a coin.
+// The Gate runs behind the lists, one coin at a time (twelve at once timed out on the nodes, 1 Dec 2026), so a featured row
+// never waits for it: a coin is hidden once its verdict says blocked, and an old verdict keeps counting while it is read again.
 const gateSeen = new Map();   // address → { blocked, why, at }
-export async function gateBlocks(address) {
-  const k = String(address || "").toLowerCase(), c = gateSeen.get(k);
-  if (c && Date.now() - c.at < 30 * 60_000) return c.blocked ? c.why : null;
-  let why = null;
+const gateQueue = new Set();
+let gateRunning = false;
+const GATE_FRESH = 30 * 60_000;
+async function gateOne(k) {
   try {
     const { gateCheck } = await import("./robinhood.mjs");
-    const g = await gateCheck({ tokenIn: "ETH", tokenOut: address, amountIn: "0.01" });
-    const fail = g && g.pass === false ? (g.checks || []).find((x) => x.status === "fail" && x.key !== "route") : null;
-    why = fail ? `${fail.label}: ${fail.detail}` : null;
-  } catch { why = null; }
-  gateSeen.set(k, { blocked: !!why, why, at: Date.now() });
-  if (gateSeen.size > 2000) gateSeen.delete(gateSeen.keys().next().value);
-  return why;
+    const g = await Promise.race([gateCheck({ tokenIn: "ETH", tokenOut: k, amountIn: "0.01" }), new Promise((r) => setTimeout(() => r(null), 25_000))]);
+    if (!g) return undefined;   // no answer: nothing is decided, the coin stays visible
+    const fail = g.pass === false ? (g.checks || []).find((x) => x.status === "fail" && x.key !== "route") : null;
+    return fail ? `${fail.label}: ${fail.detail}` : null;
+  } catch { return undefined; }
 }
-const gatedFirst = async (rows, n) => {
-  const verdicts = await Promise.all(rows.map((t) => gateBlocks(t.address).catch(() => null)));
-  return rows.filter((_, i) => !verdicts[i]).slice(0, n);
-};
+async function runGateQueue() {
+  if (gateRunning) return;
+  gateRunning = true;
+  try {
+    while (gateQueue.size) {
+      const k = gateQueue.values().next().value;
+      gateQueue.delete(k);
+      const c = gateSeen.get(k);
+      if (c && Date.now() - c.at < GATE_FRESH) continue;
+      const why = await gateOne(k);
+      if (why === undefined) continue;
+      gateSeen.set(k, { blocked: !!why, why, at: Date.now() });
+      if (gateSeen.size > 2000) gateSeen.delete(gateSeen.keys().next().value);
+      // a coin found blocked leaves the list already being served, without waiting for the next build
+      if (why && trendLast?.coins?.some((t) => String(t.address).toLowerCase() === k)) trendLast = { ...trendLast, coins: trendLast.coins.filter((t) => String(t.address).toLowerCase() !== k) };
+    }
+  } finally { gateRunning = false; }
+}
+/** The reason Troya's Gate blocks a coin, from the last verdict (null if it passed or has not been read yet; the read is queued). */
+export function gateBlocks(address) {
+  const k = String(address || "").toLowerCase(), c = gateSeen.get(k);
+  if (!c || Date.now() - c.at >= GATE_FRESH) { gateQueue.add(k); runGateQueue().catch(() => {}); }
+  return c?.blocked ? c.why : null;
+}
+const gatedFirst = (rows, n) => rows.filter((t) => !gateBlocks(t.address)).slice(0, n);
 export async function trendingMix() {
   const fresh = trendLast && Date.now() - trendLast.at < 10 * 60_000;
   if (!fresh && !trendBusy) trendBusy = buildTrendingMix().then((v) => { if (v?.coins?.length) trendLast = v; return v; }).catch(() => null).finally(() => { trendBusy = null; });
-  if (trendLast) return trendLast;
+  // the Gate verdicts apply when the list is served too, so a coin found blocked after the list was built never shows
+  const served = (v) => ({ ...v, coins: v.coins.filter((t) => t.chain !== "robinhood" || !gateBlocks(t.address)) });
+  if (trendLast) return served(trendLast);
   const v = await Promise.race([trendBusy, new Promise((r) => setTimeout(() => r(null), 8000))]);
-  return v?.coins?.length ? v : { at: Date.now(), coins: [], warming: true, networks: ["robinhood", ...TREND_NETS.map(([, c]) => c)] };
+  return v?.coins?.length ? served(v) : { at: Date.now(), coins: [], warming: true, networks: ["robinhood", ...TREND_NETS.map(([, c]) => c)] };
 }
 async function buildTrendingMix() {
   return memo("trend:mix", 10 * 60_000, async () => {

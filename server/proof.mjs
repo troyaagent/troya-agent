@@ -418,7 +418,22 @@ export async function claimsView() {
     ev.contract(STAKE, "the staking contract"), sk && ev.call(sk.checks[0].body, "owner()", "reverts"), sk && ev.call(sk.checks[1].body, "token()", TROYA), { type: "source", url: `${SRC}/TroyaStake.sol` }, ev.api("/api/stake", "tiers and perks"),
   ], { facts: sk?.facts || [] });
   const rewards = String(process.env.STAKE_REWARDS || "dry");
-  add("staking-rewards", rewards === "live" ? "A daily share of $TROYA creator fees is paid into TroyaStake (notifyReward) for stakers to claim." : `A daily share of $TROYA creator fees paid to stakers: worked out every day but not sent yet (mode "${rewards}"). It is paid once switched on, the first time 7 days after the contract went live.`, st(rewards === "live"), [ev.api("/api/feesplit", "the split, its mode and schedule")]);
+  // the split runs every hour since 30 Nov 2026 (FEE_SPLIT_EVERY=hour, server/feesplit.mjs): each payout and lock is read from its own record
+  const hourlySplit = process.env.FEE_SPLIT_EVERY === "hour";
+  const fsd = await store.readJson("fee-split.json", {});
+  const payouts = (Array.isArray(fsd.days) ? fsd.days : Object.values(fsd.days || {})).filter((d) => isHash(d.stakers?.hash)).slice(-10).reverse();
+  const period = hourlySplit ? "hour" : "day";
+  add("staking-rewards", rewards === "live" ? `Every ${period}, ${hourlySplit ? "30% of that hour's" : "a share of the"} $TROYA creator fees is paid into TroyaStake (notifyReward) for stakers to claim; an amount too small to send waits for the next ${period}. The latest ${payouts.length} payouts are listed.` : `A share of $TROYA creator fees paid to stakers every ${period}: worked out but not sent yet (mode "${rewards}").`, st(rewards === "live"),
+    [ev.api("/api/feesplit", "the split, its mode and schedule"), ...payouts.map((d) => ev.tx(d.stakers.hash, `${d.day}${d.day.length > 10 ? ":00 UTC" : ""}: ${d.stakers.sentEth ?? d.stakers.sendEth} ETH to stakers`))]);
+  if (hourlySplit && isHash(fsd.liqLastLock)) {
+    const added = Number(BigInt(fsd.liqAddedWei || 0)) / 1e18;
+    add("locked-liquidity", `10% of each hour's $TROYA creator fees is set aside and, once it reaches 0.004 ETH, added to the $TROYA pool as liquidity; the position NFT goes to the dead address, so it can never be pulled. ${added.toLocaleString("en-US", { maximumFractionDigits: 6 })} ETH added so far.`, "live",
+      [ev.tx(fsd.liqLastLock, "the latest add, with the NFT sent to the dead address"), ev.api("/api/feesplit", "liquidity set aside and added")]);
+  }
+  const phil = await store.readJson("philoetius.json", { guards: [] });
+  const revoked = (phil.guards || []).filter((g) => isHash(g.fired?.tx)).slice(-10).reverse();
+  if (revoked.length) add("philoetius-revokes", `Philoetius: ${revoked.length} allowance${revoked.length > 1 ? "s" : ""} set to zero by Troya from a zero-value permit the wallet signed ahead of time, gas paid by Troya's sponsor wallet. The permit can only lower that one allowance to zero.`, "live",
+    [ev.api("/api/philoetius", "guards armed and fired, the sending mode"), ev.page(`${SITE}/philoetius`), ...revoked.map((g) => ev.tx(g.fired.tx, `${g.token.slice(0, 10)}… allowance for ${g.spender.slice(0, 10)}… set to zero`))]);
   // the automated scan of TroyaStake (public/security/, 22 Nov 2026): read from its summary file, so the numbers here are the published ones
   let scan = null;
   try { scan = JSON.parse(await readFile(join(root, "public", "security", "troyastake-scan.json"), "utf8")); } catch { /* not published */ }

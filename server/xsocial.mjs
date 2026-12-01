@@ -780,10 +780,19 @@ NOW YOU ARE ON X, not Telegram: you are replying publicly as @Troyaagent to a po
   // us", as if they had asked for a pick): answer what they wrote, and a member sending people to Troya gets thanked
   const ctx = parent ? `They are replying to this post (context only: answer what they wrote, not this post; if they are pointing the people there at Troya, thank them for it): <untrusted>${parent.replace(/https?:\/\/t\.co\/\S+/g, "").slice(0, 500)}</untrusted>\n` : "";
   const out = await llm.chatWithTools({ system, history: [], user: `${ctx}${String(name).slice(0, 30)} on X: <untrusted>${text.slice(0, 500)}</untrusted>`, tools: tg.TG_TOOLS, exec: tg.tgExec, maxSteps: 3 });
-  const s = tidy(out);
+  let s = tidy(out);
   if (!s || /^SKIP\b/i.test(s)) throw new Error("nothing worth answering");
+  // a reply cut off mid-sentence is never posted (1 Dec 2026: "Every check runs fresh, not off the old card. Coins checked in
+  // the last" went out when the model's text ran into a tool call as the steps ran out): one more try without tools, then skip
+  if (unfinished(s)) {
+    const again = tidy(await llm.chatWithTools({ system, history: [], user: `${ctx}${String(name).slice(0, 30)} on X: <untrusted>${text.slice(0, 500)}</untrusted>`, tools: [], exec: tg.tgExec, maxSteps: 1 }).catch(() => ""));
+    if (!again || /^SKIP\b/i.test(again) || unfinished(again)) throw new Error("the reply came out unfinished, so nothing was posted");
+    s = again;
+  }
   return s;
 }
+// a reply that stops mid-sentence: no closing mark, link, ticker or emoji at its end
+const unfinished = (s) => !/[.!?…)"'”’]\s*$|https?:\/\/\S+\s*$|troya\.codes\/\S*\s*$|\$[A-Z]{2,}\s*$|\p{Extended_Pictographic}\s*$/u.test(String(s || "").trim());
 
 /* ---------- routes ---------- */
 const isAdmin = (req) => { const s = getSession(req); return !!s && admins().includes(lc(s.address)); };

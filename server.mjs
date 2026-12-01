@@ -55,6 +55,7 @@ const ROUTES = {
   "/philoetius": "/philoetius.html",
   "/dodona": "/dodona.html",
   "/cattle": "/cattle.html",
+  "/aeneas": "/aeneas.html",
   "/arena": "/arena.html",
   "/record": "/record.html",
   "/flywheel": "/flywheel.html",

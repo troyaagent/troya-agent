@@ -27,6 +27,7 @@ import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
 import { Wallet, JsonRpcProvider, Interface, AbiCoder, getAddress, isAddress, formatEther, formatUnits } from "ethers";
 import { HttpError } from "./api.mjs";
 import { TOKENS, TARGETS, PARAMS, CREATOR, SAFE, FEE_ROUTER, EXPLORER } from "../public/agent/desk/index-deploy-lib.js";
+import { sendOnce } from "./sendonce.mjs";   // a send refused as a repeat but on chain counts as sent
 
 const ETH = "0x0000000000000000000000000000000000000000";
 const lc = (s) => String(s || "").toLowerCase();
@@ -438,7 +439,7 @@ async function send(w, tx, label) {
   const gas = BigInt(await rpc("eth_estimateGas", [{ from: w.address, to: tx.to, data: tx.data }]));
   // the nonce read fresh for every transaction (a provider's short read cache could hand out the same one twice)
   const nonce = Number(BigInt(await rpc("eth_getTransactionCount", [w.address, "pending"])));
-  const r = await w.sendTransaction({ to: tx.to, data: tx.data, value: 0n, chainId: 4663, nonce, gasLimit: (gas * 13n) / 10n + 20_000n });
+  const r = await sendOnce(w, { to: tx.to, data: tx.data, value: 0n, chainId: 4663, nonce, gasLimit: (gas * 13n) / 10n + 20_000n });
   const rc = await r.wait(1, 180_000);
   if (!rc || rc.status !== 1) throw new Error(`${label} failed on chain (${r.hash}).`);
   return r.hash;

@@ -14,6 +14,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
 import { Wallet, JsonRpcProvider, getAddress, parseEther, formatEther } from "ethers";
+import { sendOnce } from "./sendonce.mjs";   // a send refused as a repeat but on chain counts as sent (no double drip)
 import { HttpError } from "./api.mjs";
 import { getSession, requireSession } from "./auth.mjs";
 
@@ -66,7 +67,7 @@ function pay(to, eth, kind, owner) {
     const w = await sponsor();
     const bal = Number(formatEther(await provider.getBalance(w.address)));
     if (bal < eth + 0.00002) throw new HttpError(503, "The gas sponsor is empty right now. The team has been told.");
-    const r = await w.sendTransaction({ to: getAddress(to), value: parseEther(eth.toFixed(18)), chainId: 4663 });
+    const r = await sendOnce(w, { to: getAddress(to), value: parseEther(eth.toFixed(18)), chainId: 4663 });
     await store.update(FILE, {}, (d) => {
       const t = today(); if (d.day !== t) { d.day = t; d.spentEth = 0; d.refunds = {}; }
       d.spentEth = +((d.spentEth || 0) + eth).toFixed(10);
@@ -93,7 +94,7 @@ export async function sponsorTx({ to, data, kind = "call", maxEth = 0.0003 }) {
     const fee = await provider.getFeeData();
     const price = fee.maxFeePerGas || fee.gasPrice || 0n;
     if (Number(formatEther(est * price)) > maxEth) throw new HttpError(503, "Gas is unusually high right now; try again shortly.");
-    const tx = await w.sendTransaction({ to: getAddress(to), data, chainId: 4663, gasLimit: (est * 12n) / 10n });
+    const tx = await sendOnce(w, { to: getAddress(to), data, chainId: 4663, gasLimit: (est * 12n) / 10n });
     const rc = await tx.wait(1, 60_000);
     const spent = rc ? Number(formatEther((rc.gasUsed || 0n) * (rc.gasPrice || price))) : 0;
     await store.update(FILE, {}, (d) => {
@@ -171,7 +172,7 @@ export async function register(r, ctx) {
       const w = await sponsor(), bal = await provider.getBalance(w.address), fee = await provider.getFeeData();
       const gas = 21000n * ((fee.maxFeePerGas || fee.gasPrice || 0n) * 2n);
       if (bal <= gas) throw new HttpError(400, "Nothing to withdraw.");
-      const r = await w.sendTransaction({ to: CREATOR, value: bal - gas, chainId: 4663 });
+      const r = await sendOnce(w, { to: CREATOR, value: bal - gas, chainId: 4663 });
       return { hash: r.hash, eth: Number(formatEther(bal - gas)), to: CREATOR };
     });
     busy = run.catch(() => {});

@@ -13,6 +13,7 @@ import { logAction } from "./journal.mjs";
 import { RPC, getBalances, quoteSwap, gateSwap, simulatePerp, gatePerp, ethUsd } from "./tools.mjs";
 import { buildSwapTx, hlFundQuote } from "./robinhood.mjs";
 import { getProposal, markProposal } from "./inbox.mjs";
+import { sendOnce } from "./sendonce.mjs";   // a send refused as a repeat but on chain counts as sent
 
 let store, master;
 const NO_BROADCAST = process.env.TROYA_NO_BROADCAST === "1";
@@ -103,7 +104,7 @@ async function send(owner, w, tx, label) {
     const mine = NEXT_NONCE.get(a);
     const nonce = Math.max(onChain, mine && Date.now() - mine.at < 120_000 ? mine.n : 0);
     NEXT_NONCE.set(a, { n: nonce + 1, at: Date.now() });
-    sent = await w.sendTransaction({ ...tx, nonce });
+    sent = await sendOnce(w, { ...tx, nonce });
   } catch (e) { NEXT_NONCE.delete(a); throw e; }
   const receipt = await sent.wait(1, 90_000).catch(() => null);
   // Troya pays gas: the fee goes back to the Agent Wallet (daily limits in gas.mjs); never for a withdrawal to the owner
@@ -327,10 +328,10 @@ async function sendLaunchAndBuy(owner, w, launchTx, buyTx, labels) {
     const mine = NEXT_NONCE.get(a);
     const nonce = Math.max(onChain, mine && Date.now() - mine.at < 120_000 ? mine.n : 0);
     NEXT_NONCE.set(a, { n: nonce + 1, at: Date.now() });
-    first = await w.sendTransaction({ ...launchTx, nonce });
+    first = await sendOnce(w, { ...launchTx, nonce });
     try {
       NEXT_NONCE.set(a, { n: nonce + 2, at: Date.now() });
-      second = await w.sendTransaction({ ...buyTx, nonce: nonce + 1, gasLimit: FIRST_BUY_GAS });
+      second = await sendOnce(w, { ...buyTx, nonce: nonce + 1, gasLimit: FIRST_BUY_GAS });
     } catch (e) { NEXT_NONCE.delete(a); console.warn("[launch] the first buy was not sent:", String(e.shortMessage || e.message).slice(0, 160)); }
   } catch (e) { NEXT_NONCE.delete(a); throw e; }
   const done = async (sent, tx, label) => {

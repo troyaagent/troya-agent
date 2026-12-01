@@ -14,6 +14,7 @@
 //   POST /api/payouts/run {dry}    admin: work out (and, when live and not dry, pay) the last closed week now
 import { HttpError } from "./api.mjs";
 import { getSession } from "./auth.mjs";
+import { sendOnce } from "./sendonce.mjs";   // a send refused as a repeat but on chain counts as sent
 
 const FILE = "payouts.json";
 const DEF = { weeks: {}, refPaidUsd: {} };
@@ -89,7 +90,7 @@ async function run({ dry = false, reason = "schedule" } = {}) {
       const { parseEther } = await import("ethers");
       for (const x of week.items) {
         try {
-          const tx = await w.sendTransaction({ to: x.to, value: parseEther(String(x.eth)) });
+          const tx = await sendOnce(w, { to: x.to, value: parseEther(String(x.eth)) });
           const rc = await tx.wait(1);
           x.hash = tx.hash; x.ok = rc?.status === 1;
           if (x.ok) import("./seal.mjs").then((s) => s.seal("herald-payout", x.to, { week: p.season, kind: x.kind, usd: x.usd, eth: x.eth, hash: x.hash }, `Herald paid ${x.eth} ETH ($${x.usd}) to ${short(x.to)}: ${x.note}`)).then((r) => { x.seal = r?.hash || null; }).catch(() => {});

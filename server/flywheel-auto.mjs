@@ -22,6 +22,7 @@ import { Wallet, JsonRpcProvider, Interface, AbiCoder, getAddress, parseEther, f
 import { HttpError } from "./api.mjs";
 import { getSession } from "./auth.mjs";
 import { TROYA, CREATOR, ESCROW, POSM, DEAD, flywheelView, recordStep } from "./flywheel.mjs";
+import { sendOnce } from "./sendonce.mjs";   // a send refused as a repeat but on chain counts as sent
 
 const RPC = process.env.ROBINHOOD_RPC || "https://rpc.mainnet.chain.robinhood.com";
 const PERMIT2 = getAddress("0x000000000022d473030f116ddee9f6b43ac78ba3");
@@ -91,7 +92,7 @@ function allowed(tx) {
 }
 async function send(w, tx, log, label) {
   if (!allowed(tx)) throw new Error(`Refused to sign ${label}: not one of the flywheel's calls.`);
-  const r = await w.sendTransaction({ to: tx.to, data: tx.data, value: BigInt(tx.value || 0), chainId: 4663 });
+  const r = await sendOnce(w, { to: tx.to, data: tx.data, value: BigInt(tx.value || 0), chainId: 4663 });
   const rc = await r.wait(1, 180_000);
   if (!rc || rc.status !== 1) throw new Error(`${label} failed on chain (${r.hash}).`);
   log.steps.push({ step: label, hash: r.hash });

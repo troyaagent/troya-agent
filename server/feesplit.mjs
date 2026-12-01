@@ -55,6 +55,7 @@ import { rpc, CHAINS } from "./robinhood.mjs";
 import { TROYA, CREATOR, ESCROW } from "./flywheel.mjs";
 import { HttpError } from "./api.mjs";
 import * as bonus from "./stakebonus.mjs";
+import { sendOnce } from "./sendonce.mjs";   // a send refused as a repeat but on chain counts as sent
 
 const START_FILE = "fee-split-start.json", CREDITS_FILE = "fee-credits.json", MC_FILE = "mc-hourly.json", LEDGER = "fee-split.json";
 // the owner's start (21 Nov 2026), used when data/fee-split-start.json is missing
@@ -578,7 +579,7 @@ async function pocketStep({ entry, w, reserveWei, deps }) {
     const send = pocketTopUp({ owedWei: owed, liqSavedWei: liq, pocketBalanceWei: pbal, creatorBalanceWei: cbal, reserveWei });
     entry.pocket = { address: to, balanceEth: r6(ethOf(pbal)), owesEth: r6(ethOf(owed + liq)), status: send > 0n ? "sending" : "ok" };
     if (send > 0n) {
-      const tx = await w.sendTransaction({ to, value: send, chainId: 4663 });
+      const tx = await sendOnce(w, { to, value: send, chainId: 4663 });
       const rc = await tx.wait(1, 120_000).catch(() => null);
       Object.assign(entry.pocket, { status: rc?.status === 1 ? "sent" : "unknown", sentEth: r6(ethOf(send)), hash: tx.hash });
     }
@@ -614,7 +615,7 @@ const ESCROW_IF = new Interface(["function balanceOf(address) view returns (uint
 async function claimEscrow(w) {
   const waiting = BigInt(await rpc("robinhood", "eth_call", [{ to: ESCROW, data: ESCROW_IF.encodeFunctionData("balanceOf", [CREATOR]) }, "latest"]));
   if (waiting < 2n * 10n ** 14n) return { waitingEth: r6(ethOf(waiting)), claimed: false };
-  const tx = await w.sendTransaction({ to: ESCROW, data: ESCROW_IF.encodeFunctionData("claim"), value: 0n, chainId: 4663 });
+  const tx = await sendOnce(w, { to: ESCROW, data: ESCROW_IF.encodeFunctionData("claim"), value: 0n, chainId: 4663 });
   const rc = await tx.wait(1, 120_000);
   return { waitingEth: r6(ethOf(waiting)), claimed: rc?.status === 1, hash: tx.hash };
 }
@@ -627,7 +628,7 @@ async function sendStakers(w, contract, value, rec) {
     try { await w.provider.call({ from: w.address, to: contract, data, value }); }      // a revert (no stakers) costs nothing
     catch (e) { last = `notifyReward would revert: ${String(e.shortMessage || e.message).slice(0, 160)}`; break; }
     let tx;
-    try { tx = await w.sendTransaction({ to: contract, data, value, chainId: 4663 }); }
+    try { tx = await sendOnce(w, { to: contract, data, value, chainId: 4663 }); }
     catch (e) { last = `Not sent: ${String(e.shortMessage || e.message).slice(0, 160)}`; if (a < 3) await new Promise((r) => setTimeout(r, 20_000)); continue; }
     rec.hash = tx.hash;
     try {

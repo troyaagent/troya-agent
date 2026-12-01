@@ -19,6 +19,7 @@ import { randomBytes, createCipheriv, createDecipheriv, createHash } from "node:
 import { Wallet, JsonRpcProvider, formatEther, getAddress } from "ethers";
 import { HttpError } from "./api.mjs";
 import { requireSession } from "./auth.mjs";
+import { sendOnce } from "./sendonce.mjs";   // a send refused as a repeat but on chain counts as sent
 
 const FILE = "heelhunt.json";
 const RPC = process.env.ROBINHOOD_RPC || "https://rpc.mainnet.chain.robinhood.com";
@@ -82,7 +83,7 @@ async function payOut(to) {
   const gasLimit = 21000n;
   const value = bal - gasLimit * gasPrice;
   if (value <= 0n) throw new Error("the vault is empty");
-  const tx = await w.sendTransaction({ to, value, gasLimit, maxFeePerGas: gasPrice, maxPriorityFeePerGas: 0n });
+  const tx = await sendOnce(w, { to, value, gasLimit, maxFeePerGas: gasPrice, maxPriorityFeePerGas: 0n });
   await tx.wait();
   return { tx: tx.hash, amountEth: Number(formatEther(value)) };
 }

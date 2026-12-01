@@ -500,9 +500,12 @@ const praised = new Map();   // "chat:user" → last time thanked; "chat" → la
 // gm / gn / hello on its own (1 Dec 2026: a member's "Gm" got no answer because only questions, mentions and praise of
 // Troya reached the AI, while the owner wants every community message answered like a person would)
 const GREET = /^(?:(?:g+m+)+|gn|good\s*(?:morning|night|evening|afternoon)|morning|hello+|hi+|hey+|yo|wassup|sup|selamat\s*(?:pagi|siang|sore|malam)|pagi|malam|met\s*pagi)(?:\s+(?:all|everyone|guys|fam|team|troya|frens?|ser|sir|bro|gang))*[\s!.,~☀️🌞🌅👋🙏❤️🔥💪🫡]*$/iu;
+const ideasThread = () => Number(process.env.TG_THREAD_IDEAS || 2897);   // the Ideas & Bugs topic of the home group
 const greeted = new Map();   // "chat:user" → last greeted back; "chat:greet" → last time the bot greeted anyone there
 function wantsAnswer(m, me) {
   if (m.from?.is_bot) return false;
+  // a screenshot posted alone in the Ideas & Bugs topic (1 Dec 2026: TSUdefi's went unanswered and unfiled): the AI looks at it
+  if (m.is_topic_message && m.message_thread_id === ideasThread() && (m.photo || m.document) && !String(m.text || m.caption || "").trim()) return true;
   const text = String(m.text || m.caption || "").trim();
   // in a private chat a file, a video or a picture on its own is a question too: the assistant can see it now
   if (m.chat.type === "private" && text.length < 2 && (m.photo || m.video || m.document || m.animation || m.video_note)) return true;
@@ -1000,11 +1003,11 @@ export async function handleBotMessage(m, tg, me) {
 
   // the Ideas & Bugs topic (Roq and lynx_evo, 25 Nov 2026): a real idea or bug report posted there goes to the team inbox
   // by itself, so nobody is asked to resend it with /idea or /bug; the AI still answers it in the topic
-  const IDEAS_THREAD = Number(process.env.TG_THREAD_IDEAS || 2897);
+  const IDEAS_THREAD = ideasThread();
   if (home && m.is_topic_message && m.message_thread_id === IDEAS_THREAD && !m.from?.is_bot && !/^\//.test(String(m.text || m.caption || "").trim())) {
     const words = String(m.text || m.caption || "").trim();
     const photo = Array.isArray(m.photo) && m.photo.length ? m.photo[m.photo.length - 1] : null;
-    if (words.length >= 40 || (photo && words.length >= 8)) {
+    if (words.length >= 40 || photo) {             // a screenshot counts even without words (it is filed as "(screenshot)")
       const kind = /\b(bug|fix|broken|error|not work|doesn'?t work|no price|missing|wrong|stuck|fail)/i.test(words) ? "bug" : "idea";
       import("./community.mjs").then((c) => c.addFromTelegram({ kind, text: words, from: m.from, chat: m.chat, photo, tg })).catch((e) => console.warn("[telegram ideas topic]", e.message));
     }

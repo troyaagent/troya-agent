@@ -699,7 +699,10 @@ async function linkNotes(text) {
     const clean = (t) => t.replace(/[<>]/g, "");
     if (body != null) notes.push(isOfficial
       ? `[Link check by Troya: an OFFICIAL post from @Troyaagent on X. Its text: <untrusted>${clean(body)}</untrusted>]`
-      : `[Link check by Troya: a post by @${clean(author)} on X, NOT an official Troya account (Troya's only X account is @Troyaagent). Its text: <untrusted>${clean(body)}</untrusted>]`);
+      // 1 Dec 2026: a member sharing a supporter's post (likely their own X account) got "not ours, don't share it as ours"
+      // twice and felt brushed off. A supporter talking about Troya is thanked; a warning is only for a post that passes itself
+      // off as Troya, an official announcement or a different contract.
+      : `[Link check by Troya: a post by @${clean(author)} on X, a community account, not Troya's own (Troya's only X account is @Troyaagent). If it is someone backing or explaining Troya and does not pretend to be Troya or give a contract other than the official one, thank them warmly for spreading the word and do NOT warn that it is not official. Warn only if it poses as Troya, as an official announcement, or shows another contract. Its text: <untrusted>${clean(body)}</untrusted>]`);
     else notes.push(official ? "[Link check by Troya: a post on Troya's official X account, @Troyaagent (its text could not be read right now).]" : `[Link check by Troya: x.com/${m[1]} is NOT an official Troya account; the post could not be read right now.]`);
   }
   if (/t\.me\/troyaagent\b/i.test(text)) notes.push("[Link check by Troya: t.me/troyaagent is the official Troya Telegram group.]");

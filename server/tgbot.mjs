@@ -515,7 +515,9 @@ function wantsAnswer(m, me) {
   if (m.chat.type === "private") return true;
   const mention = me?.username && text.toLowerCase().includes("@" + me.username.toLowerCase());
   if (mention || (me?.id && m.reply_to_message?.from?.id === me.id)) return true;
-  if (m.reply_to_message && !m.reply_to_message.from?.is_bot) return false;
+  // a reply to another member is their conversation; a reply to one's own message (a question under one's own screenshot,
+  // 1 Dec 2026) is still a question to the group
+  if (m.reply_to_message && !m.reply_to_message.from?.is_bot && m.reply_to_message.from?.id !== m.from?.id) return false;
   if (QUESTION.test(text)) return true;
   // doubt said flat out: one calm answer with what shipped, at most once per member every 6 hours and once per group every
   // 15 minutes, so a troll gets the facts once and not a running argument

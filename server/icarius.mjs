@@ -378,14 +378,15 @@ export async function register(r, ctx) {
     const s = getSession(req);
     if (!s) return { signedIn: false, on: false };
     const d = await store.readJson(FILE, {});
-    return { signedIn: true, on: !!d.alerts?.[lc(s.address)]?.on };
+    return { signedIn: true, wallet: s.address, on: !!d.alerts?.[lc(s.address)]?.on };
   }, { weight: 1 });
   r.post("/api/icarius/alerts", async ({ req, body }) => {
     const { requireSession } = await import("./auth.mjs");
     const s = requireSession(req);
     const on = !!body?.on;
     await store.update(FILE, {}, (d) => { d.alerts ||= {}; d.alerts[lc(s.address)] = { on, at: Date.now() }; return d; });
-    return { on, note: on ? "Icarius alerts are on: the Troya inbox, and your Telegram chat if it is linked." : "Icarius alerts are off." };
+    const who = `${s.address.slice(0, 6)}…${s.address.slice(-4)}`;
+    return { on, wallet: s.address, note: on ? `Icarius alerts are on for ${who}: the Troya inbox, and your Telegram chat if it is linked.` : `Icarius alerts are off for ${who}.` };
   }, { weight: 1, perMin: 10 });
   setTimeout(() => snapTick().catch(() => {}), 60_000).unref?.();
   setInterval(() => snapTick().catch(() => {}), 10 * 60_000).unref?.();

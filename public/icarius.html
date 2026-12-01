@@ -174,7 +174,7 @@ const q = new URLSearchParams(location.search).get("wallet");
 if (q && ADDR.test(q)) { $("[data-g-w]").value = q; guard(); }
 async function alertsState() {
   const r = await fetch("/api/icarius/alerts", { credentials: "same-origin" }).catch(() => null);
-  if (r && r.ok) { const d = await r.json(); $("[data-a-go]").textContent = d.on ? "Switch alerts off" : "Switch alerts on"; $("[data-a-go]").dataset.on = d.on ? "1" : ""; }
+  if (r && r.ok) { const d = await r.json(); $("[data-a-go]").textContent = (d.on ? "Switch alerts off" : "Switch alerts on") + (d.wallet ? ` for ${d.wallet.slice(0, 6)}…${d.wallet.slice(-4)}` : ""); $("[data-a-go]").dataset.on = d.on ? "1" : ""; }
 }
 $("[data-a-go]").addEventListener("click", async () => {
   const on = !$("[data-a-go]").dataset.on;

@@ -120,6 +120,22 @@ async function send(tx, msg) {
     if (r && r.status === "0x1") setTimeout(loadMine, 2500);
   } catch (e) { msg.textContent = e?.message ? e.message.slice(0, 160) : "Cancelled."; }
 }
+// The trade runs as the troya.codes sign-in, so that sign-in must be the connected wallet: a browser still signed in as
+// another wallet would trade (or fail) as that one. Signing in is a free message signature, never a transaction.
+const signedInAs = () => fetch("/api/me", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then((s) => s?.address || null).catch(() => null);
+async function ensureSession(t) {
+  const now = await signedInAs();
+  if (now && me && now.toLowerCase() === me.toLowerCase()) return true;
+  const eth = window.ethereum;
+  t.textContent = `Sign the free sign-in message as ${me.slice(0, 8)}… in your wallet (no transaction, no gas).`;
+  const chainId = await eth.request({ method: "eth_chainId" }).then(Number).catch(() => 4663);
+  const post = (u, b) => fetch(u, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "Sign-in failed."); return d; });
+  const { message } = await post("/api/auth/nonce", { address: me, chainId });
+  const hex = "0x" + [...new TextEncoder().encode(message)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const signature = await eth.request({ method: "personal_sign", params: [hex, me] });
+  await post("/api/auth/verify", { address: me, message, signature });
+  return true;
+}
 const build = (body) => fetch("/api/cattle/build", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
 async function loadInfo() {
   info = await fetch("/api/cattle").then((r) => r.json()).catch(() => null);
@@ -150,19 +166,22 @@ async function loadMine() {
     box.querySelector(`[data-c-trade="${i}"]`)?.addEventListener("click", async () => {
       const t = box.querySelector(`[data-c-tmsg="${i}"]`), [dir, token] = box.querySelector(`[data-c-dir="${i}"]`).value.split(":"), amt = box.querySelector(`[data-c-amt="${i}"]`).value;
       if (!(Number(amt) > 0)) { t.textContent = "Type an amount."; return; }
+      try { await ensureSession(t); } catch (e) { t.textContent = e?.message ? e.message.slice(0, 160) : "Sign-in cancelled."; return; }
       t.textContent = "Checking and sending…";
       const r = await fetch("/api/agent-wallet/execute", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "vault_trade", params: { vault: v.vault, tokenIn: dir === "buy" ? "ETH" : token, tokenOut: dir === "buy" ? token : "ETH", amountIn: amt } }) }).catch(() => null);
       if (!r || r.status === 401) { t.innerHTML = `Sign in at <a class="link" href="/agent">troya.codes/agent</a> first.`; return; }
       const d = await r.json().catch(() => ({}));
       const tx = d?.result?.steps?.[0]?.hash;
-      t.innerHTML = d.error ? esc(d.error) : d.blocked ? `Not sent: ${esc((d.reasons || []).join(" "))}` : tx ? `Sent. <a class="link" href="${SCAN}/tx/${esc(tx)}" target="_blank" rel="noopener">tx</a>` : esc(d.summary || "Done.");
+      t.innerHTML = d.error && /No Agent Wallet/.test(d.error) ? `${esc(me.slice(0, 8))}… has no Agent Wallet yet: make one at <a class="link" href="/agent">troya.codes/agent</a> → Agent → Wallet.` : d.error ? esc(d.error) : d.blocked ? `Not sent: ${esc((d.reasons || []).join(" "))}` : tx ? `Sent. <a class="link" href="${SCAN}/tx/${esc(tx)}" target="_blank" rel="noopener">tx</a>` : esc(d.summary || "Done.");
       if (tx) setTimeout(loadMine, 4000);
     });
   });
 }
 $("[data-c-connect]").addEventListener("click", async () => {
   try { const eth = window.ethereum; if (!eth) throw new Error("Open this page in a wallet browser or with a wallet extension."); [me] = await eth.request({ method: "eth_requestAccounts" }); $("[data-c-who]").textContent = `Connected ${me.slice(0, 8)}…`; loadMine();
-    const aw = await fetch("/api/agent-wallet", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).catch(() => null); if (aw?.address) $("[data-c-agent]").value = aw.address; }
+    // fill the Agent field only when the sign-in is this same wallet: another wallet's Agent Wallet must never land here
+    const who = await signedInAs();
+    if (who && who.toLowerCase() === me.toLowerCase()) { const aw = await fetch("/api/agent-wallet", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).catch(() => null); if (aw?.address) $("[data-c-agent]").value = aw.address; } }
   catch (e) { $("[data-c-who]").textContent = e?.message || "Cancelled."; }
 });
 $("[data-c-make]").addEventListener("click", async () => {

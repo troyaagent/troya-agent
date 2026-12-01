@@ -497,6 +497,10 @@ const QUESTION = /\?|^(what|how|when|why|who|where|which|is|are|can|could|will|w
 const PRAISE = /\b(lfg|bullish|gem|based|wagmi|great|amazing|awesome|love|best|nice|solid|legit|huge|keren|mantap|mantul|gokil|bagus|top|joss?|sip)\b|🔥|🚀|💎|❤️/i;
 const ABOUT_US = /\btroya\b|\bdev\b|\bteam\b|\bproject\b|\bprojek\b|\bagent\b/i;
 const praised = new Map();   // "chat:user" → last time thanked; "chat" → last time thanked anyone
+// gm / gn / hello on its own (1 Dec 2026: a member's "Gm" got no answer because only questions, mentions and praise of
+// Troya reached the AI, while the owner wants every community message answered like a person would)
+const GREET = /^(?:(?:g+m+)+|gn|good\s*(?:morning|night|evening|afternoon)|morning|hello+|hi+|hey+|yo|wassup|sup|selamat\s*(?:pagi|siang|sore|malam)|pagi|malam|met\s*pagi)(?:\s+(?:all|everyone|guys|fam|team|troya|frens?|ser|sir|bro|gang))*[\s!.,~☀️🌞🌅👋🙏❤️🔥💪🫡]*$/iu;
+const greeted = new Map();   // "chat:user" → last greeted back; "chat:greet" → last time the bot greeted anyone there
 function wantsAnswer(m, me) {
   if (m.from?.is_bot) return false;
   const text = String(m.text || m.caption || "").trim();
@@ -508,6 +512,12 @@ function wantsAnswer(m, me) {
   if (mention || (me?.id && m.reply_to_message?.from?.id === me.id)) return true;
   if (m.reply_to_message && !m.reply_to_message.from?.is_bot) return false;
   if (QUESTION.test(text)) return true;
+  // a greeting: one short line back, at most once per member every 6 hours and once per group every 10 minutes
+  if (text.length <= 40 && GREET.test(text)) {
+    const now = Date.now(), u = `${m.chat.id}:${m.from?.id}`, g = `${m.chat.id}:greet`;
+    if (now - (greeted.get(u) || 0) > 6 * 3600_000 && now - (greeted.get(g) || 0) > 600_000) { greeted.set(u, now); greeted.set(g, now); return true; }
+    return false;
+  }
   if (PRAISE.test(text) && ABOUT_US.test(text) && text.length < 280) {
     const now = Date.now(), u = `${m.chat.id}:${m.from?.id}`, g = String(m.chat.id);
     if (now - (praised.get(u) || 0) > 3600_000 && now - (praised.get(g) || 0) > 600_000) { praised.set(u, now); praised.set(g, now); return true; }

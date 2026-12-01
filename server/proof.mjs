@@ -171,6 +171,7 @@ async function checkBurnSigners() {
 /* ---------- the Gate on $TROYA, every 10 minutes ---------- */
 const GATE_EVERY = 10 * 60_000, GATE_AMOUNT = "0.01";
 let gateEx = null, gating = false;
+const GATE_FILE = "proof-gate.json";
 async function runGate() {
   if (gating) return gateEx;
   gating = true;
@@ -191,7 +192,9 @@ async function runGate() {
       replay, call: c ? { ...c, params: [c.params[0], replay ? "0x" + replay.block.toString(16) : "latest", c.params[2]] } : null,
       api: `${SITE}/api/swap/gate?tokenIn=ETH&tokenOut=${TROYA}&amountIn=${GATE_AMOUNT}`, signedApi: `${SITE}/api/gate/v1/check/${TROYA}?amountEth=${GATE_AMOUNT}`,
       how: "Run by this server every 10 minutes with GET /api/swap/gate, the same call the Swap page, the app and Sentry make. Every check is an eth_call or a read of a public contract; nothing is signed or sent." };
-    setFragment("gate-example", gateHtml(g, { token: TROYA, amount: GATE_AMOUNT, block: replay?.block ?? null, replay, apiUrl: gateEx.api }));
+    const html = gateHtml(g, { token: TROYA, amount: GATE_AMOUNT, block: replay?.block ?? null, replay, apiUrl: gateEx.api });
+    setFragment("gate-example", html);
+    store.writeJson(GATE_FILE, { ...gateEx, html }).catch(() => {});   // kept across a restart (see register)
     setValue("gate.when", when(gateEx.checkedAt));
     setValue("gate.verdict", gateEx.pass ? "passed" : "did not pass");
     return gateEx;
@@ -581,6 +584,16 @@ function paintClaims(v) {
 /* ---------- routes and timers ---------- */
 export async function register(r, ctx) {
   store = ctx.store; root = ctx.root || process.cwd();
+  // the last Gate run survives a restart (every deploy): until the next run lands the claim and the page show it, with its
+  // own time, instead of calling the Gate "planned" for the first minute
+  const last = await store.readJson(GATE_FILE, null);
+  if (last?.checkedAt && Date.now() - last.checkedAt < 30 * 60_000) {
+    const { html, ...rest } = last;
+    gateEx = rest;
+    if (html) setFragment("gate-example", html);
+    setValue("gate.when", when(rest.checkedAt));
+    setValue("gate.verdict", rest.pass ? "passed" : "did not pass");
+  }
   r.get("/api/proof/hl-fills", () => hlFills(), { perMin: 30 });
   r.get("/api/proof/burn", () => burnView(), { perMin: 120 });
   r.get("/api/proof/gate", async () => gateEx || (await runGate()) || { error: "The first Gate run has not finished yet." }, { perMin: 60 });

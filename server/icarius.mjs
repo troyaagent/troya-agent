@@ -274,6 +274,33 @@ export async function guardian(wallet, target = 1.3) {
       opts.push({ kind: "repay", label: all ? "Repay the whole loan" : `Repay ${(Number(amt) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 2 })} USDG`, amountRaw: amt.toString(), amount: Number(amt) / 1e6, usd: Number(amt) / 1e6,
         healthAfter: all ? null : hAfter != null && isFinite(hAfter) ? Math.round(hAfter * 1000) / 1000 : null, rehearsal: sim.ok ? "passed" : `failed: ${sim.error}${sim.failedAt ? ` (${sim.failedAt})` : ""}`, steps });
     }
+    // the wallet cannot cover the full fix: also what it can do with what it holds right now (part of the way to the target),
+    // rehearsed the same way, so a borrower short of funds still gets a step that helps instead of two refusals
+    const fullColl = p ? BigInt(p.addCollateralRaw) : 0n, fullRepay = p ? BigInt(p.repayRaw) : 0n;
+    if (fullColl > 0n && bal[0] * 100n >= fullColl && bal[0] < fullColl) {             // at least 1% of the fix, or it is not worth a signature
+      const amt = bal[0];
+      const steps = [
+        { label: `Approve ${l.symbol} for Morpho`, to: m.collateralToken, data: stockI.encodeFunctionData("approve", [MORPHO, amt]) },
+        { label: `Add ${l.symbol} as collateral`, to: MORPHO, data: morphoI.encodeFunctionData("supplyCollateral", [mp, amt, W, "0x"]) },
+      ];
+      const sim = await rehearse(W, steps, readBack);
+      const ca = sim.ok ? collAfter(sim.readBack) : null;
+      const hAfter = ca != null ? Number(maxBorrowOf(ca)) / Number(l.borrowRaw) : null;
+      opts.push({ kind: "collateral_part", partial: true, label: `Add all the ${l.symbol} you hold: ${(Number(amt) / 1e18).toLocaleString("en-US", { maximumFractionDigits: 6 })} (part of the way)`, amountRaw: amt.toString(), amount: Number(amt) / 1e18,
+        usd: l.priceUsd ? (Number(amt) / 1e18) * l.priceUsd : null, healthAfter: hAfter != null ? Math.round(hAfter * 1000) / 1000 : null, rehearsal: sim.ok ? "passed" : `failed: ${sim.error}${sim.failedAt ? ` (${sim.failedAt})` : ""}`, steps });
+    }
+    const fullRepayNeeds = p?.repayAll ? fullRepay + fullRepay / 100n + 1_000_000n : fullRepay;
+    if (fullRepay > 0n && bal[1] >= 10_000n && bal[1] * 100n >= fullRepay && bal[1] < fullRepayNeeds && bal[1] < BigInt(l.borrowRaw)) {
+      const amt = bal[1];
+      const steps = [
+        { label: "Approve USDG for Morpho", to: m.loanToken, data: stockI.encodeFunctionData("approve", [MORPHO, amt]) },
+        { label: `Repay ${(Number(amt) / 1e6).toFixed(2)} USDG`, to: MORPHO, data: morphoI.encodeFunctionData("repay", [mp, amt, 0n, W, "0x"]) },
+      ];
+      const sim = await rehearse(W, steps, readBack);
+      const hAfter = sim.ok ? Number(maxBorrowOf(BigInt(l.collateralRaw))) / (Number(l.borrowRaw) - Number(amt)) : null;
+      opts.push({ kind: "repay_part", partial: true, label: `Repay all the USDG you hold: ${(Number(amt) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 2 })} (part of the way)`, amountRaw: amt.toString(), amount: Number(amt) / 1e6, usd: Number(amt) / 1e6,
+        healthAfter: hAfter != null && isFinite(hAfter) ? Math.round(hAfter * 1000) / 1000 : null, rehearsal: sim.ok ? "passed" : `failed: ${sim.error}${sim.failedAt ? ` (${sim.failedAt})` : ""}`, steps });
+    }
     loans.push({ ...l, target: t, healthy: l.health != null && l.health >= t, options: opts,
       walletHas: { collateral: Number(bal[0]) / 1e18, usdg: Number(bal[1]) / 1e6 } });
   }

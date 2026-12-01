@@ -153,7 +153,7 @@ async function loadMine() {
       <span class="c-small">Value ${usd(v.navUsd)} · principal ${usd(v.principalUsd)} · high ${usd(v.highWaterUsd)} · freezes under ${usd(v.breakerAtUsd)} (${v.maxDrawdownPct}% breaker) · price guard ${v.maxSlippagePct}%</span>
       <span class="c-small">Agent ${esc(v.agent)} · assets ${esc(v.assets.map((a) => a.symbol).join(", "))}</span>
       <div class="c-btns"><input class="oath-in" data-c-dep="${i}" type="number" min="0" step="0.001" placeholder="ETH" style="width:110px"><button class="pn-pill" type="button" data-c-deposit="${i}">Deposit ETH</button>
-        <button class="pn-pill" type="button" data-c-out="${i}">Withdraw all ETH</button>${v.frozen ? `<button class="pn-pill" type="button" data-c-unfreeze="${i}">Unfreeze</button>` : `<button class="pn-pill" type="button" data-c-freeze="${i}">Freeze now</button>`}<span class="oath-out" data-c-msg="${i}"></span></div>
+        <select class="oath-in" data-c-outasset="${i}" style="width:auto">${v.assets.map((a) => `<option value="${esc(a.address)}">${esc(a.symbol)}</option>`).join("")}</select><button class="pn-pill" type="button" data-c-out="${i}">Withdraw all</button>${v.frozen ? `<button class="pn-pill" type="button" data-c-unfreeze="${i}">Unfreeze</button>` : `<button class="pn-pill" type="button" data-c-freeze="${i}">Freeze now</button>`}<span class="oath-out" data-c-msg="${i}"></span></div>
       <div class="c-btns"><select class="oath-in" data-c-dir="${i}">${v.assets.filter((a) => a.symbol !== "ETH").map((a) => `<option value="buy:${esc(a.address)}">ETH → ${esc(a.symbol)}</option><option value="sell:${esc(a.address)}">${esc(a.symbol)} → ETH</option>`).join("")}</select>
         <input class="oath-in" data-c-amt="${i}" type="number" min="0" step="0.0001" placeholder="amount" style="width:120px"><button class="pn-pill" type="button" data-c-trade="${i}">Trade with my Agent Wallet</button><span class="oath-out" data-c-tmsg="${i}"></span></div>
       <span class="c-small">Signed in at troya.codes/agent, your Agent Wallet sends the trade to this vault: the Gate and your limits run first, then the vault's three rules decide on chain.</span></div>`).join("")
@@ -161,7 +161,19 @@ async function loadMine() {
   d.vaults.forEach((v, i) => {
     const msg = () => box.querySelector(`[data-c-msg="${i}"]`);
     box.querySelector(`[data-c-deposit="${i}"]`)?.addEventListener("click", () => { const eth = Number(box.querySelector(`[data-c-dep="${i}"]`).value); if (!(eth > 0)) { msg().textContent = "Type an amount of ETH."; return; } send({ to: v.vault, value: "0x" + BigInt(Math.round(eth * 1e18)).toString(16) }, msg()); });
-    box.querySelector(`[data-c-out="${i}"]`)?.addEventListener("click", async () => { const bal = await window.ethereum.request({ method: "eth_getBalance", params: [v.vault, "latest"] }); const tx = await build({ action: "withdraw", vault: v.vault, asset: "0x0000000000000000000000000000000000000000", amount: BigInt(bal).toString(), to: me }); if (tx.error) { msg().textContent = tx.error; return; } send(tx, msg()); });
+    // withdraw all of one asset (ETH or any listed coin): the balance is read on Robinhood Chain at the moment of the tap
+    box.querySelector(`[data-c-out="${i}"]`)?.addEventListener("click", async () => {
+      try {
+        const eth = window.ethereum, asset = box.querySelector(`[data-c-outasset="${i}"]`).value, ZERO = "0x0000000000000000000000000000000000000000";
+        await onRobinhood(eth);
+        const bal = asset.toLowerCase() === ZERO ? await eth.request({ method: "eth_getBalance", params: [v.vault, "latest"] })
+          : await eth.request({ method: "eth_call", params: [{ to: asset, data: "0x70a08231" + v.vault.slice(2).toLowerCase().padStart(64, "0") }, "latest"] });
+        if (!(BigInt(bal || "0x0") > 0n)) { msg().textContent = "Nothing of that coin in the vault."; return; }
+        const tx = await build({ action: "withdraw", vault: v.vault, asset, amount: BigInt(bal).toString(), to: me });
+        if (tx.error) { msg().textContent = tx.error; return; }
+        send(tx, msg());
+      } catch (e) { msg().textContent = e?.message ? e.message.slice(0, 160) : "Cancelled."; }
+    });
     for (const act of ["freeze", "unfreeze"]) box.querySelector(`[data-c-${act}="${i}"]`)?.addEventListener("click", async () => { const tx = await build({ action: act, vault: v.vault }); if (tx.error) { msg().textContent = tx.error; return; } send(tx, msg()); });
     box.querySelector(`[data-c-trade="${i}"]`)?.addEventListener("click", async () => {
       const t = box.querySelector(`[data-c-tmsg="${i}"]`), [dir, token] = box.querySelector(`[data-c-dir="${i}"]`).value.split(":"), amt = box.querySelector(`[data-c-amt="${i}"]`).value;

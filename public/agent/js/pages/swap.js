@@ -9,8 +9,10 @@ import { sol, onSol, connectSol, restoreSol, signAndSendSol, solWallets } from "
 import { verdictOf, tallyOf } from "../verdict.js";
 
 const SLIPS = [{ value: 100, label: "1%" }, { value: 300, label: "3%" }, { value: 500, label: "5%" }];
-const NETS = [{ key: "robinhood", label: "Robinhood" }, { key: "base", label: "Base" }, { key: "arbitrum", label: "Arbitrum" }, { key: "solana", label: "Solana" }];
+// BNB Chain (owner, 1 Dec 2026, after TSUdefi): swaps there with your own wallet, the same KyberSwap routing and Troya Gate
+const NETS = [{ key: "robinhood", label: "Robinhood" }, { key: "base", label: "Base" }, { key: "arbitrum", label: "Arbitrum" }, { key: "bsc", label: "BNB" }, { key: "solana", label: "Solana" }];
 const SOLT = { address: "native", symbol: "SOL", name: "Solana", decimals: 9 };
+const BNBT = { address: "native", symbol: "BNB", name: "BNB", decimals: 18 };
 const SOL_KEEP = 10n ** 7n; // 0.01 SOL kept for fees and the token account rent by Max
 const MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const GAS_KEEP = 10n ** 14n; // 0.0001 ETH left for gas by Max (a swap costs well under that on these L2s)
@@ -22,11 +24,12 @@ const padName = (id) => { const k = String(id || "").toLowerCase(); return PAD_N
 const padBadge = (id) => h("span", { class: "badge-s sw-pad" }, padLogo(id, 12), padName(id));
 const TROYA = "0x1fa81ddaaac83240803b3f2d20595e40edc1a074";
 // a dollar price only for tokens known by address: coin names are free, so a coin called "USDC" is never priced at $1
-const WETHS = new Set(["0x0bd7d308f8e1639fab988df18a8011f41eacad73", "0x4200000000000000000000000000000000000006", "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"]);
-const USD1 = new Set(["0x5fc5360d0400a0fd4f2af552add042d716f1d168", "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", "0xaf88d065e77c8cc2239327c5edb3a432268e5831", "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9",
-  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"]); // USDG · USDC Base · USDC, USDT Arbitrum · USDC, USDT Solana
+// the wrapped native coin of each chain, priced at that chain's native price (WBNB at the BNB price on BNB Chain)
+const WETHS = new Set(["0x0bd7d308f8e1639fab988df18a8011f41eacad73", "0x4200000000000000000000000000000000000006", "0x82af49447d8a07e3bd95bd0d56f35241523fbab1", "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c"]);
+const USD1 = new Set(["0x5fc5360d0400a0fd4f2af552add042d716f1d168", "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", "0xaf88d065e77c8cc2239327c5edb3a432268e5831", "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9", "0x55d398326f99059ff775485246999027b3197955", "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d",
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"]); // USDG · USDC Base · USDC, USDT Arbitrum · USDT, USDC BNB Chain · USDC, USDT Solana
 const akey = (a) => (/^0x/i.test(String(a || "")) ? String(a).toLowerCase() : String(a || ""));
-const MAJOR = /^(USDG|WETH|USDC|USDT)$/i;
+const MAJOR = /^(USDG|WETH|WBNB|USDC|USDT)$/i;
 /** A typed or pasted amount as a plain decimal. "2,767,478.18" (commas next to a point, or more than one comma) keeps
  *  every digit; a lone comma is a decimal point, as many keyboards type it. A second point is dropped while typing. */
 function cleanAmt(s) {
@@ -88,11 +91,11 @@ export async function mount(view, ctx) {
   const blocked = () => !!st.gate && (!st.gate.pass || verdict().word === "blocked");
   // Solana uses its own wallet (Wallet Standard) and SOL as the native coin; the EVM chains share the connected EVM wallet
   const isSolNet = () => st.chain === "solana";
-  const nativeOf = () => (isSolNet() ? SOLT : ETH);
-  const natParam = () => (isSolNet() ? "SOL" : "ETH");
+  const nativeOf = () => (isSolNet() ? SOLT : st.chain === "bsc" ? BNBT : ETH);
+  const natParam = () => (isSolNet() ? "SOL" : st.chain === "bsc" ? "BNB" : "ETH");
   const who = () => (isSolNet() ? sol.address : wallet.address);
   const tokParam = (t) => (isNative(t) ? natParam() : t.address);
-  if (isSolNet()) st.sell = SOLT;
+  st.sell = nativeOf();   // SOL on Solana, BNB on BNB Chain, else ETH
   const cq = () => (st.chain === "robinhood" ? {} : { chain: st.chain });
   // Permit2 opt-in, per device (localStorage may be blocked: then it is simply off)
   const p2Pref = () => { try { return localStorage.getItem("troya.permit2") === "yes"; } catch { return false; } };
@@ -108,7 +111,7 @@ export async function mount(view, ctx) {
 
   // preload tokens from ?in= / ?out=
   const pre = async (a) => {
-    if (!a || /^(eth|sol)$/i.test(a)) return nativeOf();
+    if (!a || /^(eth|sol|bnb)$/i.test(a)) return nativeOf();
     if (!(isSolNet() ? MINT.test(a) : /^0x[0-9a-fA-F]{40}$/.test(a))) return null;
     try { const m = await api.get(`token/meta?${new URLSearchParams({ address: a, ...cq() })}`); return { address: m.address, symbol: m.symbol, name: m.name, decimals: m.decimals }; } catch { return null; }
   };
@@ -117,7 +120,7 @@ export async function mount(view, ctx) {
     if (a) st.sell = a;
     if (b) st.buy = b;
     // a link with an address that is not a token: say so instead of silently showing "Select token"
-    const given = (x) => x && !/^(eth|sol|native)$/i.test(x);
+    const given = (x) => x && !/^(eth|sol|bnb|native)$/i.test(x);
     if ((given(ctx.query.in) && !a) || (given(ctx.query.out) && !b)) setTimeout(() => toast(`That address isn't a token on ${isSolNet() ? "Solana" : CHAINS[st.chain]?.name || "Robinhood Chain"}.`, "error", 6000), 300);
     if (isNative(st.sell) && isNative(st.buy)) st.buy = null;
     if (st.sell && st.buy && !isNative(st.sell) && st.sell.address === st.buy.address) st.buy = null;
@@ -133,10 +136,11 @@ export async function mount(view, ctx) {
   /* ---------- layout ---------- */
   // network picker: Robinhood Chain is home; Base and Arbitrum route through KyberSwap, Solana through Jupiter, each with its own Gate
   const netChip = h("div", { class: "seg sw-nets", role: "group", "aria-label": "Network" });
-  const paintNets = () => clear(netChip, NETS.map((n) => h("button", { type: "button", "aria-pressed": String(st.chain === n.key), onclick: () => setChain(n.key) }, chainLogo(n.key, 16), n.label)));
+  const paintNets = () => clear(netChip, NETS.map((n) => h("button", { type: "button", title: n.label, "aria-pressed": String(st.chain === n.key), onclick: () => setChain(n.key) }, chainLogo(n.key, 16), n.label)));
   function setChain(k) {
     if (k === st.chain) return;
     st.chain = k; st.sell = nativeOf(); st.buy = null; st.amount = ""; sellInput.value = "";
+    st.ethUsd = null; loadNativeUsd();   // the native coin's price follows the chain (BNB on BNB Chain)
     if (k === "solana" && !sol.address) restoreSol().then(() => { refreshBal(); paint(); });
     try { const u = new URL(location.href); const [path, qs = ""] = u.hash.slice(1).split("?"); const p = new URLSearchParams(qs); k === "robinhood" ? p.delete("chain") : p.set("chain", k); p.delete("in"); p.delete("out"); history.replaceState(null, "", `#${path}${p.toString() ? "?" + p : ""}`); } catch {}
     paintNets(); paintNote(); reset(); paint(); refreshBal();
@@ -233,7 +237,9 @@ export async function mount(view, ctx) {
     clear(note, st.chain === "robinhood"
       ? ["Robinhood Chain is chain 4663, gas is paid in ETH. Troya routes Pons Family curves (until a coin graduates) and Uniswap v3/v4 pools, and the other Robinhood Chain launchpads and pools through KyberSwap. Troya adds no fee of its own. ",
         h("a", { class: "link", href: "#/bridge" }, "Bridge ETH in"), " · ", h("a", { class: "link", href: "#/market" }, "Browse the market")]
-      : [`${CHAINS[st.chain].name} is chain ${CHAINS[st.chain].id}, gas is paid in ETH. Troya routes it through KyberSwap and runs the same Troya Gate: the exact swap simulated, a test sell and transfer tax. Troya adds no fee of its own. `,
+      : st.chain === "bsc"
+        ? [`BNB Chain is chain 56, gas is paid in BNB. Troya routes it through KyberSwap and runs the same Troya Gate: the exact swap simulated, a test sell and transfer tax. Troya adds no fee of its own. Your wallet needs a little BNB for gas.`]
+        : [`${CHAINS[st.chain].name} is chain ${CHAINS[st.chain].id}, gas is paid in ETH. Troya routes it through KyberSwap and runs the same Troya Gate: the exact swap simulated, a test sell and transfer tax. Troya adds no fee of its own. `,
         h("a", { class: "link", href: "#/bridge" }, "Move ETH between chains")]);
   }
   paintNote();
@@ -522,7 +528,12 @@ export async function mount(view, ctx) {
 
   // the ETH price before any quote, so the dollar picks ($5, $10, $50) show at once (29 Nov 2026)
 
-  if (!st.ethUsd) api.get("price/eth").then((r) => { if (r?.usd > 0 && !st.ethUsd) { st.ethUsd = r.usd; paint(); } }).catch(() => {});
+  function loadNativeUsd() {
+    if (isSolNet() || st.ethUsd) return;
+    const k = st.chain;
+    api.get(k === "bsc" ? "price/bnb" : "price/eth").then((r) => { if (r?.usd > 0 && !st.ethUsd && st.chain === k) { st.ethUsd = r.usd; paint(); } }).catch(() => {});
+  }
+  loadNativeUsd();
 
   function paint() {
     tokBtn(sellTok, st.sell);
@@ -1326,7 +1337,7 @@ export async function mount(view, ctx) {
       const g = gateReusable(q) || await regate(q);
       st.busy = "Preparing…"; paint();
       const chain = st.chain, net = netName();
-      const buildArgs = { from: wallet.address, tokenIn: isNative(q.tokenIn) ? "ETH" : q.tokenIn.address, tokenOut: isNative(q.tokenOut) ? "ETH" : q.tokenOut.address, amountInRaw: q.amountInRaw, slippageBps: st.slip, ...cq() };
+      const buildArgs = { from: wallet.address, tokenIn: isNative(q.tokenIn) ? natParam() : q.tokenIn.address, tokenOut: isNative(q.tokenOut) ? natParam() : q.tokenOut.address, amountInRaw: q.amountInRaw, slippageBps: st.slip, ...cq() };
       // Permit2 signature mode (opt-in, remembered on this device): Uniswap v4 routes on Robinhood Chain that spend an ERC-20.
       // One unlimited approval to Permit2, then a free signature for the exact amount per sell, so a later sell is one
       // transaction. Kyber, v3, Pons curve and other networks keep the exact approvals. The server says whether it applies.

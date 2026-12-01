@@ -201,3 +201,10 @@ html[data-theme="light"] .sw-gstrip { background: var(--bg-2); }
 .sw-gbadge:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .btn.primary.sw-btn-blocked, .btn.primary.sw-btn-blocked:disabled { background: var(--down-bg); color: var(--down); border-color: rgba(255, 125, 125, .45); box-shadow: none; opacity: 1; }
 .btn.primary.sw-btn-notes { box-shadow: inset 0 0 0 1px rgba(240, 196, 110, .55); }
+/* five networks on a phone (BNB Chain joined, 1 Dec 2026): the chosen one shows its logo and name, the others their logo
+   only (the name stays for screen readers and in the tooltip), so the row never pushes the card past the screen */
+@media (max-width: 440px) {
+  .sw-nets button { flex: 0 1 auto; }
+  .sw-nets button:not([aria-pressed="true"]) { font-size: 0; gap: 0; padding: 0 11px; }
+  .sw-nets button[aria-pressed="true"] { flex: 1 1 auto; }
+}

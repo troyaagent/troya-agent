@@ -13,7 +13,13 @@ export const NETS = {
     weth: "0x4200000000000000000000000000000000000006", usdc: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
   arbitrum: { key: "arbitrum", id: 42161, name: "Arbitrum One", gecko: "arbitrum", explorer: "https://arbiscan.io",
     weth: "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1", usdc: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831" },
+  // BNB Chain (owner, 1 Dec 2026, after TSUdefi): the native coin is BNB, not ETH. Addresses and decimals read on chain that day
+  // (WBNB, Binance-Peg USDC with 18 decimals); KyberSwap's router, LI.FI's diamond and Multicall3 sit at the same addresses.
+  bsc: { key: "bsc", id: 56, name: "BNB Chain", gecko: "bsc", explorer: "https://bscscan.com",
+    weth: "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c", usdc: "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d", native: { symbol: "BNB", name: "BNB" } },
 };
+// the chain's own coin: ETH on Base and Arbitrum, BNB on BNB Chain
+export const natOf = (n) => ({ address: "native", symbol: n?.native?.symbol || "ETH", name: n?.native?.name || "Ether", decimals: 18 });
 // a few well-known tokens per chain for the token picker; anything else is found by address or by search
 export const POPULAR = {
   base: [
@@ -26,13 +32,23 @@ export const POPULAR = {
     ["0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9", "USDT", "Tether USD", 6], ["0x912CE59144191C1204E64559FE8253a0e49E6548", "ARB", "Arbitrum", 18],
     ["0x2f2a2543B76A4166549F7aaB2e75Bef0aefC5B0f", "WBTC", "Wrapped BTC", 8], ["0xfc5A1A6EB076a2C7aD06eD22C90d7E710E35ad0a", "GMX", "GMX", 18],
   ],
+  bsc: [   // the stablecoins on BNB Chain have 18 decimals (read on chain, 1 Dec 2026)
+    ["0x55d398326f99059fF775485246999027B3197955", "USDT", "Tether USD", 18], ["0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d", "USDC", "USD Coin", 18],
+    ["0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c", "WBNB", "Wrapped BNB", 18], ["0x7130d2A12B9BCbFAe4f2634d864A1Ee1Ce3Ead9c", "BTCB", "Bitcoin BEP2", 18],
+    ["0x2170Ed0880ac9A755fd29B2688956BD959F933F8", "ETH", "Binance-Peg Ethereum", 18], ["0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82", "CAKE", "PancakeSwap", 18],
+  ],
 };
 // Signing opens per chain after that chain's own real-money test. Both passed on 16 Nov 2026: Arbitrum (0.008 ETH → ARB and
 // back: txs 0x5cdd4942…, 0x70f35f6c…, 0xd82d36eb…) and Base (0.001 ETH → AERO and back: 0x8d06b5f7…, 0x5753629f…, 0x5af72722…).
-// EVM_LIVE_CHAINS=arbitrum,base sets the list; EVM_LIVE=0 closes all. Quotes and the Gate work either way.
+// EVM_LIVE_CHAINS=arbitrum,base sets the list; EVM_LIVE=0 closes all. Quotes and the Gate work either way. BNB Chain (bsc) joins
+// the list after its own real-money test; until then its quotes and Gate run and building the swap answers EVM_TESTING.
 export const EVM_LIVE = process.env.EVM_LIVE !== "0";
 const LIVE_CHAINS = new Set(String(process.env.EVM_LIVE_CHAINS || "arbitrum,base").split(",").map((x) => x.trim()).filter(Boolean));
 export const evmLive = (chain) => EVM_LIVE && LIVE_CHAINS.has(chain);
+// the team's own test wallets can build on a chain that is not live yet, so its real-money test can be run from the Swap page
+// before the chain opens to everyone (BNB Chain, 1 Dec 2026). EVM_TEST_WALLETS replaces the list.
+const TEST_WALLETS = new Set(String(process.env.EVM_TEST_WALLETS || "0x45611870017682ec781edb9f71fa72fa91159350,0x12a05719851c8375342de65c9105329c81f57054").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean));
+const canBuild = (chain, from) => evmLive(chain) || (EVM_LIVE && TEST_WALLETS.has(String(from || "").toLowerCase()));
 const ZERO = "0x0000000000000000000000000000000000000000";
 const NATIVE = { address: "native", symbol: "ETH", name: "Ether", decimals: 18 };
 const SIM = "0x7e0a7e0a7e0a7e0a7e0a7e0a7e0a7e0a7e0a7e0a"; // no key exists; used only inside eth_call
@@ -48,11 +64,11 @@ const KYBER_ROUTER = "0x6131B5fae19EA4f9D964eAc0408E4408b66337b5";
 const lower = (s) => String(s || "").toLowerCase();
 const qty = (v) => "0x" + BigInt(v || 0).toString(16);
 const fmt = (raw, d) => formatUnits(raw, d);
-const isNat = (a) => !a || a === "native" || /^eth$/i.test(String(a)) || lower(a) === ZERO;
+const isNat = (a) => !a || a === "native" || /^(eth|bnb)$/i.test(String(a)) || lower(a) === ZERO;
 
 export const netOf = (chain) => {
   const n = NETS[lower(chain)];
-  if (!n) throw new HttpError(400, `Troya swaps on Robinhood Chain, Base and Arbitrum. Unknown chain "${chain}".`);
+  if (!n) throw new HttpError(400, `Troya swaps on Robinhood Chain, Base, Arbitrum and BNB Chain. Unknown chain "${chain}".`);
   return n;
 };
 const call = (n, to, data, overrides) => rpc(n.key, "eth_call", overrides ? [{ to, data }, "latest", overrides] : [{ to, data }, "latest"]);
@@ -61,7 +77,7 @@ const call = (n, to, data, overrides) => rpc(n.key, "eth_call", overrides ? [{ t
 const META = new Map();
 export async function evmTokenMeta(chain, address) {
   const n = netOf(chain);
-  if (isNat(address)) return NATIVE;
+  if (isNat(address)) return natOf(n);
   if (!isAddress(address)) throw new HttpError(400, "That is not a valid 0x token address.");
   const a = getAddress(address), k = `${n.key}:${lower(a)}`;
   if (META.has(k)) return META.get(k);
@@ -93,6 +109,8 @@ async function depthUsd(n, token) {
   return v;
 }
 async function ethUsd() { try { const m = await import("./market.mjs"); return await m.getEthUsd(); } catch { return null; } }
+// the USD price of the chain's own coin (BNB on BNB Chain, else ETH): the $ values, and the depth read in native units
+async function nativeUsd(n) { if (n.key !== "bsc") return ethUsd(); try { const m = await import("./market.mjs"); return await m.getBnbUsd(); } catch { return null; } }
 
 /* ---------- LI.FI, when KyberSwap cannot answer ---------- */
 // KyberSwap is the route on Base and Arbitrum. When it refuses (busy), times out or finds nothing, the same swap is asked of
@@ -123,7 +141,7 @@ async function lifiRoute(n, { tin, tout, amt, from, slipBps }) {
   if (Number(tx.chainId ?? n.id) !== n.id || Number(a.fromChainId) !== n.id || Number(a.toChainId) !== n.id) refuse(`it does not stay on ${n.name}`);
   if (lower(a.fromToken?.address) !== lower(tin) || lower(a.toToken?.address) !== lower(tout) || fromAmt !== amt) refuse("it is for a different swap");
   if (lower(a.toAddress || from) !== lower(from) || (tx.from && lower(tx.from) !== lower(from))) refuse("it would deliver to a different wallet");
-  if (value !== (tin === ZERO ? amt : 0n)) refuse("it asks for a different ETH amount");
+  if (value !== (tin === ZERO ? amt : 0n)) refuse(`it asks for a different ${natOf(n).symbol} amount`);
   if (tin !== ZERO && lower(e.approvalAddress) !== lower(tx.to)) refuse("its approval would go to a different contract");
   if (out <= 0n || min <= 0n || min > out) refuse("it returns nothing");
   const usd = (l) => (l || []).reduce((s, x) => s + (Number(x?.amountUSD) || 0), 0);
@@ -202,13 +220,14 @@ export async function evmQuote({ chain, tokenIn, tokenOut, amountIn, amountInRaw
     catch (e2) { throw new HttpError(404, `No route on ${n.name} for this pair right now (${why}; ${e2.message}).`, { code: "NO_ROUTE" }); }
   }
   const { impact, feePct } = leg;
-  const [liq, eu] = await Promise.all([depthUsd(n, coin), ethUsd()]);
-  const depthEth = liq && eu ? liq / eu / 2 : null;
+  const [liq, eu, ethP] = await Promise.all([depthUsd(n, coin), nativeUsd(n), n.key === "bsc" ? ethUsd() : null]);
+  const depthEth = liq && eu ? liq / eu / 2 : null;            // in the chain's own coin
+  const depthEthEq = n.key === "bsc" ? (liq && ethP ? liq / ethP / 2 : null) : depthEth;   // in ETH, for the Gate's ETH-sized depth lines
   const warnings = [];
   if (impact != null && impact > 0.05) warnings.push(`Price impact is ${(impact * 100).toFixed(1)}%. A smaller amount gets a better price.`);
   if (feePct != null && feePct > 5) warnings.push(`This route loses about ${feePct.toFixed(1)}% to fees and taxes.`);
   const minOut = leg.minOut;
-  const pub = (m) => (m.address === "native" ? NATIVE : { address: m.address, symbol: m.symbol, name: m.name, decimals: m.decimals });
+  const pub = (m) => (m.address === "native" ? natOf(n) : { address: m.address, symbol: m.symbol, name: m.name, decimals: m.decimals });
   return {
     chain: n.key, chainId: n.id, side, tokenIn: pub(mi), tokenOut: pub(mo), slippageBps: slip, ethUsd: eu,
     amountIn: fmt(amt, mi.decimals), amountInRaw: amt.toString(), amountOut: fmt(leg.out, mo.decimals), amountOutRaw: leg.out.toString(),
@@ -216,7 +235,7 @@ export async function evmQuote({ chain, tokenIn, tokenOut, amountIn, amountInRaw
     rate: Number(fmt(leg.out, mo.decimals)) / Number(fmt(amt, mi.decimals)),
     priceImpact: impact, feePct, feeNote: leg.feeNote, venue: leg.venue,
     route: { venue: leg.venue, label: `${leg.name} · ${mi.symbol} → ${mo.symbol} via ${leg.via}`, hops: [] },
-    poolLiquidity: { eth: depthEth, usd: liq, note: depthEth != null ? "ETH side of the token's pools (GeckoTerminal reserve / 2)" : "Pool depth not indexed" },
+    poolLiquidity: { eth: depthEth, ethEq: depthEthEq, symbol: natOf(n).symbol, usd: liq, note: depthEth != null ? `${natOf(n).symbol} side of the token's pools (GeckoTerminal reserve / 2)` : "Pool depth not indexed" },
     alternatives: [], warnings, plan: leg.plan, fallback, quotedAt: Date.now(),
   };
 }
@@ -228,7 +247,7 @@ export async function evmBuild({ chain, from, tokenIn, tokenOut, amountIn, amoun
   const n = netOf(chain);
   if (!isAddress(from || "")) throw new HttpError(400, "A valid wallet address is required.");
   const who = getAddress(from);
-  if (!evmLive(n.key) && !_sim && !_gate) throw new HttpError(403, `Swaps on ${n.name} open after their own real-money test, very soon. Quotes and Troya Gate already work here.`, { code: "EVM_TESTING" });
+  if (!canBuild(n.key, from) && !_sim && !_gate) throw new HttpError(403, `Swaps on ${n.name} open after their own real-money test, very soon. Quotes and Troya Gate already work here.`, { code: "EVM_TESTING" });
   const askMin = minOutRaw != null && minOutRaw !== "";
   if (askMin && !RAW_RE.test(String(minOutRaw))) throw new HttpError(400, "minOutRaw must be a whole number of token units.");
   const q = _quote?.plan ? _quote : await evmQuote({ chain: n.key, tokenIn, tokenOut, amountIn, amountInRaw, slippageBps, _from: who });
@@ -274,8 +293,8 @@ export async function evmBuild({ chain, from, tokenIn, tokenOut, amountIn, amoun
     ({ to, data, value } = kb);
     venue = "KyberSwap";
   }
-  if (tin === ZERO && value !== amt) throw said(502, `${venue} asked for a different ETH amount than quoted, so the swap was not built.`);
-  if (tin !== ZERO && value !== 0n) throw said(502, `${venue} asked for ETH on a token swap, so the swap was not built.`);
+  if (tin === ZERO && value !== amt) throw said(502, `${venue} asked for a different ${natOf(n).symbol} amount than quoted, so the swap was not built.`);
+  if (tin !== ZERO && value !== 0n) throw said(502, `${venue} asked for ${natOf(n).symbol} on a token swap, so the swap was not built.`);
   const approvals = [];
   if (tin !== ZERO) {
     const allowance = BigInt(await call(n, tin, erc20.encodeFunctionData("allowance", [who, to])).catch(() => "0x0") || "0x0");
@@ -372,7 +391,7 @@ export async function evmSellCheck({ chain, token, amountRaw, _recheck = true })
       if (again?.transferTaxPct != null) taxPct = Math.min(taxPct, again.transferTaxPct);
     }
   }
-  return { ok: true, sellable: true, quote: q, actualOut: actual != null ? fmt(actual, 18) : null, outSymbol: "ETH", transferTaxPct: taxPct, transferTaxVia: taxVia };
+  return { ok: true, sellable: true, quote: q, actualOut: actual != null ? fmt(actual, 18) : null, outSymbol: natOf(n).symbol, transferTaxPct: taxPct, transferTaxVia: taxVia };
 }
 
 /* ---------- Troya Gate ---------- */
@@ -386,7 +405,9 @@ export async function evmGate({ chain, tokenIn, tokenOut, amountIn, amountInRaw,
   const imp = q.priceImpact;
   add("impact", imp == null ? "skip" : imp > 0.15 ? "fail" : imp > 0.05 ? "warn" : "pass", "Price impact", imp == null ? "Not measurable" : `${(imp * 100).toFixed(2)}%`);
   const d = q.poolLiquidity || {};
-  if (d.eth != null) add("depth", d.eth < 0.05 ? "fail" : d.eth < 0.5 ? "warn" : "pass", "Pool depth", `${d.eth < 1 ? d.eth.toFixed(3) : d.eth.toFixed(2)} ETH`);
+  // the lines are ETH-sized (0.05 and 0.5 ETH); on BNB Chain the depth is compared in ETH terms and shown in BNB
+  const dEq = d.ethEq ?? d.eth;
+  if (d.eth != null && dEq != null) add("depth", dEq < 0.05 ? "fail" : dEq < 0.5 ? "warn" : "pass", "Pool depth", `${d.eth < 1 ? d.eth.toFixed(3) : d.eth.toFixed(2)} ${d.symbol || "ETH"}`);
   else add("depth", "skip", "Pool depth", d.note || "Not indexed");
   if (q.feePct != null) add("fee", q.feePct > 10 ? "fail" : q.feePct > 5 ? "warn" : "pass", "Fees and taxes", `${q.feePct.toFixed(2)}% (${q.feeNote})`);
   let tx = null;
@@ -400,7 +421,7 @@ export async function evmGate({ chain, tokenIn, tokenOut, amountIn, amountInRaw,
     } else add("sim", "skip", "Transaction simulation", "Runs after the approval; the test sell below covers the route");
   } catch (e) { add("sim", "fail", "Transaction simulation", e.message); }
   const coin = q.side === "buy" ? q.tokenOut.address : q.side === "sell" ? q.tokenIn.address : null;
-  if (coin && coin !== "native" && !POPULAR[n.key].some(([a]) => lower(a) === lower(coin) && /^(USDC|USDT|DAI|WETH)$/.test(POPULAR[n.key].find(([x]) => lower(x) === lower(coin))[1]))) {
+  if (coin && coin !== "native" && !POPULAR[n.key].some(([a]) => lower(a) === lower(coin) && /^(USDC|USDT|DAI|WETH|WBNB)$/.test(POPULAR[n.key].find(([x]) => lower(x) === lower(coin))[1]))) {
     try {
       const sellAmt = BigInt(q.side === "buy" ? q.amountOutRaw : q.amountInRaw);
       const sc = await evmSellCheck({ chain: n.key, token: coin, amountRaw: sellAmt.toString() });
@@ -414,14 +435,14 @@ export async function evmGate({ chain, tokenIn, tokenOut, amountIn, amountInRaw,
       if (sc.unknown) { add("sell", "skip", "Test sell", sc.reason); await probeTax(); }
       else if (!sc.sellable) { add("sell", "fail", "Test sell", sc.reason); await probeTax(); }
       else {
-        add("sell", "pass", "Test sell", sc.actualOut != null ? `Selling back returns ${Number(sc.actualOut).toPrecision(5)} ETH` : "Selling back succeeds");
+        add("sell", "pass", "Test sell", sc.actualOut != null ? `Selling back returns ${Number(sc.actualOut).toPrecision(5)} ${natOf(n).symbol}` : "Selling back succeeds");
         const tax = sc.transferTaxPct;
         add("tax", tax == null ? "skip" : tax > 10 ? "fail" : tax > 0.5 ? "warn" : "pass", "Transfer tax", tax == null ? "Not measured on this route" : tax > 0.5 ? `About ${tax.toFixed(1)}% is lost on transfer` : sc.transferTaxVia === "transfer" ? "None on a transfer to the router or to a wallet" : "None detected");
       }
     } catch (e) { add("sell", "warn", "Test sell", e.message); add("tax", "skip", "Transfer tax", "Not measured"); }
-  } else if (coin && coin !== "native") { add("sell", "skip", "Test sell", "A major token (stablecoin or WETH): no test sell needed"); }
+  } else if (coin && coin !== "native") { add("sell", "skip", "Test sell", "A major token (a stablecoin or the wrapped native coin): no test sell needed"); }
   // the transaction goes back for signing only where its route is open (Kyber: KYBER_LIVE; LI.FI: LIFI_SWAP_LIVE)
-  if (!((tx?.quote?.plan?.venue || q.plan?.venue) === "lifi" ? LIFI_SWAP_LIVE : KYBER_LIVE) || !evmLive(n.key)) tx = null;
+  if (!((tx?.quote?.plan?.venue || q.plan?.venue) === "lifi" ? LIFI_SWAP_LIVE : KYBER_LIVE) || !canBuild(n.key, from)) tx = null;
   return { pass: !checks.some((c) => c.status === "fail"), checks, quote: q, tx, chain: n.key, checkedAt: Date.now() };
 }
 

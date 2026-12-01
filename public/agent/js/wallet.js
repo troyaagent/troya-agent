@@ -21,6 +21,8 @@ export const CHAINS = {
   arbitrum: { key: "arbitrum", id: 42161, hex: "0xa4b1", name: "Arbitrum One", rpcs: ["https://arb1.arbitrum.io/rpc", "https://arbitrum-one-rpc.publicnode.com"], relay: "/api/rpc/arbitrum", currency: "ETH", explorer: "https://arbiscan.io" },
   base: { key: "base", id: 8453, hex: "0x2105", name: "Base", rpcs: ["https://mainnet.base.org", "https://base-rpc.publicnode.com"], relay: "/api/rpc/base", currency: "ETH", explorer: "https://basescan.org" },
   ethereum: { key: "ethereum", id: 1, hex: "0x1", name: "Ethereum", rpcs: ["https://ethereum-rpc.publicnode.com", "https://eth.drpc.org"], relay: "/api/rpc/ethereum", currency: "ETH", explorer: "https://etherscan.io" },
+  // BNB Chain on the Swap page (1 Dec 2026): gas and the native coin are BNB; both RPCs answered eth_chainId 0x38
+  bsc: { key: "bsc", id: 56, hex: "0x38", name: "BNB Chain", rpcs: ["https://bsc-dataseed.bnbchain.org", "https://bsc-rpc.publicnode.com"], relay: "/api/rpc/bsc", currency: "BNB", explorer: "https://bscscan.com" },
 };
 for (const c of Object.values(CHAINS)) c.rpc = c.rpcs[0];
 export const chainById = (id) => Object.values(CHAINS).find((c) => c.id === Number(id));

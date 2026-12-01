@@ -35,6 +35,8 @@ export const CHAINS = {
   // bridge sources: the browser reads balances and receipts here through the relay
   base: { id: 8453, name: "Base", upstreams: list("BASE_RPCS", ["https://mainnet.base.org", "https://base-rpc.publicnode.com"]) },
   ethereum: { id: 1, name: "Ethereum", upstreams: list("ETHEREUM_RPCS", ["https://ethereum-rpc.publicnode.com", "https://eth.drpc.org"]) },
+  // BNB Chain on the Swap page (owner, 1 Dec 2026, after TSUdefi): swaps there with the user's own wallet, like Base and Arbitrum
+  bsc: { id: 56, name: "BNB Chain", upstreams: list("BSC_RPCS", ["https://bsc-rpc.publicnode.com", "https://bsc-dataseed.bnbchain.org"]) },
 };
 
 export const ADDR = {
@@ -1812,8 +1814,9 @@ export async function checkCall(chain, c, ip) {
 /* routes                                                              */
 /* ------------------------------------------------------------------ */
 
-// Base and Arbitrum (F11) live in evmswap.mjs; the same /api/swap/* routes take ?chain=base|arbitrum
-const isEvm = (c) => c === "base" || c === "arbitrum";
+// Base, Arbitrum (F11) and BNB Chain (1 Dec 2026) live in evmswap.mjs; the same /api/swap/* routes take ?chain=base|arbitrum|bsc.
+// Every EVM chain the Swap page offers must be listed here: an unlisted one would fall through to the Robinhood Chain code.
+const isEvm = (c) => c === "base" || c === "arbitrum" || c === "bsc";
 let evmMod = null;
 const evm = () => (evmMod ||= import("./evmswap.mjs"));
 // Solana (F12) lives in solana.mjs; the same routes take ?chain=solana
@@ -1868,7 +1871,7 @@ export async function register(r, ctx) {
   r.get("/api/features", async () => {
     const [e, so] = await Promise.all([evm(), sol()]);
     // Hyperliquid spot passed its real-money test on 16 Nov 2026 (bought 0.25 HYPE, sold 0.24 back); SPOT_LIVE=0 closes it
-    return { arbitrum: e.evmLive("arbitrum"), base: e.evmLive("base"), solana: so.SOLANA_LIVE, spot: process.env.SPOT_LIVE !== "0" };
+    return { arbitrum: e.evmLive("arbitrum"), base: e.evmLive("base"), bsc: e.evmLive("bsc"), solana: so.SOLANA_LIVE, spot: process.env.SPOT_LIVE !== "0" };
   });
   r.get("/api/sol/balance", ({ query }) => sol().then((m) => m.solBalance({ owner: query.owner, mint: query.mint })), { perMin: 240 });
   r.get("/api/sol/status", ({ query }) => sol().then((m) => m.solStatus({ sig: query.sig })), { perMin: 240 });

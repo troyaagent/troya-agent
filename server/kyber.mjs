@@ -14,7 +14,7 @@ export const KYBER_ON = process.env.KYBER !== "0";
 // and Sentry keep using Kyber routes either way.
 export const KYBER_LIVE = process.env.KYBER_LIVE !== "0";
 export const KYBER_NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
-const SLUG = { 4663: "robinhood", 8453: "base", 42161: "arbitrum" };
+const SLUG = { 4663: "robinhood", 8453: "base", 42161: "arbitrum", 56: "bsc" };   // bsc: the same router address, checked on chain 1 Dec 2026
 const ROUTERS = new Set(String(process.env.KYBER_ROUTERS || "0x6131B5fae19EA4f9D964eAc0408E4408b66337b5").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean));
 const lower = (s) => String(s || "").toLowerCase();
 

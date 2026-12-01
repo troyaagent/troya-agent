@@ -136,13 +136,13 @@ function icon_(name, cls = "") {
 const L = "/img/logos/";
 // official marks for networks, launchpads, venues and wallets (self-hosted in /img/logos)
 export const LOGOS = {
-  chain: { robinhood: "robinhood.png", hyperliquid: "hyperliquid.svg", arbitrum: "arbitrum-disc.svg", base: "base.png", ethereum: "eth-color.svg", solana: "sol.svg" },
+  chain: { robinhood: "robinhood.png", hyperliquid: "hyperliquid.svg", arbitrum: "arbitrum-disc.svg", base: "base.png", ethereum: "eth-color.svg", solana: "sol.svg", bsc: "bnb.svg" },
   pad: { clanker: "clanker.png", bankr: "bankr.png", virtuals: "virtuals.png", mintclub: "mintclub.png", uniswap: "uniswap.webp", ramses: "ramses.png", pancake: "pancake.png", sushi: "sushi.png", stocks: "robinhood.png", pons: "pons.svg",
     long: "long.png", o1: "o1.png", frontier: "frontier.png", clank: "clank.png", kyber: "kyberswap.png" },
   // venueLogo matches a key anywhere in the venue id ("pons-curve", "kyberswap", "uniswap-v4"), first key first
   venue: { uniswap: "uniswap.webp", lifi: "lifi.webp", relay: "relay.webp", hyperliquid: "hyperliquid.svg", wrap: "eth-color.svg", pons: "pons.svg", kyber: "kyberswap.png", jupiter: "jupiter.svg" },
   wallet: { metamask: "metamask.webp", rabby: "rabby.webp", okx: "okx.webp", coinbase: "coinbase.webp" },
-  symbol: { HYPE: "hyperliquid.svg", USDC: "usdc.svg", ETH: "eth-color.svg", WETH: "eth-color.svg", USDG: "usdg.png", SOL: "sol.svg" },
+  symbol: { HYPE: "hyperliquid.svg", USDC: "usdc.svg", ETH: "eth-color.svg", WETH: "eth-color.svg", USDG: "usdg.png", SOL: "sol.svg", BNB: "bnb.svg", WBNB: "bnb.svg" },
 };
 const NATIVE = /^(eth|native|0x0{40}|0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee)$/i;
 const ADDR = /^0x[0-9a-fA-F]{40}$/;
@@ -284,12 +284,12 @@ export function tokenIcon(t, size = "") {
   const sym = String(t?.symbol || "").toUpperCase();
   const addr = String(t?.address || "");
   const native = !addr ? sym === "ETH" : NATIVE.test(addr);
-  const brand = native ? L + (sym === "SOL" ? LOGOS.symbol.SOL : LOGOS.symbol.ETH) : null;
+  const brand = native ? L + (sym === "SOL" ? LOGOS.symbol.SOL : sym === "BNB" ? LOGOS.symbol.BNB : LOGOS.symbol.ETH) : null;
   const img = t?.image || t?.imageUrl || t?.logo;
   const direct = img && /^(https:|\/)/.test(img) ? img : null;
   // logos go through our cached proxy first: some hosts (ipfs.io) refuse to be embedded cross-origin
   const net = String(t?.chain || "robinhood").toLowerCase();
-  const other = net === "base" || net === "arbitrum" || net === "solana";
+  const other = net === "base" || net === "arbitrum" || net === "bsc" || net === "solana";
   const proxied = net === "solana" ? (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr) ? `/api/icon/token/${addr}?chain=solana` : null)
     : ADDR.test(addr) ? `/api/icon/token/${addr.toLowerCase()}?${other ? `chain=${net}&` : ""}v=4` : null;   // v=4: stock logos as round-safe tiles (18 Nov)
   const box = logoBox(`tok-ico ${size}`, mono(t?.symbol), [

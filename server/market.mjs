@@ -264,6 +264,15 @@ export async function getEthUsd() {
     // Wallet's dollar caps into ETH and sizes payouts (agentwallet.mjs, payouts.mjs); the 15 s warm-up keeps it fresher
   }, { swr: 3 });
 }
+// BNB for the Swap page on BNB Chain (1 Dec 2026): Hyperliquid's mid, like ETH and HYPE
+export async function getBnbUsd() {
+  return memo("bnbUsd", 10_000, async () => {
+    const mids = await hl({ type: "allMids" }, 6000);
+    const v = fnum(mids?.BNB);
+    if (!v) throw new Error("No BNB price available");
+    return v;
+  }, { swr: 3 });
+}
 export async function getHypeUsd() {
   return memo("hypeUsd", 10_000, async () => {
     const mids = await hl({ type: "allMids" }, 6000);
@@ -2307,6 +2316,7 @@ export async function register(r) {
     return { sparks: Object.fromEntries(coins.map((c, i) => [c, res[i].status === "fulfilled" ? res[i].value.candles.map((x) => x.close) : []])) };
   });
   r.get("/api/price/eth", async () => ({ symbol: "ETH", usd: await getEthUsd(), source: "Hyperliquid mid", at: Date.now() }));
+  r.get("/api/price/bnb", async () => ({ symbol: "BNB", usd: await getBnbUsd(), source: "Hyperliquid mid", at: Date.now() }));
   r.get("/api/brief", () => getBrief());
   r.get("/api/signals", () => getSignals());
   if (process.env.TROYA_BOARD !== "0") {

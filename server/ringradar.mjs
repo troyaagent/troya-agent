@@ -70,10 +70,25 @@ export async function launchCall(txHash) {
   return { via: d?.via || null, deployer: lc(d?.deployer || tx.from), creator: lc(d?.creatorFeeRecipient), exemptions: [...new Set((d?.exemptions || []).filter((w) => w && w !== ZERO))],
     firstBuyRecipient: d?.firstBuyRecipient && d.firstBuyRecipient !== ZERO ? lc(d.firstBuyRecipient) : null, from: lc(tx.from), decoded: !!d };
 }
+// A launch never moves: found ones are kept for good, "not a Pons launch" for 6 hours (2 Dec 2026: every Gate and check of a
+// stock token or a Uniswap coin walked 60 windows back, up to ~240 Chainstack calls a coin, again every 10 minutes)
+const launchMemo = new Map();
 export async function findLaunchTx(token) {
+  const t = lc(token);
+  const m = launchMemo.get(t);
+  if (m && (m.res || Date.now() - m.at < m.ttl)) return m.res;
+  const st = { sure: false };
+  const res = await findLaunchTxRead(t, st);
+  // "none" is kept 6 hours only when Blockscout answered and the RPC window read cleanly; otherwise 10 minutes
+  launchMemo.set(t, { at: Date.now(), res, ttl: st.sure ? 6 * 3600_000 : 10 * 60_000 });
+  if (launchMemo.size > 20_000) launchMemo.delete(launchMemo.keys().next().value);
+  return res;
+}
+async function findLaunchTxRead(token, st = {}) {
   // any age: Blockscout PRO's log index finds the TokenLaunched log in one call (Xivor, 24 Nov 2026: every Pons coin, not only
   // the last two days); without the key, or when it does not answer, the RPC search below covers the last ~2 days
   const key = process.env.BLOCKSCOUT_API_KEY || "";
+  let bsSaidNone = false;
   if (key) {
     const u = `https://api.blockscout.com/4663/api?module=logs&action=getLogs&address=${ADDR.ponsFactory}&topic0=${LAUNCH_TOPIC}&topic1=${zeroPadValue(token, 32).toLowerCase()}&topic0_1_opr=and&fromBlock=0&toBlock=latest&apikey=${key}`;
     const j = await fetch(u, { signal: AbortSignal.timeout(15_000) }).then((r) => r.json()).catch(() => null);
@@ -83,13 +98,18 @@ export async function findLaunchTx(token) {
     const j3 = await fetch(u3, { signal: AbortSignal.timeout(15_000) }).then((r) => r.json()).catch(() => null);
     const g3 = Array.isArray(j3?.result) ? j3.result[0] : null;
     if (g3?.transactionHash) return { tx: g3.transactionHash, block: Number(BigInt(g3.blockNumber)), v3: true };
+    // both answered with an empty list: not a Pons launch, except one too new for Blockscout's index (seconds old), which the
+    // newest window below still finds
+    bsSaidNone = Array.isArray(j?.result) && Array.isArray(j3?.result);
   }
   // the TokenLaunched log carries the coin as topic 1; search back in 30k-block steps (the official RPC's range) up to ~2 days
   const head = Number(BigInt(await rpc("robinhood", "eth_blockNumber", [])));
   const pad = zeroPadValue(token, 32);
-  for (let to = head, i = 0; i < 60 && to > 0; i++, to -= 30_000) {
+  for (let to = head, i = 0; i < (bsSaidNone ? 1 : 60) && to > 0; i++, to -= 30_000) {
     // wide log ranges only work on the official RPC (the mirrors cap them), as Sentry does
-    const logs = await rpc("robinhood", "eth_getLogs", [{ address: [ADDR.ponsFactory, ADDR.ponsFactoryV3], topics: [[LAUNCH_TOPIC, LAUNCH_TOPIC_V3], pad], fromBlock: hex(Math.max(0, to - 29_999)), toBlock: hex(to) }], { timeoutMs: 20_000, only: CHAINS.robinhood.wide }).catch(() => []);
+    let failed = false;
+    const logs = await rpc("robinhood", "eth_getLogs", [{ address: [ADDR.ponsFactory, ADDR.ponsFactoryV3], topics: [[LAUNCH_TOPIC, LAUNCH_TOPIC_V3], pad], fromBlock: hex(Math.max(0, to - 29_999)), toBlock: hex(to) }], { timeoutMs: 20_000, only: CHAINS.robinhood.wide }).catch(() => { failed = true; return []; });
+    if (bsSaidNone && !failed) st.sure = true;
     if (logs?.length) return { tx: logs[0].transactionHash, block: Number(BigInt(logs[0].blockNumber)), v3: lc(logs[0].address) === lc(ADDR.ponsFactoryV3) };
   }
   return null;

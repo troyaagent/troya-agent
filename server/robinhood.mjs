@@ -852,12 +852,14 @@ async function kyberQuote(tin, tout, amt, coin, ethUsd, warnings, light = false)
     ({ feePct, impact } = splitLoss(rt(backP, probeAmt), rt(backF, amt)));
   }
   const row = await liquidityFor(coin || tout);
-  const depthEth = row?.liquidityUsd && ethUsd ? row.liquidityUsd / ethUsd / 2 : null;
+  // the money side of its pools when the board has read it (realLiquidityUsd): half the two-sided reserve overstates a pool
+  // that is mostly the coin, as every fresh Pons v3 pool is (2 Dec 2026: HALO showed 1.94 ETH of depth on about 0.6 ETH)
+  const depthEth = ethUsd && row?.realLiquidityUsd > 0 ? row.realLiquidityUsd / ethUsd : row?.liquidityUsd && ethUsd ? row.liquidityUsd / ethUsd / 2 : null;
   const via = full.exchanges.join(" + ");
   return {
     out: full.out, priceImpact: impact, feePct, feeNote: feePct != null ? "half of a small round trip" : null, venue: "kyberswap",
     route: { venue: "kyberswap", label: `KyberSwap · ${symOf(tin)} → ${symOf(tout)} via ${via}`, hops: full.paths.map((leg) => ({ from: symOf(leg[0]?.tokenIn || tin), to: symOf(leg[leg.length - 1]?.tokenOut || tout), venue: leg.map((x) => x.exchange).join(" → ") })) },
-    depth: { eth: depthEth, usd: row?.liquidityUsd ?? null, note: depthEth != null ? "ETH side of the main pool (GeckoTerminal reserve / 2)" : "Pool depth not indexed" },
+    depth: { eth: depthEth, usd: row?.liquidityUsd ?? null, note: depthEth != null ? (row?.realLiquidityUsd > 0 ? "The money side of its pools (ETH, USDG or stock tokens)" : "ETH side of the main pool (GeckoTerminal reserve / 2)") : "Pool depth not indexed" },
     plan: { venue: "kyber", routeSummary: full.routeSummary, router: full.router },
   };
 }
@@ -958,11 +960,13 @@ export async function quoteSwap({ tokenIn, tokenOut, amountIn, amountInRaw, slip
     if (kq && kq.out * 1000n > r.best.out * 1005n) { warnings.push(...kw); return finish(kq); }
   }
   const row = await liquidityFor(coin || tout);
-  const depthEth = row?.liquidityUsd && ethUsd ? row.liquidityUsd / ethUsd / 2 : null;
+  // the money side of its pools when the board has read it (realLiquidityUsd): half the two-sided reserve overstates a pool
+  // that is mostly the coin, as every fresh Pons v3 pool is (2 Dec 2026: HALO showed 1.94 ETH of depth on about 0.6 ETH)
+  const depthEth = ethUsd && row?.realLiquidityUsd > 0 ? row.realLiquidityUsd / ethUsd : row?.liquidityUsd && ethUsd ? row.liquidityUsd / ethUsd / 2 : null;
   return finish({
     out: r.best.out, priceImpact: r.impact, feePct, venue: c.venue === "v3" ? "uniswap-v3" : "uniswap-v4",
     route: { venue: c.venue === "v3" ? "uniswap-v3" : "uniswap-v4", label: routeLabel(c), hops: hopsView(c), pons: ps ? ponsPublic(ps) : null },
-    depth: { eth: depthEth, usd: row?.liquidityUsd ?? null, note: depthEth != null ? "ETH side of the main pool (GeckoTerminal reserve / 2)" : "Pool depth not indexed" },
+    depth: { eth: depthEth, usd: row?.liquidityUsd ?? null, note: depthEth != null ? (row?.realLiquidityUsd > 0 ? "The money side of its pools (ETH, USDG or stock tokens)" : "ETH side of the main pool (GeckoTerminal reserve / 2)") : "Pool depth not indexed" },
     alternatives: r.ranked.slice(1, 5).map((x) => ({ venue: x.c.venue === "v3" ? "uniswap-v3" : "uniswap-v4", label: routeLabel(x.c), amountOut: fmt(x.out, mo.decimals) })),
     plan: { venue: c.venue, c },
   });

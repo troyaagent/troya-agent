@@ -504,6 +504,11 @@ const ideasThread = () => Number(process.env.TG_THREAD_IDEAS || 2897);   // the 
 // a flat "dead", "rug", "scam" or "dev left" (1 Dec 2026: "Dead shit" got no answer while questions did)
 const DOUBT = /\b(?:dead|ded|rug(?:ged|pull(?:ed)?)?|scam(?:mer)?|abandon(?:ed)?|dev\s+(?:left|gone|sold|dumped|ran)|no\s+dev|mati|bubar|penipu(?:an)?)\b/i;
 const greeted = new Map();   // "chat:user" → last greeted back; "chat:greet" → last time the bot greeted anyone there
+// a member who asks for the dev and not the bot (2 Dec 2026, ndicholah: "I am tired of bot speaking", then "I don't want any
+// AI agent. I want the dev", and the bot answered both, the second time pointing him to a form): the bot goes quiet to that
+// member for 12 hours unless they tag it, and the owner is told at once so a person answers
+const NO_BOT = /\b(?:tired of (?:the |this |a )?bots?|bots? (?:speaking|talking|answering)|(?:don'?t|do not|dont) want (?:any |the |this |an? )?(?:ai|bots?|agent)|want (?:the |a |real )*(?:dev|developer|human|team)\b|speak (?:to us )?as a human|stop (?:the |this )?bot|no more bots?|enough (?:of )?(?:the )?bots?|not (?:the |a |this )?bot)\b/i;
+const quietFor = new Map();  // "chat:user" → until when the bot stays quiet to them
 function wantsAnswer(m, me) {
   if (m.from?.is_bot) return false;
   // a screenshot posted alone in the Ideas & Bugs topic (1 Dec 2026: TSUdefi's went unanswered and unfiled): the AI looks at it
@@ -514,6 +519,18 @@ function wantsAnswer(m, me) {
   if (text.length < 2 || text.startsWith("/")) return false;
   if (m.chat.type === "private") return true;
   const mention = me?.username && text.toLowerCase().includes("@" + me.username.toLowerCase());
+  const qk = `${m.chat.id}:${m.from?.id}`;
+  if (NO_BOT.test(text) && !mention) {
+    const first = !((quietFor.get(qk) || 0) > Date.now());
+    quietFor.set(qk, Date.now() + 12 * 3600_000);
+    if (first) {
+      const esc = (x) => String(x || "").replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]));
+      const who = m.from?.username ? `@${m.from.username}` : m.from?.first_name || "a member";
+      import("./infrawatch.mjs").then((x) => x.tellOwner(`A member wants the dev, not the bot, in the group.\n\n${esc(who)}: "${esc(text.slice(0, 300))}"\n\nThe bot stays quiet to them for 12 hours. A few words from you, in your own voice, would land best.`)).catch(() => {});
+    }
+    return false;
+  }
+  if ((quietFor.get(qk) || 0) > Date.now() && !mention) return false;
   if (mention || (me?.id && m.reply_to_message?.from?.id === me.id)) return true;
   // a reply to another member is their conversation; a reply to one's own message (a question under one's own screenshot,
   // 1 Dec 2026) is still a question to the group
@@ -583,7 +600,7 @@ const TG_TOOLS = [
   ["troya_check", "Troya Check for a Robinhood Chain coin address: one score from 0 to 100 with its label (no major flags, some flags, risky, red flags), the three reasons that moved it most and the link to its page with a shareable card. Tokenized stocks and majors are named, not scored. Takes up to half a minute the first time, then cached 10 minutes.", { address: { type: "string" } }, ["address"]],
   ["gate_verdict", "A coin's current Troya Gate verdict (passed, passed with notes, blocked, not testable yet) with its reason and the time of the check: the verdict the Gate badge and the Troya Launches shields show, re-checked at most every 10 minutes. Faster than token_check, which gives the bytecode flags.", { address: { type: "string" } }, ["address"]],
   ["troya_stats", "Troya's public usage numbers (troya.codes/stats): Telegram members, X followers, holders, wallets that used Troya (all time and last 7 days), Agent Wallets, trades executed, coins launched, playbooks, paid Gate calls, Sentry checks and passes, Arena trades, $TROYA burned, real-money tests on /verify, and AI agents on Troya (the agents block: Arena AI traders, Agent Wallets, registry agents and their graded calls, outside agents that paid for a Gate check, Gate checks sold on ACP and over x402, passports read); report each kind separately, never add them into one number. Team and test wallets are left out.", {}],
-  ["troya_feature", "What a Troya feature is, where it lives (its link) and whether it can move money, from the in-app Guide; its status when it is being built or opt-in (staking, community chat in the app, the Passed strip, WalletConnect, Permit2 one-approval sells); and its roadmap line when the roadmap names it.", { query: { type: "string", description: "The feature or question, e.g. 'is staking live' or 'Watchfire'" } }, ["query"]],
+  ["troya_feature", "What a Troya feature or roadmap phase is (by name, its other name or its F-number), where it lives (its link) and whether it can move money, from the in-app Guide and the full roadmap text (use it whenever someone asks to explain a feature or asks for detail); its status when it is being built or opt-in (staking, community chat in the app, the Passed strip, WalletConnect, Permit2 one-approval sells); and its roadmap line when the roadmap names it.", { query: { type: "string", description: "The feature or question, e.g. 'is staking live' or 'Watchfire'" } }, ["query"]],
   // a transaction hash people paste (2 Dec 2026: TSUdefi posted the hash of his own airdrop to 50 wallets and the bot could
   // only say "my tools can't open a transaction")
   ["tx_lookup", "Read one Robinhood Chain transaction by its hash (0x + 64 hex): success or failure, from, to, time, ETH sent, and its token transfers grouped by token (count, distinct senders and receivers, total amount), with burns to the zero or dead address flagged. Read-only.", { hash: { type: "string" } }, ["hash"]],
@@ -671,8 +688,10 @@ async function tgExec(name, a = {}) {
     const live = await bf.liveFacts({ brief: true, work: false }).catch(() => "");
     const roadmap = feats.flatMap((g) => { const n = g.name.replace(/\s*\([^)]*\)\s*$/, "").toLowerCase(); return live.split(/\n|; /).filter((l) => n.length > 3 && l.toLowerCase().includes(n)).slice(0, 2); }).slice(0, 4);
     const work = bf.workStatus(q);
-    if (!feats.length && !work.length) return { found: false, note: "No Troya feature by that name in the Guide. Do not invent one; point to troya.codes/agent#/docs." };
-    return { features: feats.map((g) => ({ name: g.name, where: g.where, link: bf.linkOf(g), what: g.what, money: g.money })), inProgress: work.map((w) => ({ name: w.name, status: w.status, says: w.says })), roadmap,
+    // the roadmap phase's own full text, for the many live phases the Guide does not list (Argus, Trident, Proteus...)
+    const phases = bf.phasesIn(q).map((p) => ({ id: p.id, version: p.version, name: p.name, status: p.status, link: p.link, detail: p.detail }));
+    if (!feats.length && !work.length && !phases.length) return { found: false, note: "No Troya feature by that name in the Guide or on the roadmap. Do not invent one; point to troya.codes/agent#/docs." };
+    return { features: feats.map((g) => ({ name: g.name, where: g.where, link: bf.linkOf(g), what: g.what, money: g.money })), inProgress: work.map((w) => ({ name: w.name, status: w.status, says: w.says })), roadmap, roadmapPhases: phases,
       rule: "inProgress wins over the glossary for whether something is live; a roadmap phase marked LIVE wins for that phase." };
   }
   if (name === "gas_cost") return gasCost();

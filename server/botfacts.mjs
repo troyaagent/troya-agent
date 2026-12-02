@@ -301,3 +301,39 @@ export function featuresIn(text) {
 }
 
 export { roadmap as _roadmap, receipts as _receipts };
+
+// every roadmap phase with its full description, read from public/roadmap.html (2 Dec 2026: asked to explain Argus "in
+// detail", the bot had only the name and status, because 50 live phases are not in the Guide glossary). The prompt keeps
+// the short list; troya_feature hands out a phase's whole text when someone asks about it.
+const ROADMAP = new URL("../public/roadmap.html", import.meta.url);
+let rp = { mtime: 0, list: [] };
+export function roadmapPhases() {
+  try {
+    const mtime = statSync(ROADMAP).mtimeMs;
+    if (mtime === rp.mtime) return rp.list;
+    const html = readFileSync(ROADMAP, "utf8");
+    const list = [];
+    for (const sec of html.split(/<section\b/).slice(1)) {
+      const v = (sec.match(/<span class="rm-num">(V\d+)<\/span>/) || [])[1];
+      if (!v) continue;
+      for (const m of sec.matchAll(/<li class="rm-ph( next)?"[\s\S]*?<small>(F\d+)<\/small><b>([\s\S]*?)<\/b>(?:<span>([\s\S]*?)<\/span>)?/g)) {
+        const name = strip(m[3].replace(/<a[\s\S]*?<\/a>/g, "").replace(/<span class="new-badge"[\s\S]*?<\/span>/g, "").replace(/<em class="rm-from"[\s\S]*?<\/em>/g, ""));
+        const href = (m[3].match(/<a class="rm-open" href="([^"]+)"/) || [])[1] || "";
+        const st = /<(strong|a) class="rm-st (\w+)"[^>]*>([\s\S]*?)<\/\1>/.exec(m[4] || "");
+        list.push({ id: m[2], version: v, name, live: !m[1], status: m[1] ? "NOT live yet" : st ? strip(st[3]) : "Live",
+          link: href.startsWith("/") ? `troya.codes${href}` : href || null, detail: cut(strip((m[4] || "").replace(st?.[0] || "", "")), 1200) });
+      }
+    }
+    rp = { mtime, list };
+  } catch { /* keep the last good list */ }
+  return rp.list;
+}
+// the phases a question names: by F-number, by the whole name, or by either side of "Argus: Sentinel Network"
+export function phasesIn(text) {
+  const s = norm(text), ids = new Set((String(text).match(/\bF\d{1,3}\b/gi) || []).map((x) => x.toUpperCase()));
+  return roadmapPhases().filter((p) => {
+    if (ids.has(p.id)) return true;
+    const keys = [p.name, ...p.name.split(/:\s*/)].map((k) => norm(k).trim()).filter((k) => k.length > 3 && !/^(the|community idea)$/.test(k));
+    return keys.some((k) => s.includes(` ${k} `));
+  }).slice(0, 3);
+}

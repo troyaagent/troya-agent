@@ -12,7 +12,7 @@
 //   GET /api/ring            recent results and the bundler contracts seen on more than one launch
 import { createRequire } from "node:module";
 import { Interface, getAddress, isAddress, formatUnits, zeroPadValue, id as keccakId } from "ethers";
-import { rpc, ADDR, CHAINS } from "./robinhood.mjs";
+import { rpc, ADDR, CHAINS, ponsState } from "./robinhood.mjs";
 import { HttpError } from "./api.mjs";
 
 const require = createRequire(import.meta.url);
@@ -20,6 +20,9 @@ const fi = new Interface(require("./abi/pons-v2-factory.json").abi);
 const li = new Interface(require("./abi/pons-v2-launchandbuy.json").abi);
 const LAUNCH_AND_BUY = "0xe33e9e479df8802cb0866d5d05258bec4cf62948";
 const LAUNCH_TOPIC = "0x8d4aad4953d0ca700d468f3753aa14432d1b35b43ec6409f051fb6aa43a89607";
+// Pons v3 (2 Dec 2026): TokenLaunchedInstant(token, deployer, pairToken indexed; configId, positionId, startTick) on the v3
+// factory. No curve and no exemption list: the first buys come out of the Uniswap v4 PoolManager
+const LAUNCH_TOPIC_V3 = "0x842c5bda411a0e2bd89d5c6ff6127908991b5ace838b8ffea29341800846f331";
 const T_TRANSFER = keccakId("Transfer(address,address,uint256)");
 const ERC20 = new Interface(["function totalSupply() view returns (uint256)", "function balanceOf(address) view returns (uint256)", "function symbol() view returns (string)", "function name() view returns (string)"]);
 const FILE = "ringradar.json";
@@ -37,6 +40,7 @@ function decodeLaunch(to, input) {
   const pick = (params, exemptions, extra = {}) => ({ name: params?.name ?? params?.[0] ?? null, symbol: params?.symbol ?? params?.[1] ?? null,
     creatorFeeRecipient: params?.creatorFeeRecipient ?? params?.[5] ?? null, exemptions: [...(exemptions || [])].map(lc), ...extra });
   try {
+    if (lc(to) === lc(ADDR.ponsFactoryV3)) return pick(null, [], { via: "factory v3" });
     if (lc(to) === lc(ADDR.ponsFactory)) {
       if (sel === fi.getFunction("0xa72101af").selector) { const d = fi.decodeFunctionData("0xa72101af", input); return pick(d[0], d[3], { via: "factory" }); }
       if (sel === "0xd6a0eef5") { const d = fi.decodeFunctionData("0xd6a0eef5", input); return pick(d[0], d[4], { via: "factory (for)", deployer: lc(d[3]) }); }
@@ -75,14 +79,18 @@ export async function findLaunchTx(token) {
     const j = await fetch(u, { signal: AbortSignal.timeout(15_000) }).then((r) => r.json()).catch(() => null);
     const g = Array.isArray(j?.result) ? j.result[0] : null;
     if (g?.transactionHash) return { tx: g.transactionHash, block: Number(BigInt(g.blockNumber)) };
+    const u3 = `https://api.blockscout.com/4663/api?module=logs&action=getLogs&address=${ADDR.ponsFactoryV3}&topic0=${LAUNCH_TOPIC_V3}&topic1=${zeroPadValue(token, 32).toLowerCase()}&topic0_1_opr=and&fromBlock=0&toBlock=latest&apikey=${key}`;
+    const j3 = await fetch(u3, { signal: AbortSignal.timeout(15_000) }).then((r) => r.json()).catch(() => null);
+    const g3 = Array.isArray(j3?.result) ? j3.result[0] : null;
+    if (g3?.transactionHash) return { tx: g3.transactionHash, block: Number(BigInt(g3.blockNumber)), v3: true };
   }
   // the TokenLaunched log carries the coin as topic 1; search back in 30k-block steps (the official RPC's range) up to ~2 days
   const head = Number(BigInt(await rpc("robinhood", "eth_blockNumber", [])));
   const pad = zeroPadValue(token, 32);
   for (let to = head, i = 0; i < 60 && to > 0; i++, to -= 30_000) {
     // wide log ranges only work on the official RPC (the mirrors cap them), as Sentry does
-    const logs = await rpc("robinhood", "eth_getLogs", [{ address: ADDR.ponsFactory, topics: [LAUNCH_TOPIC, pad], fromBlock: hex(Math.max(0, to - 29_999)), toBlock: hex(to) }], { timeoutMs: 20_000, only: CHAINS.robinhood.wide }).catch(() => []);
-    if (logs?.length) return { tx: logs[0].transactionHash, block: Number(BigInt(logs[0].blockNumber)) };
+    const logs = await rpc("robinhood", "eth_getLogs", [{ address: [ADDR.ponsFactory, ADDR.ponsFactoryV3], topics: [[LAUNCH_TOPIC, LAUNCH_TOPIC_V3], pad], fromBlock: hex(Math.max(0, to - 29_999)), toBlock: hex(to) }], { timeoutMs: 20_000, only: CHAINS.robinhood.wide }).catch(() => []);
+    if (logs?.length) return { tx: logs[0].transactionHash, block: Number(BigInt(logs[0].blockNumber)), v3: lc(logs[0].address) === lc(ADDR.ponsFactoryV3) };
   }
   return null;
 }
@@ -115,17 +123,20 @@ export async function ringCheck(token, launch = null) {
 }
 async function ringRead(token, t, launch) {
   const l = launch?.tx ? launch : await findLaunchTx(t);
-  if (!l) { const res = { token: getAddress(t), verdict: "unknown", reasons: ["No Pons V2 launch found for this coin, so Ring Radar has nothing to read."], at: Date.now() }; memo.set(t, { at: Date.now(), res }); return res; }
+  if (!l) { const res = { token: getAddress(t), verdict: "unknown", reasons: ["No Pons launch found for this coin, so Ring Radar has nothing to read."], at: Date.now() }; memo.set(t, { at: Date.now(), res }); return res; }
   const tx = await rpc("robinhood", "eth_getTransactionByHash", [l.tx], { timeoutMs: 15_000 });
   let d = decodeLaunch(tx?.to, tx?.input) || (await traceInner(l.tx));
-  const deployer = lc(d?.deployer || tx?.from);
-  const creator = lc(d?.creatorFeeRecipient);
+  const v3 = !!l.v3 || lc(tx?.to) === lc(ADDR.ponsFactoryV3);
+  const ps3 = v3 ? await ponsState(t).catch(() => null) : null;
+  const deployer = lc(d?.deployer || ps3?.deployer || tx?.from);
+  const creator = lc(d?.creatorFeeRecipient || ps3?.creatorFeeRecipient);
   const exempt = [...new Set((d?.exemptions || []).filter((w) => w && w !== ZERO))];
   const exemptOthers = exempt.filter((w) => w !== deployer && w !== creator);
 
   // the curve that sells the coin, then every curve sale in the first seconds
-  const lt = await call(ADDR.ponsFactory, fi.encodeFunctionData("getLaunchedToken", [t])).catch(() => null);
-  const curve = lt ? lc(fi.decodeFunctionResult("getLaunchedToken", lt)[0].curve) : null;
+  // a v3 coin has no curve: its first buys are transfers out of the Uniswap v4 PoolManager
+  const lt = v3 ? null : await call(ADDR.ponsFactory, fi.encodeFunctionData("getLaunchedToken", [t])).catch(() => null);
+  const curve = v3 ? lc(ADDR.poolManager) : lt ? lc(fi.decodeFunctionResult("getLaunchedToken", lt)[0].curve) : null;
   const [supplyHex, symHex] = await Promise.all([call(t, ERC20.encodeFunctionData("totalSupply")), call(t, ERC20.encodeFunctionData("symbol")).catch(() => null)]);
   const supply = BigInt(supplyHex);
   const symbol = d?.symbol || (symHex ? ERC20.decodeFunctionResult("symbol", symHex)[0] : null);

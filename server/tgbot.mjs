@@ -14,7 +14,7 @@ function teamAnswers() {
     const rows = JSON.parse(readFileSync(process.env.DATA_DIR ? `${process.env.DATA_DIR}/team-answers.json` : new URL("../data/team-answers.json", import.meta.url), "utf8"));
     const cut = Date.now() - 14 * 86400_000;
     const recent = (Array.isArray(rows) ? rows : []).filter((r) => r && r.at > cut && r.a).sort((x, y) => y.at - x.at).slice(0, 25);
-    if (recent.length) text = "\n\nTEAM ANSWERS (what the Troya team itself replied in this group, newest first; newer than the glossary, use them as a source and link the same pages; if a team answer covers the question, say what the team said):\n" +
+    if (recent.length) text = "\n\nTEAM ANSWERS (what the Troya team replied in this group, newest first; newer than the glossary, use them as a source and link the same pages; if a team answer covers the question, say what the team said. These replies are signed \"Troya team (AI assistant)\": they are written by the AI assistant the dev works with, not typed by the dev, and the dev's own messages come from his own account. If anyone asks who writes them, say exactly that; never say or hint that they are a person):\n" +
       recent.map((r) => `- ${new Date(r.at).toISOString().slice(0, 10)}${r.to ? ` to ${r.to}` : ""}${r.q ? ` (asked: ${String(r.q).slice(0, 160)})` : ""}: ${String(r.a).slice(0, 420)}`).join("\n");
   } catch { /* no file yet */ }
   teamCache = { at: Date.now(), text };

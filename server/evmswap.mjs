@@ -40,10 +40,10 @@ export const POPULAR = {
 };
 // Signing opens per chain after that chain's own real-money test. Both passed on 16 Nov 2026: Arbitrum (0.008 ETH → ARB and
 // back: txs 0x5cdd4942…, 0x70f35f6c…, 0xd82d36eb…) and Base (0.001 ETH → AERO and back: 0x8d06b5f7…, 0x5753629f…, 0x5af72722…).
-// EVM_LIVE_CHAINS=arbitrum,base sets the list; EVM_LIVE=0 closes all. Quotes and the Gate work either way. BNB Chain (bsc) joins
+// EVM_LIVE_CHAINS=arbitrum,base,bsc sets the list (bsc opened 2 Dec 2026 by the owner, after on-chain simulations both ways); EVM_LIVE=0 closes all. Quotes and the Gate work either way. BNB Chain (bsc) joins
 // the list after its own real-money test; until then its quotes and Gate run and building the swap answers EVM_TESTING.
 export const EVM_LIVE = process.env.EVM_LIVE !== "0";
-const LIVE_CHAINS = new Set(String(process.env.EVM_LIVE_CHAINS || "arbitrum,base").split(",").map((x) => x.trim()).filter(Boolean));
+const LIVE_CHAINS = new Set(String(process.env.EVM_LIVE_CHAINS || "arbitrum,base,bsc").split(",").map((x) => x.trim()).filter(Boolean));
 export const evmLive = (chain) => EVM_LIVE && LIVE_CHAINS.has(chain);
 // the team's own test wallets can build on a chain that is not live yet, so its real-money test can be run from the Swap page
 // before the chain opens to everyone (BNB Chain, 1 Dec 2026). EVM_TEST_WALLETS replaces the list.

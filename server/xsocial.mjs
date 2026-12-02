@@ -153,7 +153,8 @@ function login(req, res, purpose, back) {
   for (const [k, v] of pending) if (v.exp < Date.now()) pending.delete(k);
   // media.write: team posts can carry an image (18 Nov); the bot is reconnected once to grant it
   // tweet.moderate.write + mute.write (23 Nov): a repeat promo pitch is hidden from our threads and its account muted
-  const scope = purpose === "bot" ? "tweet.read tweet.write users.read media.write tweet.moderate.write mute.write offline.access" : "tweet.read users.read";
+  // like.write (2 Dec 2026): the owner asked for likes on members' posts; X answered 403 until the bot is reconnected once
+  const scope = purpose === "bot" ? "tweet.read tweet.write users.read media.write tweet.moderate.write mute.write like.write offline.access" : "tweet.read users.read";
   const q = new URLSearchParams({ response_type: "code", client_id: process.env.X_CLIENT_ID, redirect_uri: REDIRECT, scope, state, code_challenge: b64u(createHash("sha256").update(verifier).digest()), code_challenge_method: "S256" });
   return redirect(res, `https://x.com/i/oauth2/authorize?${q}`);
 }
@@ -569,6 +570,27 @@ export async function postTweet(text, { mediaIds = [], replyTo = null } = {}) {
   const id = p?.data?.id || p?.id || null;      // X accepted it (xApi throws otherwise), even when no id comes back
   await store.update("x-log.json", [], (l) => [...l, { id: id || "post", at: Date.now(), author: "(team post)", text: "", status: "posted", reply: String(text), replyId: id, manual: true, ...(replyTo ? { replyTo: String(replyTo) } : {}) }].slice(-300));
   return id;
+}
+// the team removing one of Troya's own posts, and reposting or liking a member's post (owner, 2 Dec 2026: "hapus balasan
+// bucksonchain", "gas dukung extachee"). Only ever run from tools/ops after the owner says so in chat.
+export async function deletePost(id) {
+  const bot = await botTokens();
+  if (!bot?.access) throw new Error("Troya is not connected to X.");
+  const p = await xApi(`/2/tweets/${encodeURIComponent(String(id))}`, { token: bot.access, method: "DELETE" });
+  await store.update("x-log.json", [], (l) => l.map((e) => (String(e.replyId || "") === String(id) ? { ...e, deletedAt: Date.now() } : e)));
+  return !!p?.data?.deleted;
+}
+export async function repost(id) {
+  const bot = await botTokens();
+  if (!bot?.access || !bot.id) throw new Error("Troya is not connected to X.");
+  const p = await xApi(`/2/users/${bot.id}/retweets`, { token: bot.access, method: "POST", body: { tweet_id: String(id) } });
+  return !!p?.data?.retweeted;
+}
+export async function likePost(id) {
+  const bot = await botTokens();
+  if (!bot?.access || !bot.id) throw new Error("Troya is not connected to X.");
+  const p = await xApi(`/2/users/${bot.id}/likes`, { token: bot.access, method: "POST", body: { tweet_id: String(id) } });
+  return !!p?.data?.liked;
 }
 // /raid in Telegram: Troya's own latest posts (no replies, no reposts), one read every 10 minutes at most; the raid board
 // passes a longer maxAgeMs (30 min), so it reuses the memo instead of reading X again

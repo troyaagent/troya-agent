@@ -117,8 +117,10 @@ export async function mount(view, { parts, ask }) {
   const curveBadge = h("span", { class: "badge-s" });
   const paintBadge = () => {
     if (!pons) return;
+    // a Pons v3 coin (2 Dec 2026) never had a curve: it trades in its locked Uniswap pool from launch
     curveBadge.className = `badge-s ${pons.graduated ? "blue" : ""}`;
-    curveBadge.textContent = pons.graduated ? "Graduated" : `Curve ${pons.progressPct != null ? pons.progressPct.toFixed(1) : "?"}%`;
+    curveBadge.textContent = pons.instant ? "Pons v3 · locked pool" : pons.graduated ? "Graduated" : `Curve ${pons.progressPct != null ? pons.progressPct.toFixed(1) : "?"}%`;
+    if (pons.instant) curveBadge.title = "Pons v3: no bonding curve. The coin launched straight into a Uniswap v4 pool with its liquidity locked.";
   };
   paintBadge();
 

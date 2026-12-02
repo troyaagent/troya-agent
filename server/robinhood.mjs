@@ -267,7 +267,9 @@ function csKeep(opts) {
   for (const m of stack.matchAll(/[\\/]server[\\/]([\w.-]+)\.mjs/g)) if (CS_KEEP.has(m[1])) return true;
   return false;
 }
-const csSave = (opts) => CS_SAVER && laneOf(opts) === "bg" && !csKeep(opts);
+// a read marked cheap (a person's dev-side read, devlinks.mjs) keeps the user lane's place in the official RPC's queue but asks
+// the free nodes before Chainstack, like the background (2 Dec 2026: on the plain user lane it took ~3,300 Chainstack calls in 10 min)
+const csSave = (opts) => CS_SAVER && (laneOf(opts) === "bg" || requestLane.getStore()?.cheap === true) && !csKeep(opts);
 const hostOf = (u) => { try { return new URL(u).host; } catch { return ""; } };
 async function forward(chain, payload, { noRetry = false, timeoutMs = Number(process.env.RPC_TIMEOUT_MS) || 9000, only, ...opts } = {}) {
   let lastErr;

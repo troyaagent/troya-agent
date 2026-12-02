@@ -73,6 +73,29 @@ async function local(path, body) {
   return j;
 }
 const troyaOf = async (a) => BigInt(await provider.call({ to: TROYA, data: TOK.encodeFunctionData("balanceOf", [a]) }));
+// what a buy brought, from its own receipt: the $TROYA Transfer logs to the creator wallet in that transaction. A balance
+// read right after the receipt can come from a node a block behind and say nothing arrived (2 Dec 2026, 21:15 UTC: the
+// buyback 0xff435f7b brought 133,498 $TROYA and the burn was skipped as "The buyback brought no $TROYA").
+const T_TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+function boughtIn(rc, to) {
+  let n = 0n;
+  for (const l of rc?.logs || []) {
+    if (lc(l.address) !== lc(TROYA) || l.topics?.[0] !== T_TRANSFER || l.topics.length !== 3) continue;
+    if (lc("0x" + l.topics[2].slice(26)) === lc(to)) n += BigInt(l.data);
+  }
+  return n;
+}
+async function gotFrom(b, before, who = CREATOR) {
+  const fromLogs = boughtIn(b.rc, who);
+  if (fromLogs > 0n) return fromLogs;
+  // no receipt logs to read: the balance, read again a few times while the node catches up
+  for (let i = 0; i < 4; i++) {
+    const d = (await troyaOf(who)) - before;
+    if (d > 0n) return d;
+    await new Promise((r) => setTimeout(r, 2500));
+  }
+  return 0n;
+}
 function fullRangeL(sqrtPX96, ts, eth, troya) {
   const Q = 2n ** 96n, lo = Math.ceil(-887272 / ts) * ts, hi = Math.floor(887272 / ts) * ts;
   const sq = (t) => BigInt(Math.floor(Math.pow(1.0001, t / 2) * 2 ** 96));
@@ -136,7 +159,7 @@ async function cycle(reason = "schedule") {
     const before = await troyaOf(CREATOR);
     const b = await send(w, built, log, "buyback");
     await recordStep({ cycle: id, step: "buyback", hash: b.hash }).catch(() => {});
-    const got = (await troyaOf(CREATOR)) - before;
+    const got = await gotFrom(b, before);
     if (got <= 0n) throw new Error("The buyback brought no $TROYA.");
     const burnAmt = share >= 1 ? got : (got * BigInt(Math.round(burnEth / buyEth * 1e6))) / 1000000n;
     const lpTroya = got - burnAmt;
@@ -216,7 +239,7 @@ async function campaignTick() {
     const before = await troyaOf(CREATOR);
     const b = await send(w, built, log, "buyback");
     await recordStep({ cycle: id, step: "buyback", hash: b.hash }).catch(() => {});
-    const got = (await troyaOf(CREATOR)) - before;
+    const got = await gotFrom(b, before);
     if (got <= 0n) throw new Error("The buy brought no $TROYA.");
     const bu = await send(w, { to: TROYA, data: TOK.encodeFunctionData("burn", [got]), value: 0 }, log, "burn");
     await recordStep({ cycle: id, step: "burn", hash: bu.hash }).catch(() => {});
@@ -361,7 +384,7 @@ export async function buybackAndBurn(ethAmt, { id = `split${Date.now()}` } = {})
     const b = await send(w, built, log, "buyback");
     await recordStep({ cycle: id, step: "buyback", hash: b.hash }).catch(() => {});
     try {
-      const got = (await troyaOf(CREATOR)) - before;
+      const got = await gotFrom(b, before);
       if (got <= 0n) throw new Error("The buyback brought no $TROYA.");
       const bu = await send(w, { to: TROYA, data: TOK.encodeFunctionData("burn", [got]), value: 0 }, log, "burn");
       await recordStep({ cycle: id, step: "burn", hash: bu.hash }).catch(() => {});
@@ -402,7 +425,7 @@ export async function addLockedLiquidity(ethTotal, { id = `liq${Date.now()}`, si
     const b = await send(w, built, log, "liq-buy");
     buyHash = b.hash;
     await recordStep({ cycle: id, step: "liq-buy", hash: b.hash }).catch(() => {});
-    const got = (await troyaOf(ME)) - before;
+    const got = await gotFrom(b, before, ME);
     if (got <= 0n) throw new Error("The buy brought no $TROYA.");
     // 2 approvals for the position manager, through Permit2 (only $TROYA, only the position manager)
     const ethWei = parseEther(ethLp.toFixed(18));

@@ -208,7 +208,8 @@ const handled = new Set();           // post ids answered by this process: the s
 const FIELDS = { "tweet.fields": "author_id,conversation_id,created_at,referenced_tweets,lang,attachments,entities", expansions: "author_id,attachments.media_keys", "user.fields": "username,name", "media.fields": "url,type" };
 
 /** One mention of @Troyaagent, from the stream or the poll → the log entry (or null when it is not ours to answer). */
-const HELP_Q = /\b(launch|wallet|agent|token|coin|ticker|tax|buy|sell|fee|claim|bridge|eth|how|where|why|what|help|error|fail)\b|ローンチ|ウォレット|トークン|エージェント|購入|売却|どこ|どう|なぜ|cara|bagaimana|dimana|kenapa|gagal|dompet/i;
+// explain / gate / stake ... (2 Dec 2026: lynx_evo's "Explain about gate" on X hit the 6-a-day cap; a feature question is help)
+const HELP_Q = /\b(launch|wallet|agent|token|coin|ticker|tax|buy|sell|fee|claim|bridge|eth|how|where|why|what|help|error|fail|explain|gate|check|stak(?:e|ing)|swap|burn|index|vault|trident|passport)\b|ローンチ|ウォレット|トークン|エージェント|購入|売却|どこ|どう|なぜ|cara|bagaimana|dimana|kenapa|gagal|dompet/i;
 // "let's connect", "let us talk about working together", collab and promo pitches under our posts: not answered on X
 // (owner, 18 Nov); a pitch that also carries a complaint or a question about Troya still gets its answer
 const PITCH = /\b(?:let'?s|lets|let\s+us)\s+(?:connect|talk|chat|collab(?:orate)?|work|partner|discuss|link\s+up)\b|\bwork(?:ing)?\s+together\b|\bcollab(?:oration|orate|s)?\b|\bpartnership\b|\bpromot(?:e|ion|ing)\b|\b(?:dm|inbox|pm)\s+(?:me|us)\b|\bcheck\s+(?:your|my)\s+dms?\b|\bconnect\s+with\s+(?:you|us)\b|\bopen\s+to\s+(?:collab|work|partner)|\breferr?ed[_\s]?by\b|\breferral\s+(?:code|link)\b|\bref(?:erral)?\s+code\b|\bpost_listing\b|\bget\s+(?:you\s+)?listed\b|\blisting\s+is\s+(?:still\s+)?ready\b/i;

@@ -509,6 +509,10 @@ const greeted = new Map();   // "chat:user" → last greeted back; "chat:greet" 
 // member for 12 hours unless they tag it, and the owner is told at once so a person answers
 const NO_BOT = /\b(?:tired of (?:the |this |a )?bots?|bots? (?:speaking|talking|answering)|(?:don'?t|do not|dont) want (?:any |the |this |an? )?(?:ai|bots?|agent)|want (?:the |a |real )*(?:dev|developer|human|team)\b|speak (?:to us )?as a human|stop (?:the |this )?bot|no more bots?|enough (?:of )?(?:the )?bots?|not (?:the |a |this )?bot)\b/i;
 const quietFor = new Map();  // "chat:user" → until when the bot stays quiet to them
+// a message that opens by talking to the dev ("Dev what are you doing right now", Roq, 2 Dec 2026, an hour after ndicholah
+// asked for the dev): the bot does not answer for the dev; the owner gets it on Telegram (once per member every 3 hours)
+const DEV_CALL = /^\s*(?:(?:hey|hi|yo|ok|pls|please|bro)\s+)?@?(?:dev|devs|developer|team)\b(?!\s*(?:wallet|sold|dumped|left|is\s+(?:selling|dumping)))/i;
+const devAlerted = new Map();
 function wantsAnswer(m, me) {
   if (m.from?.is_bot) return false;
   // a screenshot posted alone in the Ideas & Bugs topic (1 Dec 2026: TSUdefi's went unanswered and unfiled): the AI looks at it
@@ -531,6 +535,15 @@ function wantsAnswer(m, me) {
     return false;
   }
   if ((quietFor.get(qk) || 0) > Date.now() && !mention) return false;
+  if (DEV_CALL.test(text) && !mention && !(me?.id && m.reply_to_message?.from?.id === me.id)) {
+    if (Date.now() - (devAlerted.get(qk) || 0) > 3 * 3600_000) {
+      devAlerted.set(qk, Date.now());
+      const esc = (x) => String(x || "").replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]));
+      const who = m.from?.username ? `@${m.from.username}` : m.from?.first_name || "a member";
+      import("./infrawatch.mjs").then((x) => x.tellOwner(`A member is asking the dev directly in the group.\n\n${esc(who)}: "${esc(text.slice(0, 300))}"\n\nThe bot left it for you.`)).catch(() => {});
+    }
+    return false;
+  }
   if (mention || (me?.id && m.reply_to_message?.from?.id === me.id)) return true;
   // a reply to another member is their conversation; a reply to one's own message (a question under one's own screenshot,
   // 1 Dec 2026) is still a question to the group

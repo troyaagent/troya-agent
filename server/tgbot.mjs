@@ -535,7 +535,10 @@ function wantsAnswer(m, me) {
     return false;
   }
   if ((quietFor.get(qk) || 0) > Date.now() && !mention) return false;
-  if (DEV_CALL.test(text) && !mention && !(me?.id && m.reply_to_message?.from?.id === me.id)) {
+  // a reply to the dev's own post (the owner writes as the anonymous group admin, 2 Dec 2026) is a conversation with the dev:
+  // the bot never answers it for him, the owner gets it on Telegram
+  const toDev = m.reply_to_message && (m.reply_to_message.from?.username === "GroupAnonymousBot" || (m.reply_to_message.sender_chat && m.reply_to_message.sender_chat.id === m.chat.id));
+  if ((DEV_CALL.test(text) || toDev) && !mention && !(me?.id && m.reply_to_message?.from?.id === me.id)) {
     if (Date.now() - (devAlerted.get(qk) || 0) > 3 * 3600_000) {
       devAlerted.set(qk, Date.now());
       const esc = (x) => String(x || "").replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]));

@@ -584,6 +584,9 @@ const TG_TOOLS = [
   ["gate_verdict", "A coin's current Troya Gate verdict (passed, passed with notes, blocked, not testable yet) with its reason and the time of the check: the verdict the Gate badge and the Troya Launches shields show, re-checked at most every 10 minutes. Faster than token_check, which gives the bytecode flags.", { address: { type: "string" } }, ["address"]],
   ["troya_stats", "Troya's public usage numbers (troya.codes/stats): Telegram members, X followers, holders, wallets that used Troya (all time and last 7 days), Agent Wallets, trades executed, coins launched, playbooks, paid Gate calls, Sentry checks and passes, Arena trades, $TROYA burned, real-money tests on /verify, and AI agents on Troya (the agents block: Arena AI traders, Agent Wallets, registry agents and their graded calls, outside agents that paid for a Gate check, Gate checks sold on ACP and over x402, passports read); report each kind separately, never add them into one number. Team and test wallets are left out.", {}],
   ["troya_feature", "What a Troya feature is, where it lives (its link) and whether it can move money, from the in-app Guide; its status when it is being built or opt-in (staking, community chat in the app, the Passed strip, WalletConnect, Permit2 one-approval sells); and its roadmap line when the roadmap names it.", { query: { type: "string", description: "The feature or question, e.g. 'is staking live' or 'Watchfire'" } }, ["query"]],
+  // a transaction hash people paste (2 Dec 2026: TSUdefi posted the hash of his own airdrop to 50 wallets and the bot could
+  // only say "my tools can't open a transaction")
+  ["tx_lookup", "Read one Robinhood Chain transaction by its hash (0x + 64 hex): success or failure, from, to, time, ETH sent, and its token transfers grouped by token (count, distinct senders and receivers, total amount), with burns to the zero or dead address flagged. Read-only.", { hash: { type: "string" } }, ["hash"]],
 ].map(([name, description, properties, required = []]) => ({ type: "function", function: { name, description, parameters: { type: "object", properties, required } } }));
 
 async function tgExec(name, a = {}) {
@@ -624,6 +627,37 @@ async function tgExec(name, a = {}) {
     const r = await (await import("./badge.mjs")).badgeResult(addr);
     return { token: addr, symbol: r.symbol || null, verdict: { passed: "passed", caution: "passed with notes", failed: "blocked", untested: "not testable yet" }[r.verdict] || "unavailable", answer: r.answer || null, reason: r.reason || null,
       checkedAt: r.checkedAt ? new Date(r.checkedAt).toISOString().slice(0, 16) + " UTC" : null, page: `troya.codes/agent#/gate/${addr}`, note: "A snapshot of a simulation, never a safe stamp; a coin can change after a check." };
+  }
+  if (name === "tx_lookup") {
+    const hash = (String(a.hash || "").match(/0x[0-9a-fA-F]{64}/) || [])[0];
+    if (!hash) return { error: "Give a transaction hash: 0x followed by 64 hex characters." };
+    const rh = await import("./robinhood.mjs");
+    const [tx, rc] = await Promise.all([rh.rpc("robinhood", "eth_getTransactionByHash", [hash]).catch(() => null), rh.rpc("robinhood", "eth_getTransactionReceipt", [hash]).catch(() => null)]);
+    if (!tx && !rc) return { found: false, hash, note: "No such transaction on Robinhood Chain (or it is still pending). It may be on another chain.", explorer: `robinhoodchain.blockscout.com/tx/${hash}` };
+    if (!rc) return { found: true, pending: true, hash, from: tx.from, to: tx.to, explorer: `robinhoodchain.blockscout.com/tx/${hash}` };
+    const block = await rh.rpc("robinhood", "eth_getBlockByNumber", [rc.blockNumber, false]).catch(() => null);
+    const T = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+    const BURN = new Set(["0x0000000000000000000000000000000000000000", "0x000000000000000000000000000000000000dead"]);
+    const topicAddr = (t) => "0x" + String(t || "").slice(-40).toLowerCase();
+    const groups = new Map();
+    for (const l of rc.logs || []) {
+      if (l.topics?.[0] !== T || l.topics.length !== 3) continue;          // ERC-20 Transfer only (ERC-721 has 4 topics)
+      const k = l.address.toLowerCase();
+      const g = groups.get(k) || { token: l.address, count: 0, from: new Set(), to: new Set(), raw: 0n, burnedRaw: 0n };
+      const to = topicAddr(l.topics[2]), v = BigInt(l.data && l.data !== "0x" ? l.data : "0x0");
+      g.count++; g.from.add(topicAddr(l.topics[1])); g.to.add(to); g.raw += v; if (BURN.has(to)) g.burnedRaw += v;
+      groups.set(k, g);
+    }
+    const ca = siteCa().toLowerCase();
+    const fmt = (raw, dec) => { const n = Number(raw) / 10 ** dec; return n >= 1 ? +n.toFixed(4) : +n.toPrecision(4); };
+    const transfers = await Promise.all([...groups.values()].slice(0, 6).map(async (g) => {
+      const m = await rh.tokenMeta(g.token).catch(() => ({ symbol: "?", decimals: 18 }));
+      return { token: g.token, symbol: String(m.symbol).replace(/[<>]/g, "").slice(0, 20), isTroya: !!ca && g.token.toLowerCase() === ca, transfers: g.count, senders: g.from.size, receivers: g.to.size,
+        total: fmt(g.raw, m.decimals), ...(g.burnedRaw > 0n ? { burned: fmt(g.burnedRaw, m.decimals) } : {}) };
+    }));
+    return { found: true, hash, success: rc.status === "0x1", from: rc.from, to: rc.to, time: block?.timestamp ? new Date(parseInt(block.timestamp, 16) * 1000).toISOString().slice(0, 16) + " UTC" : null,
+      ethSent: tx?.value ? fmt(BigInt(tx.value), 18) : 0, transfers, moreTokens: Math.max(0, groups.size - 6), explorer: `robinhoodchain.blockscout.com/tx/${hash}`,
+      note: "What the chain shows, read just now. Who sent it and why is for the sender to say; a transfer is not a team action unless it comes from a Troya wallet." };
   }
   if (name === "troya_stats") {
     const st = await localJson("/api/stats");

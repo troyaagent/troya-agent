@@ -47,7 +47,11 @@ function roadmap(html, { brief = false } = {}) {
       const label = st ? strip(st[4]) : "";
       const status = !label ? "LIVE" : /^live\b/i.test(label) ? `LIVE${label.slice(4)}` : `LIVE, ${label.toLowerCase()}${st[2] === "wait" && st[3] ? ` (${strip(st[3])})` : ""}`;
       const desc = strip((m[4] || "").replace(st?.[0] || "", ""));
-      return brief || !desc ? `${m[2]} ${name}: ${status}` : `${m[2]} ${name}: ${status} (${cut(desc, 110)})`;
+      // the phase's own page from its Open link (2 Dec 2026: asked to explain Proteus, the bot pointed at the roadmap
+      // instead of troya.codes/agent#/proteus)
+      const href = (m[3].match(/<a class="rm-open" href="([^"]+)"/) || [])[1];
+      const at = href && href.startsWith("/") ? ` [troya.codes${href}]` : "";
+      return brief || !desc ? `${m[2]} ${name}: ${status}${at}` : `${m[2]} ${name}: ${status}${at} (${cut(desc, 110)})`;
     });
     const status = chip === "live" ? "shipped" : /\blive\b/i.test(chipText) ? `${chipText}: every phase running, real-money tests and switches next` : chip === "build" ? "in build" : chip || "status not shown";
     out.push(`${num} ${title} [${status}]: ${phases.join("; ")}`);

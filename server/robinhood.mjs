@@ -54,6 +54,12 @@ export const ADDR = {
   // Pons Family
   ponsFactory: "0x7eD598BcEf8bd9Edd8C97A195C6d13f40801EC7e",
   ponsHook: "0xE5e702641Ea86F4ae6cC3cDaeD2B886f976Be044",
+  // Pons v3 (live 1 Dec 2026, 17:04 UTC): no curve, every coin starts in a Uniswap v4 pool with its liquidity locked. The
+  // factory answers getLaunchedToken() with the same tuple (curve zero, phase 2); a coin's hook is read with hookOf().
+  ponsFactoryV3: "0x134216dE473810945cD63d6c874e7a5c42E64ced",
+  ponsHookV3: "0xB496109611aAFb4F4B3792fff19F7bc80e5D65Cc",
+  ponsEscrowV3: "0xBb7CfC31ce0f041D8C63C6A21d8C1076e29EE95C",
+  ponsLockerV3: "0xa147624fD91Da5586ED01506ddF598888e7a4631",
 };
 for (const k of Object.keys(ADDR)) ADDR[k] = getAddress(ADDR[k].toLowerCase());
 const ZERO = ZeroAddress;
@@ -247,6 +253,20 @@ const RESTS_A_WHILE = /free plan|upgrade to (a )?paid/i;
 // Chainstack saver (owner, 30 Nov 2026): the Growth plan's 20M Request Units ran out on 29 Nov, ten days into the period,
 // and extra usage is billed per million, so background work no longer starts on the paid node. RPC_CS_SAVER=0 turns it off.
 const CS_SAVER = process.env.RPC_CS_SAVER !== "0";
+// Modules whose reads decide a verdict or move money keep Chainstack first even in the background (2 Dec 2026): on the
+// slower free nodes a read that runs out of time comes back empty, and a dev-side read of $HEY then took a public Uniswap
+// adapter for a private contract and tied 231 wallets to the dev instead of 5. RPC_CS_KEEP replaces the list.
+const CS_KEEP = new Set((process.env.RPC_CS_KEEP || "devlinks,clusters,check,assay,heel,heelhunt,ringradar,sentry,seal,story,aegis,trident,scylla,stake,prizes,feesplit,payouts,tribute,exitpromise").split(",").map((x) => x.trim()).filter(Boolean));
+function csKeep(opts) {
+  if (opts?.module && CS_KEEP.has(String(opts.module))) return true;
+  const lim = Error.stackTraceLimit;
+  Error.stackTraceLimit = 50;
+  const stack = String(new Error().stack || "");
+  Error.stackTraceLimit = lim;
+  for (const m of stack.matchAll(/[\\/]server[\\/]([\w.-]+)\.mjs/g)) if (CS_KEEP.has(m[1])) return true;
+  return false;
+}
+const csSave = (opts) => CS_SAVER && laneOf(opts) === "bg" && !csKeep(opts);
 const hostOf = (u) => { try { return new URL(u).host; } catch { return ""; } };
 async function forward(chain, payload, { noRetry = false, timeoutMs = Number(process.env.RPC_TIMEOUT_MS) || 9000, only, ...opts } = {}) {
   let lastErr;
@@ -255,7 +275,7 @@ async function forward(chain, payload, { noRetry = false, timeoutMs = Number(pro
   // background work (scans, bots, timers) asks the free nodes first and the paid Chainstack node last, so the paid Request
   // Units go to people's reads (swap, Gate, checks, balances) and background work only lands there when every free node
   // failed or was busy. A call pinned to Chainstack by name keeps it.
-  if (CS_SAVER && !(only && isPaidNode(hostOf(only))) && laneOf(opts) === "bg") urls = [...urls.filter((u) => !isPaidNode(hostOf(u))), ...urls.filter((u) => isPaidNode(hostOf(u)))];
+  if (!(only && isPaidNode(hostOf(only))) && csSave(opts)) urls = [...urls.filter((u) => !isPaidNode(hostOf(u))), ...urls.filter((u) => isPaidNode(hostOf(u)))];
   for (const [i, url] of urls.entries()) {
     // a pinned call moves on only when its node is out of quota or its own queue here is full (busy)
     if (only && i > 0 && !resting(only) && !lastErr?.quota && !lastErr?.busy) break;
@@ -288,7 +308,7 @@ export async function rpc(chain, method, params = [], opts = {}) {
       const { only, ...rest } = opts;
       // background reads (Chainstack saver): the named wide RPC first, whole range in one call as before 20 Nov; the
       // 9,000-block pieces below only when it fails, and those ask the free nodes before Chainstack
-      if (CS_SAVER && laneOf(opts) === "bg") {
+      if (csSave(opts)) {
         try {
           const r = await forward(chain, { jsonrpc: "2.0", id: 1, method, params }, opts);
           if (!r?.error) return r?.result;
@@ -354,6 +374,7 @@ export const iface = {
     "function getLaunchConfig(uint256 id) view returns (tuple(uint256 supply,uint256 curveFeeBps,uint256 phantomQuote,uint256 graduationThreshold,uint24 poolFee,int24 tickSpacing,bool enabled))",
     "function maxCreatorTaxBps() view returns (uint256)", "function snipeTaxStartBps() view returns (uint256)", "function snipeTaxSeconds() view returns (uint256)",
     "function previewLaunchEconomics(uint256 launchConfigId,address pairToken) view returns (bytes32)",
+    "function hookOf(address token) view returns (address)",
     `function launchToken(${TOKEN_PARAMS} params,uint256 launchConfigId,address pairToken,address[] snipeTaxExemptions) payable returns (address token,address curve)`,
   ]),
   ponsCurve: new Interface([
@@ -461,14 +482,34 @@ const pub = (m) => ({ address: m.address, symbol: m.symbol, name: m.name, decima
 /* ------------------------------------------------------------------ */
 
 const ponsCache = new Map(); // lower(token) → { at, v }
-/** ponsState(token, account?) → null when the token is not a Pons v2 launch; otherwise curve + fee state. */
+/** ponsState(token, account?) → null when the token is not a Pons launch (v2 or v3); otherwise curve + fee state.
+ *  A Pons v3 coin (version: 3, instant: true) has no curve: it trades in its Uniswap v4 pool from the first block, so it reads
+ *  as graduated for pricing and routing, with no raised amount and no threshold (it never had a curve to fill). */
 export async function ponsState(token, account = ZERO) {
   const t = addr(token, "token address");
   const key = `${lower(t)}:${lower(account)}`;
   const hit = ponsCache.get(key);
   if (hit && Date.now() - hit.at < 8_000) return hit.v;
-  const [lt] = await readMany([C(ADDR.ponsFactory, iface.ponsFactory, "getLaunchedToken", [t])]);
+  const [lt, lt3] = await readMany([C(ADDR.ponsFactory, iface.ponsFactory, "getLaunchedToken", [t]), C(ADDR.ponsFactoryV3, iface.ponsFactory, "getLaunchedToken", [t])]);
   const w = lt?.[0];
+  if ((!w || !w.exists) && lt3?.[0]?.exists) {
+    const w3 = lt3[0], pair = getAddress(w3.pairToken);
+    const [hk] = await readMany([C(ADDR.ponsFactoryV3, iface.ponsFactory, "hookOf", [t])]);
+    const hook = hk?.[0] && hk[0] !== ZERO ? getAddress(hk[0]) : ADDR.ponsHookV3;
+    const pairMeta = pair === ZERO ? NATIVE : await tokenMeta(pair).catch(() => ({ address: pair, symbol: "?", decimals: 18 }));
+    const s = {
+      token: t, curve: ZERO, pair, pairSymbol: pairMeta.symbol, pairDecimals: pairMeta.decimals, graduated: true, phase: Number(w3.phase), version: 3, instant: true, hook,
+      quoteReserve: 0n, tokenReserve: 0n, feeBps: 100n, taxBps: BigInt(w3.creatorTaxBps), sellable: 0n, realQuote: 0n, threshold: 0n, snipeBps: 0n,
+      poolFee: Number(w3.poolFee), tickSpacing: Number(w3.tickSpacing), creatorFeeRecipient: getAddress(w3.creatorFeeRecipient), deployer: getAddress(w3.deployer),
+    };
+    const [c0, c1] = lower(t) < lower(pair) ? [t, pair] : [pair, t];
+    s.v4Key = { c0: getAddress(c0), c1: getAddress(c1), fee: s.poolFee, ts: s.tickSpacing, hooks: hook };
+    s.poolId = poolIdOf(s.v4Key);
+    addV4Key(s.poolId, { ...s.v4Key, liq: 1e6 });
+    ponsCache.set(key, { at: Date.now(), v: s });
+    if (ponsCache.size > 3000) ponsCache.delete(ponsCache.keys().next().value);
+    return s;
+  }
   if (!w || !w.exists) { ponsCache.set(key, { at: Date.now(), v: null }); return null; }
   const curve = getAddress(w.curve), pair = getAddress(w.pairToken);
   const r = await readMany([
@@ -500,11 +541,11 @@ export function ponsPublic(s) {
   const pd = s.pairDecimals;
   const priceInPair = !s.graduated && s.tokenReserve > 0n ? Number(fmt(s.quoteReserve, pd)) / Number(fmt(s.tokenReserve, 18)) : null;
   return {
-    token: s.token, curve: s.curve, graduated: s.graduated, phase: s.phase, poolId: s.poolId || null,
+    token: s.token, curve: s.curve, graduated: s.graduated, phase: s.phase, poolId: s.poolId || null, version: s.version || 2, instant: !!s.instant,
     pair: { address: s.pair === ZERO ? "native" : s.pair, symbol: s.pairSymbol, decimals: pd },
     priceInPair, raised: Number(fmt(s.realQuote, pd)), threshold: Number(fmt(s.threshold, pd)),
-    progressPct: s.graduated ? 100 : s.threshold > 0n ? Math.min(100, Number((s.realQuote * 10000n) / s.threshold) / 100) : null,
-    fees: { curveBps: Number(s.feeBps), creatorTaxBps: Number(s.taxBps), snipeTaxBps: Number(s.snipeBps) },
+    progressPct: s.instant ? null : s.graduated ? 100 : s.threshold > 0n ? Math.min(100, Number((s.realQuote * 10000n) / s.threshold) / 100) : null,
+    fees: s.instant ? { hookBps: Number(s.feeBps), creatorTaxBps: Number(s.taxBps), snipeTaxBps: 0 } : { curveBps: Number(s.feeBps), creatorTaxBps: Number(s.taxBps), snipeTaxBps: Number(s.snipeBps) },
     creatorFeeRecipient: s.creatorFeeRecipient, deployer: s.deployer, ponsUrl: PONS_SITE + lower(s.token),
   };
 }
@@ -558,7 +599,7 @@ function guessKey(p) {
   if (lower(p.b) === lower(ADDR.weth)) opts.push([p.a, ZERO]);
   for (const [x, y] of opts) {
     const [c0, c1] = lower(x) < lower(y) ? [x, y] : [y, x];
-    const tries = [...STD.map(([fee, ts]) => [fee, ts, ZERO]), [0, 200, ADDR.ponsHook]];
+    const tries = [...STD.map(([fee, ts]) => [fee, ts, ZERO]), [0, 200, ADDR.ponsHook], [0, 200, ADDR.ponsHookV3]];
     for (const [fee, ts, hooks] of tries) {
       const k = { c0: getAddress(lower(c0)), c1: getAddress(lower(c1)), fee, ts, hooks };
       if (lower(poolIdOf(k)) === lower(p.id)) return k;
@@ -673,7 +714,7 @@ const routeLabel = (c) => (c.venue === "v3"
   : "Uniswap v4 · " + [symOf(c.hops[0].from), ...c.hops.map((h) => symOf(h.to))].join(" → "));
 const hopsView = (c) => (c.venue === "v3"
   ? c.hops.map((h) => ({ from: symOf(h.a), to: symOf(h.b), feePct: h.fee / 10000 }))
-  : c.hops.map((h) => ({ from: symOf(h.from), to: symOf(h.to), feePct: h.key.fee >= 0x800000 ? null : h.key.fee / 10000, hooks: h.key.hooks !== ZERO ? h.key.hooks : null, pons: lower(h.key.hooks) === lower(ADDR.ponsHook) })));
+  : c.hops.map((h) => ({ from: symOf(h.from), to: symOf(h.to), feePct: h.key.fee >= 0x800000 ? null : h.key.fee / 10000, hooks: h.key.hooks !== ZERO ? h.key.hooks : null, pons: lower(h.key.hooks) === lower(ADDR.ponsHook) || lower(h.key.hooks) === lower(ADDR.ponsHookV3) })));
 
 async function routerQuote(tin, tout, amountIn, hubs = []) {
   const cands = await candidates(tin, tout, hubs);
@@ -1216,7 +1257,14 @@ export async function sellCheck({ token, amountRaw, to = "ETH", _recheck = true 
     if (ps.realQuote < 10n ** 12n || maxTok <= 0n) return { ok: false, unknown: true, thin: true, reason: "The curve holds no buyers' ETH right now (no buys yet, or every buyer sold), so there is nothing to test a sell against." };
     if (amt > (maxTok * 9n) / 10n) { amt = (maxTok * 9n) / 10n; partial = true; }
   }
-  const q = await quoteSwap({ tokenIn: t, tokenOut: to, amountInRaw: amt.toString(), slippageBps: 5000, from: SIM_WALLET, _sim: true });
+  let q;
+  try { q = await quoteSwap({ tokenIn: t, tokenOut: to, amountInRaw: amt.toString(), slippageBps: 5000, from: SIM_WALLET, _sim: true }); }
+  catch (e) {
+    // a Pons v3 coin starts with only its own tokens in its pool: until someone buys, there is no ETH in it to pay a seller,
+    // so every sell reverts. That is the empty-curve case of v2, not a coin you cannot sell (2 Dec 2026, Jellykit 0x3ca2)
+    if (ps?.instant && (e?.extra?.code === "NO_ROUTE" || e?.code === "NO_ROUTE")) return { ok: false, unknown: true, thin: true, reason: "The pool holds no buyers' ETH yet (a Pons v3 coin starts with only its own tokens in the pool, and nobody has bought it, or every buyer sold), so there is nothing to test a sell against." };
+    throw e;
+  }
   const b = await buildSwapTx({ from: SIM_WALLET, _quote: q, minOutRaw: "0", _sim: true });
   const diff = {};
   const balKeys = await touchedKeys(t, iface.erc20.encodeFunctionData("balanceOf", [SIM_WALLET]));

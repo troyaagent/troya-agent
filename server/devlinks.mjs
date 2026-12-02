@@ -33,12 +33,16 @@ const big = (h) => { try { return BigInt(h && h !== "0x" ? h : 0); } catch { ret
 const at = (t) => "0x" + String(t).slice(26).toLowerCase();
 // venues: where coins are bought and sold. A coin's curve and pools are added per coin, and so are the relays (contracts
 // that pass the coin between a wallet and a venue in one transaction, like a trading bot's router)
-const PUBLIC = new Set([ADDR.poolManager, ADDR.universalRouter, ADDR.swapRouter02, ADDR.permit2, ADDR.ponsFactory, ADDR.ponsHook, LAUNCH_AND_BUY,
+const PUBLIC = new Set([ADDR.poolManager, ADDR.universalRouter, ADDR.swapRouter02, ADDR.permit2, ADDR.ponsFactory, ADDR.ponsHook, ADDR.ponsFactoryV3, ADDR.ponsHookV3, ADDR.ponsEscrowV3, ADDR.ponsLockerV3, LAUNCH_AND_BUY,
   "0x204faca1764b154221e35c0d20abb3c525710498", "0x6131b5fae19ea4f9d964eac0408e4408b66337b5",                     // Uniswap, KyberSwap routers
   "0x73991a25c818bf1f1128deaab1492d45638de0d3", "0x58daec3116aae6d93017baaea7749052e8a04fa7"].map(lc));             // Uniswap v3 / v4 position managers
 const HUB_TXS = 3000;          // a wallet with more transactions than this (exchange, bot operator, launcher) links nobody by paying them
 const SMALL_TXS = 300;         // a funder this small links every wallet it paid; up to HUB_TXS, only those paid within a day of the dev
 const PUBLIC_TXS = 50_000;     // a contract this busy is a public app: wallets trading through it in one block are a herd
+// ...or one that moved tokens this often: an aggregator adapter is called from inside a router, so it shows few transactions
+// of its own (2 Dec 2026: UniversalUniswapV4Adapter, 17 transactions and 8.75M token transfers, read as "a private contract"
+// tied 175 ordinary $HEY buyers to the dev)
+const PUBLIC_TRANSFERS = 100_000;
 const OWN_TXS = 2_000;         // a router this small is someone's own contract: every wallet trading through it is a cluster
 const FLOW_TOP = 150, FLOW_PEERS = 8;   // the Cluster map's wallet cards: the largest balances followed, counterparties kept per side
                                // (bot apps and bundler services seen on Robinhood Chain have 8,000 to 50,000,000 transactions)
@@ -123,7 +127,7 @@ async function infoOf(a) {
   if (h && Date.now() - h.at < (h.txs == null ? 120_000 : 6 * 3600_000)) return h;   // a failed read is tried again after 2 minutes
   const [c, d] = await Promise.all([bs(`/addresses/${a}/counters`).catch(() => null), codes.has(a) ? null : bs(`/addresses/${a}`).catch(() => null)]);
   if (d) codes.set(a, !!d.is_contract);
-  const v = { txs: c ? Number(c.transactions_count || 0) : null, contract: codes.get(a) ?? null, at: Date.now() };
+  const v = { txs: c ? Number(c.transactions_count || 0) : null, transfers: c ? Number(c.token_transfers_count || 0) : null, contract: codes.get(a) ?? null, at: Date.now() };
   info.set(a, v);
   if (info.size > 5000) info.delete(info.keys().next().value);
   return v;
@@ -449,7 +453,7 @@ async function facts(token, { deep = true, toBlock = null } = {}) {
   for (const c of [...new Set([...contracts, ...F.routers])].slice(0, 10)) {
     const pub = PUBLIC.has(c) || c === curve || F.pools.includes(c);
     const inf = pub || !bsOn ? { txs: null } : await infoOf(c).catch(() => ({ txs: null }));
-    F.via[c] = { txs: inf.txs, public: pub || (inf.txs != null && inf.txs >= PUBLIC_TXS), unknown: !pub && inf.txs == null };
+    F.via[c] = { txs: inf.txs, public: pub || (inf.txs != null && inf.txs >= PUBLIC_TXS) || (inf.transfers != null && inf.transfers >= PUBLIC_TRANSFERS), unknown: !pub && inf.txs == null };
   }
 
   // deep: the first funder of those wallets, and how busy the funders that paid two or more of them are

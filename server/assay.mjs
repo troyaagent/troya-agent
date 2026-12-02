@@ -14,7 +14,7 @@ const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
 const at = (t) => "0x" + String(t).slice(26).toLowerCase();
 const KNOWN = {
   [lc(ADDR.poolManager)]: "Uniswap v4 pool manager", [lc(ADDR.universalRouter)]: "Uniswap router", [lc(ADDR.swapRouter02)]: "Uniswap router",
-  [lc(ADDR.permit2)]: "Permit2", [lc(ADDR.ponsFactory)]: "Pons factory", [lc(ADDR.ponsHook)]: "Pons hook",
+  [lc(ADDR.permit2)]: "Permit2", [lc(ADDR.ponsFactory)]: "Pons factory", [lc(ADDR.ponsHook)]: "Pons hook", [lc(ADDR.ponsFactoryV3)]: "Pons v3 factory", [lc(ADDR.ponsHookV3)]: "Pons v3 hook", [lc(ADDR.ponsEscrowV3)]: "Pons v3 fee escrow", [lc(ADDR.ponsLockerV3)]: "Pons v3 locker",
   "0x204faca1764b154221e35c0d20abb3c525710498": "Uniswap router", "0x6131b5fae19ea4f9d964eac0408e4408b66337b5": "KyberSwap router",
   [ZERO]: "zero address", [DEAD]: "dead address",
 };
@@ -342,7 +342,7 @@ async function measure(token, { deep = true } = {}) {
   for (const sh of funding?.shared || []) if (sh.withDev) for (const w of sh.wallets) linkedToDev.add(w);
   for (const c of fanClusters) if (c.dev) { linkedToDev.add(c.source); for (const [w] of [...bal.entries()].filter(([a]) => fan.get(c.source)?.has(a))) linkedToDev.add(w); }
   const cnames = await contractNames(holderContracts.map(([a]) => a)).catch(() => new Map());
-  const launchInfra = new Set([curve, lc(ADDR.ponsFactory), lc(ADDR.ponsHook)].filter(Boolean));
+  const launchInfra = new Set([curve, lc(ADDR.ponsFactory), lc(ADDR.ponsHook), lc(ADDR.ponsFactoryV3), lc(ADDR.ponsHookV3), lc(ADDR.ponsLockerV3)].filter(Boolean));
   const contractsRead = holderContracts.map(([a, v]) => {
     const m = inflow.get(a) || new Map();
     const total = [...m.values()].reduce((s2, x) => s2 + x, 0n);

@@ -64,7 +64,7 @@ export function padOfDex(id = "") {
 }
 // venues Troya can build a swap for: Pons curves and Uniswap v3 / v4 (graduated Pons pools are v4 with the Pons hook), and every
 // other Robinhood Chain venue through the KyberSwap fallback (robinhood.mjs asks Kyber when its own route finds nothing)
-const ROUTABLE = (dex) => /^(pons-v2|pons-v2-dex|pons-dot-family|uniswap-v3-robinhood|uniswap-v4-robinhood)$/.test(dex) || (KYBER_ON && !!dex);
+const ROUTABLE = (dex) => /^(pons-v2|pons-v2-dex|pons-v3|pons-v3-dex|pons-dot-family|uniswap-v3-robinhood|uniswap-v4-robinhood)$/.test(dex) || (KYBER_ON && !!dex);
 
 /* ---------------- fetch + cache ---------------- */
 async function getJson(url, { timeout = 12000, method = "GET", body, headers = {} } = {}) {

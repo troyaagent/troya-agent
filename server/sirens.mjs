@@ -54,7 +54,7 @@ const T_LIQ = [keccakId("Mint(address,address,int24,int24,uint128,uint256,uint25
   keccakId("Collect(address,address,int24,int24,uint128,uint128)")];
 const T_V4LIQ = keccakId("ModifyLiquidity(bytes32,address,int24,int24,int256,bytes32)");
 // routers and position managers: never a trader (the wallet behind them is)
-const ROUTERS = new Set([ADDR.universalRouter, ADDR.swapRouter02, ADDR.permit2, ADDR.ponsFactory, ADDR.ponsHook].map(lc).concat([
+const ROUTERS = new Set([ADDR.universalRouter, ADDR.swapRouter02, ADDR.permit2, ADDR.ponsFactory, ADDR.ponsHook, ADDR.ponsFactoryV3, ADDR.ponsHookV3].map(lc).concat([
   "0x204faca1764b154221e35c0d20abb3c525710498", "0x6131b5fae19ea4f9d964eac0408e4408b66337b5", "0xe33e9e479df8802cb0866d5d05258bec4cf62948",
   "0x73991a25c818bf1f1128deaab1492d45638de0d3", "0x58daec3116aae6d93017baaea7749052e8a04fa7", "0xd3afeb2a57f70ef218aa82451c51b2fb0416ac9e"]));
 const LIGHTER = "https://api.rh.lighter.xyz", USDG_ASSET = 3;

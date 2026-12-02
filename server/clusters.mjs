@@ -49,7 +49,7 @@ const plural = (n, w, ws = w + "s") => `${n} ${n === 1 ? w : ws}`;
 const STAKE = lc(process.env.STAKE_CONTRACT || "0x1C867c13BD950a90aB75158C1C45061837aa02d2");
 const KNOWN = {
   [lc(ADDR.poolManager)]: ["pool", "Uniswap: PoolManager"], [lc(ADDR.universalRouter)]: ["contract", "Uniswap: router"], [lc(ADDR.swapRouter02)]: ["contract", "Uniswap: router"],
-  [lc(ADDR.permit2)]: ["contract", "Uniswap: Permit2"], [lc(ADDR.ponsFactory)]: ["contract", "Pons: factory"], [lc(ADDR.ponsHook)]: ["contract", "Pons: hook"],
+  [lc(ADDR.permit2)]: ["contract", "Uniswap: Permit2"], [lc(ADDR.ponsFactory)]: ["contract", "Pons: factory"], [lc(ADDR.ponsHook)]: ["contract", "Pons: hook"], [lc(ADDR.ponsFactoryV3)]: ["contract", "Pons v3: factory"], [lc(ADDR.ponsHookV3)]: ["contract", "Pons v3: hook"], [lc(ADDR.ponsEscrowV3)]: ["contract", "Pons v3: fee escrow"], [lc(ADDR.ponsLockerV3)]: ["contract", "Pons v3: locker"],
   "0x267444d099b10fb5ed7c3cc7b7c767adca574952": ["locker", "Pons: launch locker"], "0xe33e9e479df8802cb0866d5d05258bec4cf62948": ["contract", "Pons: launch and buy"],
   "0x204faca1764b154221e35c0d20abb3c525710498": ["contract", "Uniswap: router"], "0x6131b5fae19ea4f9d964eac0408e4408b66337b5": ["contract", "KyberSwap: router"],
   "0x73991a25c818bf1f1128deaab1492d45638de0d3": ["contract", "Uniswap: v3 positions"], "0x58daec3116aae6d93017baaea7749052e8a04fa7": ["contract", "Uniswap: v4 positions"],

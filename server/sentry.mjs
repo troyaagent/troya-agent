@@ -103,6 +103,8 @@ export function verdict(g) {
 
 // real money behind the coin: graduated, at least MIN_POST ETH raised on an ETH curve, or (a pool) 0.5 ETH of depth
 function moneyIn(r, minEth) {
+  // a Pons v3 coin reads as graduated from its first block (it has no curve): real money is judged on its pool's depth
+  if (r.pons?.instant) return (r.checks || []).find((c) => c.key === "depth")?.status === "pass";
   if (r.pons) {
     if (r.pons.graduated) return true;
     const ethPair = r.pons.pair?.address === "native" || /^W?ETH$/i.test(r.pons.pair?.symbol || "");

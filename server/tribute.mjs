@@ -63,7 +63,7 @@ const HR = new Interface([
 const EV = Object.fromEntries(["Synced", "BonusDeposited", "IncomeRecognized", "Dropped", "Forwarded"].map((n) => [n, HR.getEvent(n).topicHash]));
 const DOOR_KIND = ["Hookr pool core", "Hookr pool family", "fee NFT", "Uniswap v4 positions", "outside door", "Uniswap v3 positions", "revenue token shares"];
 // money from these is trading: Uniswap, Pons, KyberSwap, and Hookr's hook, cores, claims, recapture, lanes, leg collectors, routers
-const VENUES = new Set([ADDR.poolManager, ADDR.universalRouter, ADDR.swapRouter02, ADDR.permit2, ADDR.ponsFactory, ADDR.ponsHook].map(lc).concat([
+const VENUES = new Set([ADDR.poolManager, ADDR.universalRouter, ADDR.swapRouter02, ADDR.permit2, ADDR.ponsFactory, ADDR.ponsHook, ADDR.ponsFactoryV3, ADDR.ponsHookV3].map(lc).concat([
   "0x204faca1764b154221e35c0d20abb3c525710498", "0x6131b5fae19ea4f9d964eac0408e4408b66337b5", "0xe33e9e479df8802cb0866d5d05258bec4cf62948",
   "0xd3afeb2a57f70ef218aa82451c51b2fb0416ac9e",   // PonsV2FeeEscrow: pays Pons creator fees in the coin's pair token
   "0x73991a25c818bf1f1128deaab1492d45638de0d3", "0x58daec3116aae6d93017baaea7749052e8a04fa7",

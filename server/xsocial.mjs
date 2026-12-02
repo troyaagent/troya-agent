@@ -72,11 +72,18 @@ async function postGuard(body) {
   guardChain = run.catch(() => {});
   return run;
 }
-async function xApi(path, { token, method = "GET", body } = {}) {
-  if (method === "POST" && path === "/2/tweets") await postGuard(body);
+async function xApi(path, { token, method = "GET", body, retried = false } = {}) {
+  if (method === "POST" && path === "/2/tweets" && !retried) await postGuard(body);
   const r = await fetch(API + path, { method, headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15000) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
+    // a bot token that ran out while the reply was being written (2 Dec 2026: a poll took the token, spent minutes on a
+    // Troya Check, then posted with it and X said 401): refresh once and send the same call again (the post guard
+    // already let this text through, so the retry skips it)
+    if (r.status === 401 && !retried && botAccess.has(token)) {
+      const fresh = await botTokens({ stale: token }).catch(() => null);
+      if (fresh?.access && fresh.access !== token) return xApi(path, { token: fresh.access, method, body, retried: true });
+    }
     const msg = `X answered ${r.status}: ${j?.detail || j?.title || j?.errors?.[0]?.message || "error"}`;
     // a locked account: stop trying for 30 minutes instead of knocking on every mention (each try is one more
     // "unusual" event on an account X is already watching)
@@ -106,15 +113,30 @@ async function loadKey() {
 }
 const seal = (obj) => { const iv = randomBytes(12), c = createCipheriv("aes-256-gcm", key, iv); const ct = Buffer.concat([c.update(JSON.stringify(obj), "utf8"), c.final()]); return { iv: iv.toString("hex"), tag: c.getAuthTag().toString("hex"), ct: ct.toString("hex") }; };
 const unseal = (e) => { const d = createDecipheriv("aes-256-gcm", key, Buffer.from(e.iv, "hex")); d.setAuthTag(Buffer.from(e.tag, "hex")); return JSON.parse(Buffer.concat([d.update(Buffer.from(e.ct, "hex")), d.final()]).toString("utf8")); };
-async function botTokens() {
+// the bot's access tokens seen lately: a 401 on one of these is an expired bot token, never a member's sign-in token
+const botAccess = new Set();
+let refreshing = null;
+// { stale }: the access token X just refused, refreshed even when its clock says it has time left. One refresh at a
+// time: X hands out a new refresh token each time, so two at once would leave one holding a used refresh token.
+async function botTokens({ stale = null } = {}) {
   const b = await store.readJson("x-bot.json", null);
   if (!b?.enc) return null;
   let t = unseal(b.enc);
-  if (t.exp - Date.now() < 120_000 && t.refresh) {
-    const j = await tokenCall({ grant_type: "refresh_token", refresh_token: t.refresh, client_id: process.env.X_CLIENT_ID });
-    t = { ...t, access: j.access_token, refresh: j.refresh_token || t.refresh, scope: j.scope || t.scope || null, exp: Date.now() + (j.expires_in || 7200) * 1000 };
-    await store.writeJson("x-bot.json", { ...b, enc: seal(t), refreshedAt: Date.now() });
+  const due = (x) => !!x.refresh && (x.exp - Date.now() < 120_000 || (!!stale && x.access === stale));
+  if (due(t)) {
+    refreshing ||= (async () => {
+      const b2 = await store.readJson("x-bot.json", null);
+      let t2 = unseal(b2.enc);
+      if (!due(t2)) return t2;                    // another call refreshed it meanwhile
+      const j = await tokenCall({ grant_type: "refresh_token", refresh_token: t2.refresh, client_id: process.env.X_CLIENT_ID });
+      t2 = { ...t2, access: j.access_token, refresh: j.refresh_token || t2.refresh, scope: j.scope || t2.scope || null, exp: Date.now() + (j.expires_in || 7200) * 1000 };
+      await store.writeJson("x-bot.json", { ...b2, enc: seal(t2), refreshedAt: Date.now() });
+      return t2;
+    })().finally(() => { refreshing = null; });
+    t = await refreshing;
   }
+  botAccess.add(t.access);
+  if (botAccess.size > 20) botAccess.delete(botAccess.values().next().value);
   return t;
 }
 

@@ -20,6 +20,7 @@
 //                               day), 15 min (3 days), 1 h after
 import { getAddress, isAddress, zeroPadValue } from "ethers";
 import { rpc, ADDR, CHAINS, ponsState } from "./robinhood.mjs";
+import { requestLane } from "./api.mjs";
 
 const T_TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const ZERO = "0x0000000000000000000000000000000000000000", DEAD = "0x000000000000000000000000000000000000dead";
@@ -722,7 +723,11 @@ export async function devLinks(token, { deep = true, waitMs = 30_000, fresh = fa
   if (!fresh && hit && Date.now() - hit.at < hit.ttl && (hit.res.coverage?.deep || !deep)) return hit.res;
   const key = `${t}:${deep ? 1 : 0}`;
   if (!inflight.has(key)) {
-    inflight.set(key, slot(() => compute(t, deep), bg).then((res) => {
+    // a person's read (the Gate, a check, the cluster map) stays on the user lane until it ends: a first read of an old coin
+    // runs for minutes, and after the request's first minute its wide log reads fell into the official RPC's background
+    // queue behind Sentry and the market (2 Dec 2026: $HEY's dev side still "reading" after 20 minutes)
+    const run = bg ? () => compute(t, deep) : () => requestLane.run({ at: Date.now() + 10 * 60_000 }, () => compute(t, deep));
+    inflight.set(key, slot(run, bg).then((res) => {
       memo.set(t, { at: Date.now(), res, ttl: ttlOf(res) });
       if (memo.size > 600) memo.delete(memo.keys().next().value);
       // a fail is sealed once per coin every 6 hours (V7 F35 receipts)

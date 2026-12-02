@@ -114,6 +114,11 @@ async function launches(wallet) {
       const r = await fetch(`${base}?${q}`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20_000) }).then((x) => x.json());
       if (Array.isArray(r?.result)) v = r.result.map((l) => ({ token: "0x" + String(l.topics?.[1] || "").slice(26), block: Number(BigInt(l.blockNumber)), dev: w, tx: l.transactionHash }));
       else if (/no records/i.test(r?.message || "")) v = [];
+      // Pons v3 launches (2 Dec 2026): the v3 factory, deployer in topic 2
+      const q3 = new URLSearchParams({ module: "logs", action: "getLogs", address: "0x134216dE473810945cD63d6c874e7a5c42E64ced", fromBlock: "0", toBlock: "latest",
+        topic0: "0x842c5bda411a0e2bd89d5c6ff6127908991b5ace838b8ffea29341800846f331", topic2: "0x" + "0".repeat(24) + w.slice(2), topic0_2_opr: "and", page: "1", offset: "1000" });
+      const r3 = await fetch(`${base}?${q3}`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20_000) }).then((x) => x.json()).catch(() => null);
+      if (Array.isArray(r3?.result) && v) v = v.concat(r3.result.map((l) => ({ token: "0x" + String(l.topics?.[1] || "").slice(26), block: Number(BigInt(l.blockNumber)), dev: w, tx: l.transactionHash, v3: true })));
     } catch { /* unknown: said nothing */ }
   }
   if (v) launchMemo.set(w, { at: Date.now(), v });

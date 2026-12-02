@@ -15,6 +15,10 @@ const FACTORY = "0x7ed598bcef8bd9edd8c97a195c6d13f40801ec7e";
 const T_LAUNCH = "0x8d4aad4953d0ca700d468f3753aa14432d1b35b43ec6409f051fb6aa43a89607";
 const T_TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const FIRST_LAUNCH = 27_000_000;   // the first Pons launch is at block 27,027,321
+// Pons v3 (2 Dec 2026): its own factory and TokenLaunchedInstant, with the deployer in topic 2 (topic 3 in v2)
+const FACTORY_V3 = "0x134216de473810945cd63d6c874e7a5c42e64ced";
+const T_LAUNCH_V3 = "0x842c5bda411a0e2bd89d5c6ff6127908991b5ace838b8ffea29341800846f331";
+const FIRST_LAUNCH_V3 = 127_500_000;   // the first v3 launch is at block 127,500,126
 const SPAN = 9_900_000;            // the official RPC answers eth_getLogs over at most 10,000,000 blocks
 const HOUR = 34_000, DAY = 820_000; // Robinhood Chain makes about 9.5 blocks a second
 export const BLOCKS = { HOUR, DAY };   // V9 F47 Heel reads the same windows
@@ -48,6 +52,10 @@ export async function launchesOf(wallet) {   // throws when the chain cannot be 
     for (let from = FIRST_LAUNCH; from <= h; from += SPAN) {
       const logs = await rpc("eth_getLogs", [{ address: FACTORY, topics: [T_LAUNCH, null, null, pad(wallet)], fromBlock: hex(from), toBlock: hex(Math.min(h, from + SPAN - 1)) }]);
       for (const l of logs || []) out.push({ token: "0x" + l.topics[1].slice(26), block: Number(l.blockNumber), dev: lc(wallet), tx: l.transactionHash });
+    }
+    for (let from = FIRST_LAUNCH_V3; from <= h; from += SPAN) {
+      const logs = await rpc("eth_getLogs", [{ address: FACTORY_V3, topics: [T_LAUNCH_V3, null, pad(wallet)], fromBlock: hex(from), toBlock: hex(Math.min(h, from + SPAN - 1)) }]);
+      for (const l of logs || []) out.push({ token: "0x" + l.topics[1].slice(26), block: Number(l.blockNumber), dev: lc(wallet), tx: l.transactionHash, v3: true });
     }
     return out;
   });

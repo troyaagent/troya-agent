@@ -23,6 +23,8 @@ import { addV4Key } from "./robinhood.mjs";
 import { newLaunchPools, LAUNCHPADS, indexRow, dsTokenPairs, getEthUsd } from "./market.mjs";
 
 const LAUNCH_TOPIC = "0x8d4aad4953d0ca700d468f3753aa14432d1b35b43ec6409f051fb6aa43a89607";
+// Pons v3 (2 Dec 2026): TokenLaunchedInstant on the v3 factory, the coin in topic 1 as in v2
+const LAUNCH_TOPIC_V3 = "0x842c5bda411a0e2bd89d5c6ff6127908991b5ace838b8ffea29341800846f331";
 const MODE = process.env.SENTRY || "";
 const CHANNEL = process.env.SENTRY_CHANNEL || "@troyasentry";
 const RECAP_CHAT = process.env.SENTRY_RECAP_CHAT || "@troyaagent";
@@ -464,7 +466,7 @@ async function scan(s) {
   if (head - from > MAX_GAP) from = head - CATCHUP;                     // after downtime: don't flood the channel with stale launches
   while (from <= head) {
     const to = Math.min(head, from + MAX_RANGE - 1);
-    const logs = await scanLogs({ address: ADDR.ponsFactory, topics: [LAUNCH_TOPIC], fromBlock: "0x" + from.toString(16), toBlock: "0x" + to.toString(16) });
+    const logs = await scanLogs({ address: [ADDR.ponsFactory, ADDR.ponsFactoryV3], topics: [[LAUNCH_TOPIC, LAUNCH_TOPIC_V3]], fromBlock: "0x" + from.toString(16), toBlock: "0x" + to.toString(16) });
     for (const l of logs || []) {
       const token = "0x" + l.topics[1].slice(26);
       if (s.seen[token]) continue;

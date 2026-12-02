@@ -37,7 +37,12 @@ const devMemo = new Map();
 async function launchesOf(deployer) {
   const k = lc(deployer), hit = devMemo.get(k);
   if (hit && Date.now() - hit.at < 6 * 3600e3) return hit.v;
-  const v = await logs(`address=${ADDR.ponsFactory}&topic0=${LAUNCH}&topic3=${pad(deployer)}&topic0_3_opr=and`);
+  // Pons v3 launches (2 Dec 2026) live on the v3 factory, deployer in topic 2
+  const [v2, v3] = await Promise.all([
+    logs(`address=${ADDR.ponsFactory}&topic0=${LAUNCH}&topic3=${pad(deployer)}&topic0_3_opr=and`),
+    logs(`address=${ADDR.ponsFactoryV3}&topic0=0x842c5bda411a0e2bd89d5c6ff6127908991b5ace838b8ffea29341800846f331&topic2=${pad(deployer)}&topic0_2_opr=and`),
+  ]);
+  const v = v2 || v3 ? [...(v2 || []), ...(v3 || [])] : null;
   if (v) { devMemo.set(k, { at: Date.now(), v }); if (devMemo.size > 2000) devMemo.delete(devMemo.keys().next().value); }
   return v;
 }

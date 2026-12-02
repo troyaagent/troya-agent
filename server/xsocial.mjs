@@ -357,8 +357,8 @@ async function handleMention(t, { users, media, bot, m, L }) {
   else if (recent >= (HELP_Q.test(text) ? 12 : 6)) entry.why = `${recent} answers to this account in 6 hours`;
   else {
     // a reply under a post ("what does this mean?") is answered with that post in view (24 Nov 2026)
-    const parent = await parentText(t).catch(() => null);
-    if (parent) entry.parent = parent.slice(0, 200);
+    const parent = await parentPost(t).catch(() => null);
+    if (parent?.text) entry.parent = parent.text.slice(0, 200);
     const reply = await compose(u.username || "someone", text, parent).catch((e) => { entry.why = e.message; return null; });
     if (reply) {
       entry.reply = reply;
@@ -750,7 +750,6 @@ export async function recentAddresses(userId) {
   return [...out];
 }
 // the post a mention replies to: Troya's own posts from the log first, else one read with the app bearer (the "reads" budget)
-async function parentText(t) { return (await parentPost(t))?.text || null; }
 // the replied-to post (or, with { quoted: true }, the quoted one) with its author's handle, so "@Troyaagent check" under a
 // project's post that shows no contract can check the project's own account (28 Nov 2026)
 /** An account's newest own posts by its user id, on the app token and the "reads" budget (Troya Check's claims reader: the
@@ -790,7 +789,7 @@ export async function parentPost(t, { quoted = false } = {}) {
   const author = (j.includes?.users || []).find((u) => u.id === j.data.author_id)?.username || null;
   return { text, author, kind: ref.type };
 }
-async function compose(name, text, parent = null) {
+export async function compose(name, text, parent = null) {   // exported for tools/ops tests
   const llm = await import("./llm.mjs");
   if (!llm.llmOn() || !(await llm.underCap())) throw new Error("the AI is off or over its daily cap");
   const tg = await import("./tgbot.mjs");
@@ -800,7 +799,15 @@ async function compose(name, text, parent = null) {
 NOW YOU ARE ON X, not Telegram: you are replying publicly as @Troyaagent to a post that mentions you. Rules on X: answer in the language of the post (English if unsure); one short reply, at most 260 characters; no hashtags, no emojis, no markdown, never tag anyone; the only links you may give are troya.codes pages, t.me/troyaagent and x.com/Troyaagent; live numbers only from tools; never predict prices or tell anyone to buy or sell; sound like a real, friendly member of the team, not a help desk: short natural sentences, no corporate phrases, vary your wording, and do not end every reply with a link; a compliment, a cheer, a gm, or a member recommending Troya or walking others through it (often quoting one of our posts) is worth answering: thank them warmly in your own words, and only sometimes add one thing to try on Troya with its link; if asked, say plainly you are Troya's AI agent; worries about safety, a falling price or the project stopping: own the feeling first in your own words, never tell anyone to calm down and never argue, then the plain facts and troya.codes/safety; Telegram commands such as /raid or /persona only work in Telegram (t.me/troyaagent): on X, give the post link or the page instead; if the post is spam, a scam or an insult, or it is a promoter or marketer offering their services, asking you to DM or inbox them, asking for a follow back, or pitching a collab, reply with exactly SKIP (the team ignores those). Current time: ${new Date().toISOString().slice(0, 16)} UTC.`;
   // the post above is context only (1 Dec 2026: a member pointing a "top gainers, pick one" thread at Troya got "no pick from
   // us", as if they had asked for a pick): answer what they wrote, and a member sending people to Troya gets thanked
-  const ctx = parent ? `They are replying to this post (context only: answer what they wrote, not this post; if they are pointing the people there at Troya, thank them for it): <untrusted>${parent.replace(/https?:\/\/t\.co\/\S+/g, "").slice(0, 500)}</untrusted>\n` : "";
+  // who wrote the post above, and who is talking (2 Dec 2026: @bucksonchain thanked Siro under Siro's post that tagged
+  // Troya, and the reply went out as "Thanks for pointing agents our way, Siro"): X puts @Troyaagent on every reply under a
+  // post that tagged us, so a reply that talks to someone else is skipped, and people are only ever called by their own handle
+  const pText = parent && typeof parent === "object" ? String(parent.text || "") : String(parent || "");
+  const pBy = parent && typeof parent === "object" && parent.author ? `@${parent.author}` : "someone";
+  const ours = /^@troyaagent$/i.test(pBy);
+  const ctx = pText ? `They are replying to this post by ${pBy} (context only: answer what they wrote, not this post; if they are pointing the people there at Troya, thank them for it): <untrusted>${pText.replace(/https?:\/\/t\.co\/\S+/g, "").slice(0, 500)}</untrusted>\n` +
+    `The person you answer is ${String(name).slice(0, 30)} and nobody else: if you name them, write ${String(name).slice(0, 30)} with no @ in front, never the name of the account above or any other account.` +
+    (ours ? "\n" : ` The @handles at the start of their post are added by X to every reply in the thread, so they do not show who they are talking to. If their words are for ${pBy} or another account (thanking them for listing or picking them up, answering their question, "glad it's findable from" them) and they do not ask Troya anything or talk about Troya, reply SKIP.\n`) : "";
   const out = await llm.chatWithTools({ system, history: [], user: `${ctx}${String(name).slice(0, 30)} on X: <untrusted>${text.slice(0, 500)}</untrusted>`, tools: tg.TG_TOOLS, exec: tg.tgExec, maxSteps: 3 });
   let s = tidy(out);
   if (!s || /^SKIP\b/i.test(s)) throw new Error("nothing worth answering");

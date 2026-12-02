@@ -211,7 +211,9 @@ const FIELDS = { "tweet.fields": "author_id,conversation_id,created_at,reference
 const HELP_Q = /\b(launch|wallet|agent|token|coin|ticker|tax|buy|sell|fee|claim|bridge|eth|how|where|why|what|help|error|fail)\b|ローンチ|ウォレット|トークン|エージェント|購入|売却|どこ|どう|なぜ|cara|bagaimana|dimana|kenapa|gagal|dompet/i;
 // "let's connect", "let us talk about working together", collab and promo pitches under our posts: not answered on X
 // (owner, 18 Nov); a pitch that also carries a complaint or a question about Troya still gets its answer
-const PITCH = /\b(?:let'?s|lets|let\s+us)\s+(?:connect|talk|chat|collab(?:orate)?|work|partner|discuss|link\s+up)\b|\bwork(?:ing)?\s+together\b|\bcollab(?:oration|orate|s)?\b|\bpartnership\b|\bpromot(?:e|ion|ing)\b|\b(?:dm|inbox|pm)\s+(?:me|us)\b|\bcheck\s+(?:your|my)\s+dms?\b|\bconnect\s+with\s+(?:you|us)\b|\bopen\s+to\s+(?:collab|work|partner)/i;
+const PITCH = /\b(?:let'?s|lets|let\s+us)\s+(?:connect|talk|chat|collab(?:orate)?|work|partner|discuss|link\s+up)\b|\bwork(?:ing)?\s+together\b|\bcollab(?:oration|orate|s)?\b|\bpartnership\b|\bpromot(?:e|ion|ing)\b|\b(?:dm|inbox|pm)\s+(?:me|us)\b|\bcheck\s+(?:your|my)\s+dms?\b|\bconnect\s+with\s+(?:you|us)\b|\bopen\s+to\s+(?:collab|work|partner)|\breferr?ed[_\s]?by\b|\breferral\s+(?:code|link)\b|\bref(?:erral)?\s+code\b|\bpost_listing\b|\bget\s+(?:you\s+)?listed\b|\blisting\s+is\s+(?:still\s+)?ready\b/i;
+// (2 Dec 2026: @WadeListsBots pushed "your Troya Gate listing is still ready, post it on hashn with referred_by: dripy" and got
+// a Troya Check reply; referral and listing pitches are ignored like the others)
 const ISSUE = /\b(?:fail(?:ed|s|ing)?|error|bug|broken|stuck|lost|missing|scam|rug|not\s+working|doesn'?t\s+work|can'?t|cannot|refund|how|why|where)\b/i;
 // promo, collab and DM pitches (owner, 23 Nov 2026: "warn them, and if they do it again remove it, we don't accept this"):
 // the first pitch from an account gets one public warning; a repeat is hidden from our thread and the account is muted

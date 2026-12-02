@@ -253,10 +253,11 @@ const RESTS_A_WHILE = /free plan|upgrade to (a )?paid/i;
 // Chainstack saver (owner, 30 Nov 2026): the Growth plan's 20M Request Units ran out on 29 Nov, ten days into the period,
 // and extra usage is billed per million, so background work no longer starts on the paid node. RPC_CS_SAVER=0 turns it off.
 const CS_SAVER = process.env.RPC_CS_SAVER !== "0";
-// Modules whose reads decide a verdict or move money keep Chainstack first even in the background (2 Dec 2026): on the
-// slower free nodes a read that runs out of time comes back empty, and a dev-side read of $HEY then took a public Uniswap
-// adapter for a private contract and tied 231 wallets to the dev instead of 5. RPC_CS_KEEP replaces the list.
-const CS_KEEP = new Set((process.env.RPC_CS_KEEP || "devlinks,clusters,check,assay,heel,heelhunt,ringradar,sentry,seal,story,aegis,trident,scylla,stake,prizes,feesplit,payouts,tribute,exitpromise").split(",").map((x) => x.trim()).filter(Boolean));
+// Modules that move money (stake payouts, weekly prizes, the fee split, refunds) keep Chainstack first even in the
+// background: a payout is never computed from a slow free node's read. Verdict modules (Ring Radar, The Assay, devlinks) were
+// on this list for an hour on 2 Dec 2026 and took Chainstack back to ~1M requests a day; the $HEY dev-side misread that put
+// them there was the devlinks adapter rule (fixed in devlinks.mjs), not the free nodes. RPC_CS_KEEP replaces the list.
+const CS_KEEP = new Set((process.env.RPC_CS_KEEP || "stake,prizes,feesplit,payouts,exitpromise").split(",").map((x) => x.trim()).filter(Boolean));
 function csKeep(opts) {
   if (opts?.module && CS_KEEP.has(String(opts.module))) return true;
   const lim = Error.stackTraceLimit;

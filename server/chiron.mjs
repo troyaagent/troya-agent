@@ -342,7 +342,7 @@ async function readSwaps(a) {
   const venueOf = (tok, cp) => {
     const curve = pons.get(tok)?.curve;
     for (const c of cp) {
-      if (curve && c.hash === curve) return "Pons curve";
+      if (curve && curve !== "0x0000000000000000000000000000000000000000" && c.hash === curve) return "Pons curve";
       if (c.hash === pm) return "Uniswap v4";
       if (/uniswapv3pool|v3 ?pool/i.test(c.name)) return "Uniswap v3";
     }
@@ -453,7 +453,7 @@ async function pxAt(info, block) {
   const raw = await A.rpc("robinhood", "eth_call", [{ to: A.multicall3, data }, "0x" + block.toString(16)], { timeoutMs: 12_000 });
   const [res] = A.iface.mc.decodeFunctionResult("aggregate3", raw);
   const dec = (i, ifc, fn) => { try { return res[i].success && res[i].returnData !== "0x" ? ifc.decodeFunctionResult(fn, res[i].returnData) : null; } catch { return null; } };
-  const grad = !!dec(1, CURVE, "graduated")?.[0];
+  const grad = !!info.v3 || !!dec(1, CURVE, "graduated")?.[0];   // a Pons v3 coin has no curve: always its pool (2 Dec 2026)
   if (!grad) { const rv = dec(0, CURVE, "getReserves"); return rv && rv[1] > 0n ? Number(rv[0]) / Number(rv[1]) : null; }
   const w = (() => { try { return res[2].success ? BigInt(PMI.decodeFunctionResult("extsload", res[2].returnData)[0]) : 0n; } catch { return 0n; } })();
   const sq = w & ((1n << 160n) - 1n);

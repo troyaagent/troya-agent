@@ -194,22 +194,25 @@ const ponsDue = (s) => !s || Date.now() - s.at > (s.none ? 6 * 3600_000 : s.grad
 async function ponsStatic(tokens) {
   const due = tokens.filter((t) => ponsDue(PONS.get(t))).slice(0, 300);
   if (!due.length) return;
-  const res = await multi(due.map((t) => ({ target: ADDR.ponsFactory, data: FACTORY.encodeFunctionData("getLaunchedToken", [t]) })));
+  // Pons v3 coins (2 Dec 2026) are on their own factory, which answers getLaunchedToken() with the same tuple
+  const [res, res3] = await Promise.all([ADDR.ponsFactory, ADDR.ponsFactoryV3].map((f) => multi(due.map((t) => ({ target: f, data: FACTORY.encodeFunctionData("getLaunchedToken", [t]) })))));
   const pairs = new Set();
+  const dec = (r) => { try { return r ? FACTORY.decodeFunctionResult("getLaunchedToken", r)[0] : null; } catch { return null; } };
   const got = due.map((t, i) => {
     if (res[i] === undefined) return null;   // not read: keep what was known
-    let w = null; try { w = res[i] ? FACTORY.decodeFunctionResult("getLaunchedToken", res[i])[0] : null; } catch {}
+    let w = dec(res[i]), v3 = false;
+    if (!w?.exists) { const w3 = dec(res3?.[i]); if (w3?.exists) { w = w3; v3 = true; } }
     if (!w?.exists) { PONS.set(t, { none: true, at: Date.now() }); return null; }
     const pair = lc(w.pairToken);
     if (pair !== ZERO) pairs.add(pair);
-    return [t, w, pair];
+    return [t, w, pair, v3];
   }).filter(Boolean);
   const pd = new Map([[ZERO, 18], [WETH, 18], [USDG, 6]]);
   await Promise.all([...pairs].filter((p) => !pd.has(p)).map(async (p) => { const m = await tokenMeta(p).catch(() => null); if (m) pd.set(p, Number(m.decimals ?? 18)); }));
-  for (const [t, w, pair] of got) {
+  for (const [t, w, pair, v3] of got) {
     const [c0, c1] = t < pair ? [t, pair] : [pair, t];
-    const poolId = keccak256(coder.encode(["address", "address", "uint24", "int24", "address"], [getAddress(c0), getAddress(c1), Number(w.poolFee), Number(w.tickSpacing), ADDR.ponsHook]));
-    PONS.set(t, { curve: lc(w.curve), pair, pd: pd.get(pair) ?? 18, poolId, tokenFirst: c0 === t, graduated: Number(w.phase) >= 2, at: Date.now() });
+    const poolId = keccak256(coder.encode(["address", "address", "uint24", "int24", "address"], [getAddress(c0), getAddress(c1), Number(w.poolFee), Number(w.tickSpacing), v3 ? ADDR.ponsHookV3 : ADDR.ponsHook]));
+    PONS.set(t, { curve: lc(w.curve), pair, pd: pd.get(pair) ?? 18, poolId, tokenFirst: c0 === t, graduated: v3 || Number(w.phase) >= 2, v3, at: Date.now() });
   }
   while (PONS.size > 5000) PONS.delete(PONS.keys().next().value);
 }

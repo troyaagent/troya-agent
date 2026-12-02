@@ -145,7 +145,7 @@ async function stateAt(info, block) {
   const res = await multi([{ target: info.curve, data: CURVE.encodeFunctionData("getReserves") }, { target: info.curve, data: CURVE.encodeFunctionData("graduated") },
     { target: AD.poolManager, data: PMI.encodeFunctionData("extsload", [ponsSlot0Of(info.poolId)]) }], block);
   const dec = (i, fn) => { try { return res[i].success && res[i].returnData !== "0x" ? CURVE.decodeFunctionResult(fn, res[i].returnData) : null; } catch { return null; } };
-  const grad = !!dec(1, "graduated")?.[0];
+  const grad = !!info.v3 || !!dec(1, "graduated")?.[0];   // a Pons v3 coin has no curve: always its pool (2 Dec 2026)
   if (!grad) { const rv = dec(0, "getReserves"); return rv && rv[1] > 0n ? { phase: "curve", qr: Number(rv[0]) / 1e18, tr: Number(rv[1]) / 1e18, px: Number(rv[0]) / Number(rv[1]) } : null; }
   let w = 0n; try { w = res[2].success ? BigInt(PMI.decodeFunctionResult("extsload", res[2].returnData)[0]) : 0n; } catch {}
   const sq = w & ((1n << 160n) - 1n);
@@ -290,6 +290,8 @@ async function compute(a, { token, days }) {
   // the curve's fee and creator tax, per coin (fixed at launch)
   const feeOf = new Map();
   await Promise.all([...pons].map(async ([tok, info]) => {
+    // a Pons v3 coin: 1% hook fee plus its creator tax, read from ponsState (no curve to ask)
+    if (info.v3) { const ps = await (await import("./robinhood.mjs")).ponsState(tok).catch(() => null); feeOf.set(tok, (100 + Number(ps?.taxBps ?? 0)) / 10_000); return; }
     const r = await multi([{ target: info.curve, data: CURVE.encodeFunctionData("feeBps") }, { target: info.curve, data: CURVE.encodeFunctionData("creatorTaxBps") }]).catch(() => null);
     const n = (i, fn) => { try { return r[i].success ? Number(CURVE.decodeFunctionResult(fn, r[i].returnData)[0]) : null; } catch { return null; } };
     feeOf.set(tok, r ? ((n(0, "feeBps") ?? 100) + (n(1, "creatorTaxBps") ?? 0)) / 10_000 : 0.01);

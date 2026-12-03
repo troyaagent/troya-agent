@@ -9,6 +9,11 @@
 //     Names, tickers and logos are free, as on every other launchpad (owner, 18 Nov): only what Pons can write is checked.
 //   · Optional initial buy ("buy 0.01"): the Agent Wallet buys its own coin right after the 3-second Pons snipe tax, as a
 //     normal Agent Wallet swap (Troya Gate, the wallet's caps). Not enough ETH for launch fee + buy → nothing is launched.
+//   · Pons v3 (env PONS_LAUNCH_VERSION=3; unset or "2" keeps everything above as it was): launchTokenInstant on the v3
+//     factory puts the coin straight into a locked Uniswap v4 pool, with no curve. The initial buy rides inside the launch
+//     call (no snipe tax, no fee). The creator fee is the same arithmetic: 70% of the 1% hook fee is 0.7% of volume, and
+//     Troya's 0.1% comes out of it through a splitter made by the v3 splitter factory (fee-splitter.json factoryV3), whose
+//     escrow is the v3 fee escrow. Fees build up in the hook until Pons's relay sweeps them into that escrow.
 // Routes:
 //   GET  /api/launch/rules              public numbers (holder minimum, limits, Troya's share, the splitter factory) and the
 //                                       modes of Launch on X and Trade on X (a signed-out visitor sees the real status too)
@@ -28,8 +33,8 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes, randomUUID } from "node:crypto";
 import { request as httpsRequest } from "node:https";
-import { Interface, AbiCoder, getAddress, isAddress } from "ethers";
-import { rpc, ADDR, tokenMeta, launchMenu } from "./robinhood.mjs";
+import { Interface, AbiCoder, getAddress, isAddress, keccak256, toBeHex } from "ethers";
+import { rpc, ADDR, tokenMeta, launchMenu, ponsLaunchVersion, poolIdOf, T_PONS_LAUNCH_V3 } from "./robinhood.mjs";
 import { HttpError } from "./api.mjs";
 import { getSession, requireSession } from "./auth.mjs";
 
@@ -51,7 +56,9 @@ export function needEthFor(feeEth, buyEth = 0) {
 }
 const ethText = (x) => Number(x).toFixed(6).replace(/\.?0+$/, "");
 export const PONS_ESCROW = "0xd3AFEB2a57f70eF218Aa82451c51B2fb0416Ac9e";
+export const PONS_ESCROW_V3 = ADDR.ponsEscrowV3;   // where the v3 hook's relay sweeps creator fees (a different contract)
 const TOKEN_LAUNCHED = "0x8d4aad4953d0ca700d468f3753aa14432d1b35b43ec6409f051fb6aa43a89607";
+const ZERO = "0x0000000000000000000000000000000000000000";
 const lc = (s) => String(s || "").toLowerCase();
 const admins = () => String(process.env.X_ADMINS || process.env.TROYA_ADMINS || "").split(",").map((a) => a.trim().toLowerCase()).filter((a) => /^0x[0-9a-f]{40}$/.test(a));
 const isAdmin = (req) => { const s = getSession(req); return !!s && admins().includes(lc(s.address)); };
@@ -65,7 +72,14 @@ const feeCurveI = new Interface(["function quoteFeeBalance() view returns (uint2
 const escI = new Interface(["function balanceOf(address) view returns (uint256)", "function balanceOfToken(address,address) view returns (uint256)", "function claim() returns (uint256)", "function claimToken(address) returns (uint256)"]);
 const ponsI = new Interface([
   "function getLaunchedToken(address token) view returns (tuple(address token,address curve,address deployer,address creatorFeeRecipient,address pairToken,uint256 graduationThreshold,uint24 poolFee,int24 tickSpacing,uint16 creatorTaxBps,bool buybackEnabled,uint8 phase,uint256 sweptQuote,uint256 sweptTokens,uint256 sweptAt,bool exists))",
+  "function hookOf(address token) view returns (address)",
 ]);
+// Pons v3 meme hook: a coin's fees wait here (quote side, the whole 1% hook fee and the creator tax) until the relay sweeps
+const hookI = new Interface([
+  "function launches(bytes32 poolId) view returns (bool registered,bool memecoinIsCurrency0,address memecoin,address quoteToken,address creator,address buybackCreatorRecipient,uint16 creatorTaxBps,uint16 protocolFeeShareBps,uint16 buybackBurnBps,uint16 hookFeeBps,uint16 maxInternalPriceImpactBps,bool buybackEnabled,uint64 buybackVestingSeconds)",
+  "function pendingFees(bytes32 poolId,address token) view returns (uint256)", "function pendingCreatorTax(bytes32 poolId,address token) view returns (uint256)",
+]);
+const T_LAUNCH_HOOK = "0x85233385d7c2d337976a76494ae7c60c53442ad0843d53bbbcbe028bdc35c851";   // v3 factory LaunchHook(address indexed token, address indexed hook)
 
 let store = null;
 const call = async (to, i, fn, args = []) => i.decodeFunctionResult(fn, await rpc("robinhood", "eth_call", [{ to, data: i.encodeFunctionData(fn, args) }, "latest"]));
@@ -80,7 +94,14 @@ async function buildInfo() {
   build = JSON.parse(await readFile(join(dirname(fileURLToPath(import.meta.url)), "..", "public", "agent", "desk", "troya-fee-splitter.json"), "utf8"));
   return build;
 }
-export async function splitterFactory() { return (await store.readJson("fee-splitter.json", {})).factory || null; }
+/**
+ * The TroyaFeeSplitterFactory for a Pons version: 2 → fee-splitter.json factory (escrow = the v2 escrow), 3 → factoryV3
+ * (the same tested build, deployed with the v3 escrow). A splitter only claims from its own factory's escrow, so a coin's
+ * splitter must always come from the factory of the Pons version the coin launches on.
+ */
+export async function splitterFactory(version = 2) { const s = await store.readJson("fee-splitter.json", {}); return (Number(version) === 3 ? s.factoryV3 : s.factory) || null; }
+/** the factory that made a launch record's splitter (records from before v3 have none written: the v2 factory) */
+const factoryOfRecord = async (x) => (x.factory ? getAddress(x.factory) : splitterFactory(x.version === 3 ? 3 : 2));
 
 /* ---------- names ---------- */
 // Names and tickers are free, as on every other launchpad (owner, 18 Nov 2026: "Troya" too, any logo): only what Pons
@@ -171,6 +192,12 @@ async function holderInfo(owner) {
 const inflight = new Map();   // lower(owner) → [{ source, at }]
 const inflightOf = (owner) => (inflight.get(lc(owner)) || []).filter((x) => Date.now() - x.at < 10 * 60_000);
 
+let warnedV3 = 0;
+function warnNoV3Factory() {
+  if (Date.now() - warnedV3 < 3600_000) return;
+  warnedV3 = Date.now();
+  console.warn("[launch] PONS_LAUNCH_VERSION=3 but no v3 fee splitter factory is registered (fee-splitter.json factoryV3): non-holder launches send the whole creator fee to the creator. Deploy and register it (Launch from X → Admin).");
+}
 /**
  * Who receives the creator fee of a coin `creator` launches for `owner`.
  * Holders: the owner's own wallet, 100%. Everyone else: a TroyaFeeSplitter (0.1% of volume to Troya), once the factory is live;
@@ -196,16 +223,21 @@ export async function plan({ owner, creatorTaxBps = 0, name, symbol, source = "w
     inflight.set(k, [...inflightOf(owner), slot]);
     release = () => { const l = inflightOf(owner).filter((x) => x !== slot); if (l.length) inflight.set(k, l); else inflight.delete(k); };
   }
-  const base = { owner, holder: h.holder, balance: h.balance, holderMin: HOLDER_MIN, creatorTaxBps: tax, limit: { used, max }, source, release };
+  // the Pons version this launch goes to decides which splitter factory (and so which fee escrow) the recipient belongs to;
+  // the build refuses a launch whose version is no longer the one planned (robinhood.mjs buildLaunchTx)
+  const version = ponsLaunchVersion();
+  const base = { owner, holder: h.holder, balance: h.balance, holderMin: HOLDER_MIN, creatorTaxBps: tax, limit: { used, max }, source, release, version };
   if (h.holder) return { ...base, recipient: owner, troyaBps: 0, troyaVolumePct: 0, split: false, note: `You hold ${HOLDER_MIN.toLocaleString("en-US")} $TROYA: the whole creator fee goes to your own wallet.` };
-  const factory = await splitterFactory();
+  const factory = await splitterFactory(version);
+  // v3 before its splitter factory is registered: the creator's own wallet, as before V6 (a v2 splitter would strand v3 fees)
+  if (!factory && version === 3 && (await splitterFactory(2))) warnNoV3Factory();
   if (!factory) return { ...base, recipient: owner, troyaBps: 0, troyaVolumePct: 0, split: false, note: "The creator fee goes to your own wallet." };
   const troyaBps = troyaBpsFor(tax);
   const salt = "0x" + randomBytes(32).toString("hex");
   const [recipient] = await call(factory, facI, "predict", [owner, troyaBps, salt]);
   // the salt is the only way to reach this coin's fee splitter: kept here as well as in the browser, so a launch whose
   // record call failed (a closed tab, a slow block) can still be recorded later and its fees claimed
-  if (name != null && symbol != null) await keepPlan({ owner, salt, troyaBps, recipient: getAddress(recipient), at: Date.now() }).catch(() => {});
+  if (name != null && symbol != null) await keepPlan({ owner, salt, troyaBps, recipient: getAddress(recipient), at: Date.now(), ...(version === 3 ? { version, factory: getAddress(factory) } : {}) }).catch(() => {});
   return { ...base, recipient: getAddress(recipient), troyaBps, troyaVolumePct: TROYA_VOLUME_BPS / 100, split: true, salt, factory,
     note: `Troya takes 0.1% of trading volume out of your 0.7% creator fee; you keep 0.6%${tax ? ` plus your whole ${tax / 100}% creator tax` : ""}. Hold ${HOLDER_MIN.toLocaleString("en-US")} $TROYA to keep it all.` };
 }
@@ -216,11 +248,29 @@ export async function launchedIn(hash) {
   if (!rc) return null;
   if (Number(rc.status) !== 1) return { failed: true };
   const log = (rc.logs || []).find((l) => lc(l.address) === lc(ADDR.ponsFactory) && l.topics?.[0] === TOKEN_LAUNCHED);
-  if (!log) return { failed: true, why: "no Pons launch in that transaction" };
+  if (!log) return launchedInV3(rc);
   const token = getAddress("0x" + log.topics[1].slice(26));
   const [info] = await call(ADDR.ponsFactory, ponsI, "getLaunchedToken", [token]);
   return { token, curve: getAddress(info.curve), deployer: getAddress(info.deployer), recipient: getAddress(info.creatorFeeRecipient), creatorTaxBps: Number(info.creatorTaxBps), block: Number(BigInt(rc.blockNumber)) };
 }
+// A Pons v3 launch: TokenLaunchedInstant(token, deployer, pairToken, configId, positionId, startTick) from the v3 factory.
+// Read whatever PONS_LAUNCH_VERSION says, so a v3 coin sent before a switch back to v2 is still recorded and its fees shown.
+// → { token, curve: null, version: 3, deployer, recipient, creatorTaxBps, block, pair, hook, poolId, positionId }
+async function launchedInV3(rc) {
+  const log = (rc.logs || []).find((l) => lc(l.address) === lc(ADDR.ponsFactoryV3) && l.topics?.[0] === T_PONS_LAUNCH_V3);
+  if (!log) return { failed: true, why: "no Pons launch in that transaction" };
+  const token = getAddress("0x" + log.topics[1].slice(26)), pair = getAddress("0x" + log.topics[3].slice(26));
+  const [info] = await call(ADDR.ponsFactoryV3, ponsI, "getLaunchedToken", [token]);
+  const hl = (rc.logs || []).find((l) => lc(l.address) === lc(ADDR.ponsFactoryV3) && l.topics?.[0] === T_LAUNCH_HOOK && lc(l.topics[1]) === lc(log.topics[1]));
+  const hook = hl ? getAddress("0x" + hl.topics[2].slice(26)) : await call(ADDR.ponsFactoryV3, ponsI, "hookOf", [token]).then((r) => getAddress(r[0])).catch(() => ADDR.ponsHookV3);
+  const [c0, c1] = lc(token) < lc(pair) ? [token, pair] : [pair, token];
+  const word = String(log.data || "").slice(66, 130);   // data: configId, positionId, startTick
+  const positionId = /^[0-9a-fA-F]{64}$/.test(word) ? String(BigInt("0x" + word)) : null;
+  return { token, curve: null, version: 3, deployer: getAddress(info.deployer), recipient: getAddress(info.creatorFeeRecipient), creatorTaxBps: Number(info.creatorTaxBps),
+    block: Number(BigInt(rc.blockNumber)), pair, hook, poolId: poolIdOf({ c0, c1, fee: Number(info.poolFee), ts: Number(info.tickSpacing), hooks: hook }), positionId };
+}
+/** the v3 fields a launch record carries (none for a v2 coin, so v2 records stay exactly as they were) */
+const v3Fields = (got, factory = null) => (got?.version === 3 ? { version: 3, poolId: got.poolId, hook: got.hook, ...(factory ? { factory } : {}) } : {});
 
 async function addRecord(r) {
   let dup = false;
@@ -311,22 +361,24 @@ export async function recordWeb({ hash, owner, salt, troyaBps, session = null })
   const meta = await tokenMeta(got.token).catch(() => null);
   const np = nameProblem(meta?.name, meta?.symbol, { team: admins().includes(lc(from)) });
   if (np) throw new HttpError(400, `Not added to Troya Launches: ${np.charAt(0).toLowerCase() + np.slice(1)}`);
-  let split = false, bps = 0;
+  let split = false, bps = 0, factoryUsed = null;
+  // the splitter of a v3 coin comes from the v3 factory (escrow v3), the splitter of a v2 coin from the v2 one
+  const ver = got.version === 3 ? 3 : 2;
   if (lc(got.recipient) !== lc(from)) {
-    const factory = await splitterFactory();
+    const factory = await splitterFactory(ver);
     if (planned) { salt = planned.salt; troyaBps = planned.troyaBps; }
     const b = Math.round(Number(troyaBps) || 0);
     if (!factory || !/^0x[0-9a-fA-F]{64}$/.test(String(salt || ""))) throw new HttpError(400, "The creator fee of that coin goes neither to its creator nor to a Troya splitter.");
     const [p] = await call(factory, facI, "predict", [from, b, salt]);
     if (lc(p) !== lc(got.recipient)) throw new HttpError(400, "The creator fee of that coin goes neither to its creator nor to a Troya splitter.");
-    split = true; bps = b;
+    split = true; bps = b; factoryUsed = getAddress(factory);
   }
   // the creator fee goes to the creator's own wallet only for holders of 1M $TROYA (or before the splitter went live)
   const h = await holderInfo(from);
-  if (!split && !h.holder && (await splitterFactory())) throw new HttpError(400, "That coin's creator fee skips Troya's fee splitter, so it was not launched through troya.codes.");
+  if (!split && !h.holder && (await splitterFactory(ver))) throw new HttpError(400, "That coin's creator fee skips Troya's fee splitter, so it was not launched through troya.codes.");
   if (!h.holder && (await launchesToday(from)).length >= LIMITS.perDay) throw new HttpError(429, `That is ${LIMITS.perDay} launches through Troya today, the most for one wallet without ${HOLDER_MIN.toLocaleString("en-US")} $TROYA. Try again tomorrow (UTC).`);
   const r = { token: got.token, curve: got.curve, name: meta?.name || null, symbol: meta?.symbol || null, owner: from, wallet: from, source: "web", recipient: got.recipient, split, troyaBps: bps, salt: split ? salt : null,
-    creatorTaxBps: got.creatorTaxBps, tx: hash, at: Date.now() };
+    creatorTaxBps: got.creatorTaxBps, tx: hash, at: Date.now(), ...v3Fields(got, factoryUsed) };
   await addRecord(r);
   return { ok: true, launch: r };
 }
@@ -347,7 +399,7 @@ const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 function settleLater(hash, r, tries = 8) {
   setTimeout(async () => {
     const got = await launchedIn(hash).catch(() => null);
-    if (got && !got.failed) { await addRecord({ ...r, token: got.token, curve: got.curve, at: Date.now() }).catch(() => {}); return; }
+    if (got && !got.failed) { await addRecord({ ...r, token: got.token, curve: got.curve, at: Date.now(), ...v3Fields(got, r.factory || null) }).catch(() => {}); return; }
     if (!got && tries > 1) settleLater(hash, r, tries - 1);
   }, 60_000).unref?.();
 }
@@ -376,7 +428,7 @@ async function launchPlanned(p, { owner, name, symbol, logo, creatorTaxBps = 0, 
     rationale: `Launch requested on ${source}${ref ? ` (${ref})` : ""}`,
     // description, website and Telegram are written into the coin on chain, as on the web form (they used to be dropped here)
     params: { name: String(name).trim(), symbol: String(symbol).replace(/^\$/, "").trim(), logo, description: String(description || "").trim(), twitter, website: siteLink(website) || "", telegram: tgLink(telegram) || "",
-      creatorTaxBps: p.creatorTaxBps, feeRecipient: p.recipient, initialBuyEth: buyEth },
+      creatorTaxBps: p.creatorTaxBps, feeRecipient: p.recipient, initialBuyEth: buyEth, ...(p.version ? { ponsVersion: p.version } : {}) },
   });
   if (!out.executed) return { ok: false, why: out.blocked ? "blocked" : "not-sent", reasons: out.reasons || [], result: out.result || null, plan: p };
   const hash = out.result?.hash || null;
@@ -388,11 +440,16 @@ async function launchPlanned(p, { owner, name, symbol, logo, creatorTaxBps = 0, 
   lap(t0, `receipt ${got ? (got.failed ? "reverted" : "read") : "not found"}`);
   if (got?.failed) return { ok: false, why: "reverted", hash, plan: p };
   const token = got?.token || null;
+  const v3 = out.result?.version === 3;
   const r = { token, curve: got?.curve || null, logo: logo || null, name: String(name).trim(), symbol: String(symbol).replace(/^\$/, "").trim(), owner: p.owner, wallet: w.address, source, recipient: p.recipient, split: p.split, troyaBps: p.troyaBps,
-    salt: p.salt || null, creatorTaxBps: p.creatorTaxBps, holder: p.holder, tx: out.result?.hash || null, ref, at: Date.now() };
+    salt: p.salt || null, creatorTaxBps: p.creatorTaxBps, holder: p.holder, tx: out.result?.hash || null, ref, at: Date.now(),
+    ...(v3 ? { version: 3, ...(p.split && p.factory ? { factory: getAddress(p.factory) } : {}), ...(got?.poolId ? { poolId: got.poolId, hook: got.hook } : {}) } : {}) };
+  // Pons v3: the initial buy is part of the launch transaction, so it is done exactly when the launch is (no separate buy,
+  // which would pay the snipe tax in the first seconds and the hook fee after)
+  if (v3 && buyEth > 0) r.initialBuy = { eth: buyEth, executed: true, hash, first: true, inLaunch: true, tokens: out.result?.firstBuy?.tokensOut ?? null, reasons: [] };
   if (!token) { settleLater(hash, r); return { ok: false, why: "pending", hash, launch: r, plan: p }; }
   await addRecord(r);
-  if (token && buyEth > 0) {
+  if (token && buyEth > 0 && !v3) {
     // the buy went out right behind the launch (the dev's buy is the coin's first trade); only when it was not sent or
     // reverted does the old way run: a separate buy through the Gate, once the coin is on chain
     const fb = out.result?.firstBuy;
@@ -662,15 +719,23 @@ const eth = (w) => Number(w) / 1e18;
  *   · holder coins: the recipient is the creator's own wallet. It sweeps each curve itself (only the recipient may), then
  *     one escrow.claim() pays out everything credited to the wallet, those coins and any other.
  * Graduated coins earn in their Uniswap v4 pool; Pons credits those fees to the escrow on its own schedule.
+ * Pons v3 coins (version: 3) have no curve: their fees build up in the v3 hook (pendingFees: the whole 1% hook fee, of which
+ * the creator gets all but protocolFeeShareBps; pendingCreatorTax: all the creator's), and only Pons's allowlisted relay
+ * sweeps them into the v3 fee escrow, on Pons's schedule. Nothing Troya or the creator can send moves them sooner, so no
+ * sweep transaction is offered: the part in the hook shows as pendingEth, and only what the v3 escrow already holds is
+ * claimable (factoryV3.deployAndCollect for a split coin, escrowV3.claim() for a holder).
  */
 export async function creatorFees(owner) {
   if (!isAddress(String(owner || ""))) throw new HttpError(400, "Connect a wallet first.");
   owner = getAddress(owner);
-  const recs = (await launchesOf(owner)).filter((x) => x.token && x.curve).slice(-60).reverse();
+  const recs = (await launchesOf(owner)).filter((x) => x.token && (x.curve || x.version === 3)).slice(-60).reverse();
   const big = (p) => p.then((r) => BigInt(r[0])).catch(() => 0n);
   const escrowEth = (a) => big(call(PONS_ESCROW, escI, "balanceOf", [a]));
-  const [walletEscrow, price] = await Promise.all([escrowEth(owner), import("./tools.mjs").then((t) => t.ethUsd()).catch(() => null)]);
+  const escrowEthV3 = (a) => big(call(PONS_ESCROW_V3, escI, "balanceOf", [a]));
+  const anyV3 = recs.some((x) => x.version === 3);
+  const [walletEscrow, price, walletEscrowV3] = await Promise.all([escrowEth(owner), import("./tools.mjs").then((t) => t.ethUsd()).catch(() => null), anyV3 ? escrowEthV3(owner) : Promise.resolve(0n)]);
   const coins = await Promise.all(recs.map(async (x) => {
+    if (x.version === 3) return creatorFeesV3(x, owner, { big, escrowEthV3 });
     const [qf, ct, graduated, tokenFees, splitEscrow, code] = await Promise.all([
       big(call(x.curve, feeCurveI, "quoteFeeBalance")), big(call(x.curve, feeCurveI, "creatorTaxBalance")),
       call(x.curve, feeCurveI, "graduated").then((r) => !!r[0]).catch(() => false),
@@ -683,7 +748,7 @@ export async function creatorFees(owner) {
     const yours = x.split ? gross - (gross * BigInt(x.troyaBps || 0)) / 10_000n : gross;
     const txs = [];
     if (x.split && x.salt && (gross > 0n || tokenFees > 0n)) {
-      const factory = await splitterFactory();
+      const factory = await factoryOfRecord(x);
       if (factory) txs.push({ label: `Collect $${x.symbol || "coin"} fees`, to: factory, data: facI.encodeFunctionData("deployAndCollect", [owner, x.troyaBps, x.salt, graduated ? [] : [x.curve], tokenFees > 0n ? [x.token] : []]) });
     } else if (!x.split && lc(x.recipient) === lc(owner)) {
       if (onCurve > 0n && !graduated) txs.push({ label: `Sweep $${x.symbol || "coin"} curve fees to the escrow`, to: x.curve, data: feeCurveI.encodeFunctionData("sweepFees", [0]) });
@@ -697,9 +762,47 @@ export async function creatorFees(owner) {
   const holderTxs = holderCoins.flatMap((c) => c.txs);
   const holderCurve = holderCoins.reduce((a, c) => a + c.onCurveEth, 0);
   if (walletEscrow > 0n || holderCurve > 0) holderTxs.push({ label: "Claim everything in the Pons fee escrow to your wallet", to: PONS_ESCROW, data: escI.encodeFunctionData("claim") });
-  const yoursEth = coins.filter((c) => c.split).reduce((a, c) => a + c.yoursEth, 0) + holderCurve + eth(walletEscrow);
-  return { wallet: owner, ethUsd: price, coins, escrow: { address: PONS_ESCROW, walletEth: eth(walletEscrow), holderCurveEth: holderCurve, txs: holderTxs },
-    yoursEth, yoursUsd: price ? yoursEth * price : null, at: Date.now() };
+  if (!anyV3) {
+    // no Pons v3 coin: the answer is exactly what it was before v3
+    const yoursEth = coins.filter((c) => c.split).reduce((a, c) => a + c.yoursEth, 0) + holderCurve + eth(walletEscrow);
+    return { wallet: owner, ethUsd: price, coins, escrow: { address: PONS_ESCROW, walletEth: eth(walletEscrow), holderCurveEth: holderCurve, txs: holderTxs },
+      yoursEth, yoursUsd: price ? yoursEth * price : null, at: Date.now() };
+  }
+  // the v3 escrow is shared by all the wallet's v3 holder coins (and any other v3 fees credited to it): one claim, counted once
+  if (walletEscrowV3 > 0n) holderTxs.push({ label: "Claim everything in the Pons v3 fee escrow to your wallet", to: PONS_ESCROW_V3, data: escI.encodeFunctionData("claim") });
+  const yoursEth = coins.filter((c) => c.split).reduce((a, c) => a + c.yoursEth, 0) + holderCurve + eth(walletEscrow) + eth(walletEscrowV3);
+  const pendingEth = coins.reduce((a, c) => a + (c.pendingEth || 0), 0);
+  return { wallet: owner, ethUsd: price, coins,
+    escrow: { address: PONS_ESCROW, walletEth: eth(walletEscrow) + eth(walletEscrowV3), holderCurveEth: holderCurve, txs: holderTxs, addressV3: PONS_ESCROW_V3, walletEthV3: eth(walletEscrowV3) },
+    yoursEth, yoursUsd: price ? yoursEth * price : null, pendingEth, pendingUsd: price ? pendingEth * price : null, at: Date.now() };
+}
+/** One Pons v3 coin on the Creator desk (see creatorFees). Only what sits in the v3 escrow is claimable now. */
+async function creatorFeesV3(x, owner, { big, escrowEthV3 }) {
+  const hook = x.hook ? getAddress(x.hook) : ADDR.ponsHookV3;
+  const poolId = x.poolId || poolIdOf({ c0: ZERO, c1: getAddress(x.token), fee: 0, ts: 200, hooks: hook });   // Troya's v3 launches pair with ETH
+  const L = await call(hook, hookI, "launches", [poolId]).catch(() => null);
+  const quote = L?.registered ? getAddress(L.quoteToken) : ZERO;
+  const [pf, pt, tokenFees, splitEscrow, code] = await Promise.all([
+    big(call(hook, hookI, "pendingFees", [poolId, quote])), big(call(hook, hookI, "pendingCreatorTax", [poolId, quote])),
+    big(call(PONS_ESCROW_V3, escI, "balanceOfToken", [x.recipient, x.token])),
+    x.split ? escrowEthV3(x.recipient) : Promise.resolve(0n),
+    x.split ? rpc("robinhood", "eth_getCode", [x.recipient, "latest"]).catch(() => "0x") : Promise.resolve("0x"),
+  ]);
+  const protocolBps = BigInt(L?.registered ? Number(L.protocolFeeShareBps) : 3000);
+  // the recipient's part still in the hook: 70% of the hook fee plus the whole creator tax, until Pons's relay sweeps it
+  const inHook = (pf * (10_000n - protocolBps)) / 10_000n + pt;
+  const afterTroya = (v) => (x.split ? v - (v * BigInt(x.troyaBps || 0)) / 10_000n : v);
+  const txs = [];
+  if (x.split && x.salt && (splitEscrow > 0n || tokenFees > 0n)) {
+    const factory = await factoryOfRecord(x);
+    // a v3 splitter has no curve to sweep: the collect only claims what the v3 escrow holds for it and splits it
+    if (factory) txs.push({ label: `Collect $${x.symbol || "coin"} fees`, to: factory, data: facI.encodeFunctionData("deployAndCollect", [owner, x.troyaBps, x.salt, [], tokenFees > 0n ? [x.token] : []]) });
+  } else if (!x.split && lc(x.recipient) === lc(owner) && tokenFees > 0n) {
+    txs.push({ label: `Claim $${x.symbol || "coin"} paid in tokens`, to: PONS_ESCROW_V3, data: escI.encodeFunctionData("claimToken", [x.token]) });
+  }
+  return { token: x.token, symbol: x.symbol, name: x.name, logo: x.logo || null, source: x.source, at: x.at, curve: null, graduated: false, version: 3, instant: true, poolId,
+    split: !!x.split, troyaBps: x.troyaBps || 0, recipient: x.recipient, splitterDeployed: x.split ? code !== "0x" : null, creatorTaxBps: x.creatorTaxBps || 0,
+    onCurveEth: 0, inHookEth: eth(inHook), pendingEth: eth(afterTroya(inHook)), inEscrowEth: eth(splitEscrow), tokenFees: eth(tokenFees), yoursEth: eth(afterTroya(splitEscrow)), txs };
 }
 
 /** a failed launch, said plainly with where to fix it */
@@ -731,8 +834,19 @@ export async function marketCapUsd(token) {
   const [s, eth, menu] = await Promise.all([R.ponsState(token), m.getEthUsd(), launchMenu()]);
   const p = s ? R.ponsPublic(s) : null;
   const supply = Number(menu?.configs?.[0]?.supply) || 1e9;
+  // a Pons v3 coin has no curve price: its pool's price, read from the PoolManager (slot0 of its pool, ETH pairs only)
+  if (s?.instant && s.poolId && eth && s.pair === ZERO) {
+    const slot = toBeHex(BigInt(keccak256(AbiCoder.defaultAbiCoder().encode(["bytes32", "uint256"], [s.poolId, 6]))), 32);
+    const w = await rpc("robinhood", "eth_call", [{ to: ADDR.poolManager, data: pmI.encodeFunctionData("extsload", [slot]) }, "latest"]).then((x) => BigInt(x)).catch(() => 0n);
+    const sq = w & ((1n << 160n) - 1n);
+    if (sq === 0n) return null;
+    const sp = Number(sq) / 2 ** 96, r = sp * sp;              // currency1 per currency0, raw (both 18 decimals here)
+    const inEth = lc(s.v4Key?.c0) === lc(token) ? r : 1 / r;   // ETH per coin
+    return inEth * supply * eth;
+  }
   return p?.priceInPair && eth ? p.priceInPair * supply * eth : null;
 }
+const pmI = new Interface(["function extsload(bytes32 slot) view returns (bytes32)"]);
 
 /* ---------- what the dev did with the coin: sold, burned, still holds (read from its Transfer logs) ---------- */
 const TRANSFER_T = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
@@ -874,7 +988,10 @@ async function boardItem(rec, handles) {
   const [d, ds, dev, hold, gm, gate] = await Promise.all([m.getRobinhoodToken(rec.token).catch(() => null), dexOrders(rec.token), devs.length ? devStatus(rec.token, devs, rec.block || null).catch(() => null) : null,
     rec.source !== "origin" && rec.owner ? holderInfo(rec.owner).catch(() => null) : null, gmgnFlags(rec.token).catch(() => null), bornGateNow(rec.token, rec.at)]);
   const t = d?.token || {}, p = d?.pons || null;
-  const graduated = !!p?.graduated || (rec.source === "origin" && !p);
+  // a Pons v3 coin (instant) never had a curve: it trades in its v4 pool from birth, so it is neither "almost bonded" nor
+  // "migrated"; it stays in the New lane like any coin that has not graduated, with no curve bar (progressPct null)
+  const instant = !!p?.instant || rec.version === 3;
+  const graduated = (!!p?.graduated && !instant) || (rec.source === "origin" && !p);
   const testWhy = teamTestWhy(rec, { names: [t.symbol, t.name] });
   return {
     token: getAddress(rec.token), name: t.name || rec.name || "", symbol: t.symbol || rec.symbol || "", image: t.image || t.logoUri || rec.logo || null,
@@ -882,7 +999,8 @@ async function boardItem(rec, handles) {
     keepsAll: rec.source === "origin" ? null : !rec.split, creatorTaxBps: rec.creatorTaxBps ?? p?.fees?.creatorTaxBps ?? null, initialBuyEth: rec.initialBuy?.executed ? rec.initialBuy.eth : null,
     priceUsd: t.priceUsd ?? null, mcapUsd: t.mcapUsd ?? null, volume24hUsd: t.volume24hUsd ?? null, liquidityUsd: t.liquidityUsd ?? null, holders: t.holders ?? null,
     txns24h: t.txns24h ?? null, buys24h: t.buys24h ?? null, sells24h: t.sells24h ?? null, change1h: t.change1h ?? null, change24h: t.change24h ?? null,
-    progressPct: graduated ? 100 : p?.progressPct ?? null, graduated, raisedEth: p?.raised ?? null, ponsUrl: p?.ponsUrl || null,
+    progressPct: instant ? null : graduated ? 100 : p?.progressPct ?? null, graduated, raisedEth: instant ? null : p?.raised ?? null, ponsUrl: p?.ponsUrl || null,
+    ...(instant ? { instant: true, version: 3 } : {}),
     // badges from GMGN when its key is set (the same flags GMGN shows); until then DexScreener's orders, and $TROYA's own
     og: gm ? gm.og : rec.source === "origin", cto: gm ? gm.cto : ds.cto || !!rec.cto, dexPaid: gm ? gm.dexPaid || ds.paid : ds.paid,
     badgesFrom: gm ? "gmgn" : "dexscreener", boosts: ds.boosts || 0, dev, gate,
@@ -912,8 +1030,8 @@ async function buildBoard() {
   for (let i = 0; i < recs.length; i += 6) items.push(...(await Promise.all(recs.slice(i, i + 6).map((r) => boardItem(r, handles).catch(() => null)))).filter(Boolean));
   // $TROYA (the genesis coin) always leads Migrated; the rest by market cap
   const migrated = items.filter((x) => x.graduated).sort((a, b) => (b.source === "origin") - (a.source === "origin") || (b.mcapUsd || 0) - (a.mcapUsd || 0));
-  const almost = items.filter((x) => !x.graduated && (x.progressPct || 0) >= ALMOST_PCT).sort((a, b) => (b.progressPct || 0) - (a.progressPct || 0));
-  const fresh = items.filter((x) => !x.graduated && (x.progressPct || 0) < ALMOST_PCT).sort((a, b) => (b.at || 0) - (a.at || 0));
+  const almost = items.filter((x) => !x.graduated && !x.instant && (x.progressPct || 0) >= ALMOST_PCT).sort((a, b) => (b.progressPct || 0) - (a.progressPct || 0));
+  const fresh = items.filter((x) => !x.graduated && (x.instant || (x.progressPct || 0) < ALMOST_PCT)).sort((a, b) => (b.at || 0) - (a.at || 0));
   const v = { new: fresh, almost, migrated, almostPct: ALMOST_PCT, counts: { born: items.length, graduated: migrated.length }, updatedAt: Date.now() };
   boardMemo = { at: Date.now(), v };
   return v;
@@ -927,17 +1045,20 @@ export async function register(r, ctx) {
   setInterval(() => { if (!boardInflight) boardInflight = buildBoard().catch(() => null).finally(() => { boardInflight = null; }); }, 20_000).unref?.();
   setTimeout(() => bornToRecord().catch((e) => console.warn("[launch] born → record:", e.message)), 45_000).unref?.();
   r.get("/api/launch/rules", async () => {
-    const factory = await splitterFactory();
+    // the splitter of the Pons version new launches go to (v2 unless PONS_LAUNCH_VERSION=3)
+    const ver = ponsLaunchVersion();
+    const factory = await splitterFactory(ver);
     // what one launch from the Agent Wallet needs (X and Telegram), from the live Pons fee: the same figure every reply uses
     const fee = await launchMenu().then((m) => m.launchFeeEth).catch(() => null);
     return { holderMin: HOLDER_MIN, limits: LIMITS, maxCreatorTaxBps: MAX_TAX_BPS, troyaVolumePct: TROYA_VOLUME_BPS / 100, creatorFeePct: CREATOR_FEE_BPS / 100,
+      ...(ver === 3 ? { ponsVersion: 3, instant: true } : {}),
       holderTroyaPct: 0, splitter: factory ? { factory, live: true } : { live: false }, xLaunch: (await xLaunchMode()) === "live", tgLaunch: (await tgLaunchMode()) === "live",
       // the modes themselves (off | test | live, and holders for trading): the Launch from X page reads them from here, so a
       // signed-out visitor sees the real status instead of "opens after its real-money test" for a feature that is open
       xLaunchMode: await xLaunchMode(), xTradeMode: await import("./xtrade.mjs").then((m) => m.tradeMode()).catch(() => "off"),
       tgBot: process.env.TG_BOT_USERNAME || "TrojanTroya_bot", launchFeeEth: fee, needEth: fee != null ? needEthFor(fee) : null,
       // the launch rules, said once for every path (web, X, Telegram)
-      text: `Free to launch. Troya takes 0.1% of trading volume out of the creator's 0.7% share of the Pons fee; holders of ${HOLDER_MIN.toLocaleString("en-US")} $TROYA keep all of it. ${(await tgLaunchMode()) === "live" ? "X, Telegram and troya.codes are open to everyone" : "X and troya.codes are open to everyone; Telegram opens after its real-money test"}. Creator tax 0–4%. Without 1M $TROYA: up to ${LIMITS.perDay} launches a day, at most ${LIMITS.perDayX} of them from X; holders have no daily limit. Any name up to 48 characters; the ticker is letters and numbers, up to 16, saved exactly as typed. The image is cropped to a centre square of up to 1024 px; it is required on troya.codes and optional on X and Telegram, where a coin launched without one has none for good. A website and a Telegram group can be added on every path (on X: "site: example.com" and "tg: t.me/group"). From X or Telegram the Agent Wallet needs the Pons launch fee plus 0.0001 ETH${fee != null ? ` (${ethText(needEthFor(fee))} ETH today)` : ""}, plus the buy and 0.0002 ETH for an initial buy; Troya pays the gas.` };
+      text: `Free to launch. Troya takes 0.1% of trading volume out of the creator's 0.7% share of the Pons fee; holders of ${HOLDER_MIN.toLocaleString("en-US")} $TROYA keep all of it. ${(await tgLaunchMode()) === "live" ? "X, Telegram and troya.codes are open to everyone" : "X and troya.codes are open to everyone; Telegram opens after its real-money test"}. Creator tax 0–4%. Without 1M $TROYA: up to ${LIMITS.perDay} launches a day, at most ${LIMITS.perDayX} of them from X; holders have no daily limit. Any name up to 48 characters; the ticker is letters and numbers, up to 16, saved exactly as typed. The image is cropped to a centre square of up to 1024 px; it is required on troya.codes and optional on X and Telegram, where a coin launched without one has none for good. A website and a Telegram group can be added on every path (on X: "site: example.com" and "tg: t.me/group"). From X or Telegram the Agent Wallet needs the Pons launch fee plus 0.0001 ETH${fee != null ? ` (${ethText(needEthFor(fee))} ETH today)` : ""}, plus the buy and 0.0002 ETH for an initial buy; Troya pays the gas.${ver === 3 ? " Coins launch on Pons v3: straight into a Uniswap v4 pool with locked liquidity, no bonding curve, and an initial buy is made inside the launch transaction itself, as the pool's first trade." : ""}` };
   });
   r.post("/api/launch/plan", ({ body }) => plan({ owner: body?.creator, creatorTaxBps: body?.creatorTaxBps, name: body?.name, symbol: body?.symbol, source: "web" }), { perMin: 30 });
   r.post("/api/launch/record", async ({ req, body }) => recordWeb({ hash: body?.hash, owner: getSession(req)?.address || body?.creator || null, session: getSession(req)?.address || null, salt: body?.salt, troyaBps: body?.troyaBps }), { perMin: 20 });
@@ -954,7 +1075,7 @@ export async function register(r, ctx) {
     const x = await import("./xsocial.mjs").then((m) => m.handleOf(a)).catch(() => null);
     const fee = await launchMenu().then((m) => m.launchFeeEth).catch(() => null);
     return { ...(await prefsOf(a)), xAccount: x, holder: await holderInfo(a).catch(() => null), holderMin: HOLDER_MIN, xLaunch: await xLaunchOn(), xLaunchMode: await xLaunchMode(), tgLaunchMode: await tgLaunchMode(), xTradeMode: await import("./xtrade.mjs").then((m) => m.tradeMode()).catch(() => "off"), launchFeeEth: fee, needEth: fee != null ? needEthFor(fee) : null,
-      limits: LIMITS, admin: isAdmin(req), factory: await splitterFactory() };
+      limits: LIMITS, admin: isAdmin(req), factory: await splitterFactory(), ...(ponsLaunchVersion() === 3 ? { ponsVersion: 3, factoryV3: await splitterFactory(3) } : {}) };
   });
   r.post("/api/launch/prefs", async ({ req, body }) => {
     const a = lc(requireSession(req).address);
@@ -977,11 +1098,14 @@ export async function register(r, ctx) {
   r.get("/api/launch/splitter", async () => {
     const b = await buildInfo();
     const s = await store.readJson("fee-splitter.json", {});
-    return { factory: s.factory || null, deployTx: s.deployTx || null, escrow: PONS_ESCROW, abi: b.abi, bytecode: b.bytecode, compiler: b.compiler, source: b.source };
+    // the v3 factory is the same tested build deployed with the v3 escrow as its first constructor argument
+    return { factory: s.factory || null, deployTx: s.deployTx || null, escrow: PONS_ESCROW, abi: b.abi, bytecode: b.bytecode, compiler: b.compiler, source: b.source,
+      factoryV3: s.factoryV3 || null, deployTxV3: s.v3?.deployTx || null, escrowV3: PONS_ESCROW_V3, ponsVersion: ponsLaunchVersion() };
   });
+  // one route for both factories: the escrow written in the deployment's constructor says which one it is (the v2 escrow →
+  // factory, the v3 escrow → factoryV3); each can be registered once
   r.post("/api/launch/splitter/register", async ({ req, body }) => {
     if (!isAdmin(req)) throw new HttpError(403, "Admins only.");
-    if (await splitterFactory()) throw new HttpError(409, "The fee splitter factory is already registered.");
     const hash = String(body?.hash || "");
     if (!/^0x[0-9a-fA-F]{64}$/.test(hash)) throw new HttpError(400, "Bad transaction hash.");
     const [tx, rc] = await Promise.all([rpc("robinhood", "eth_getTransactionByHash", [hash]), rpc("robinhood", "eth_getTransactionReceipt", [hash])]);
@@ -991,9 +1115,13 @@ export async function register(r, ctx) {
     const b = await buildInfo();
     if (!lc(tx.input).startsWith(lc(b.bytecode))) throw new HttpError(400, "That deployment is not the tested TroyaFeeSplitterFactory build.");
     const [escrow, treasury, owner] = AbiCoder.defaultAbiCoder().decode(["address", "address", "address"], "0x" + tx.input.slice(b.bytecode.length));
-    if (lc(escrow) !== lc(PONS_ESCROW)) throw new HttpError(400, "That factory does not use the Pons fee escrow.");
+    const v3 = lc(escrow) === lc(PONS_ESCROW_V3);
+    if (!v3 && lc(escrow) !== lc(PONS_ESCROW)) throw new HttpError(400, "That factory does not use the Pons fee escrow.");
+    if (await splitterFactory(v3 ? 3 : 2)) throw new HttpError(409, `The ${v3 ? "Pons v3 " : ""}fee splitter factory is already registered.`);
     const factory = getAddress(rc.contractAddress);
-    await store.writeJson("fee-splitter.json", { factory, treasury: getAddress(treasury), owner: getAddress(owner), deployTx: hash, deployedBy: getAddress(tx.from), block: Number(BigInt(rc.blockNumber)), at: Date.now() });
-    return { ok: true, factory, treasury: getAddress(treasury) };
+    const rec = { factory, treasury: getAddress(treasury), owner: getAddress(owner), deployTx: hash, deployedBy: getAddress(tx.from), block: Number(BigInt(rc.blockNumber)), at: Date.now() };
+    // merged, so registering one factory never drops the other
+    await store.update("fee-splitter.json", {}, (s) => (v3 ? { ...s, factoryV3: factory, v3: rec } : { ...s, ...rec }));
+    return { ok: true, factory, treasury: getAddress(treasury), version: v3 ? 3 : 2 };
   });
 }

@@ -148,6 +148,8 @@ async function card(chat, owner, token) {
     const c = f?.coins?.find((x) => String(x.token).toLowerCase() === token.toLowerCase());
     feeEth = c ? Number(c.yoursEth) || 0 : 0;
     lines.push(`Creator fees waiting for you: <b>${feeEth > 0 ? fnum(feeEth) : "0"} ETH</b>${feeEth > 0 ? " (claim them on the Creator desk with your own wallet)" : " (0.7% of every trade's volume, claimable on the Creator desk)"}`);
+    // a Pons v3 coin: what still sits in the Pons hook becomes claimable once Pons's relay sweeps it to the fee escrow
+    if (c?.pendingEth > 0) lines.push(`Plus ~${fnum(c.pendingEth)} ETH still in the Pons pool, claimable after Pons sweeps it to the fee escrow.`);
   }
   if (canBuy && (!eth || Number(eth.amount) < Number(BUYS[0]) * 1.05)) lines.push(`Top up first: your Agent Wallet ${short(aw.address)} needs a little ETH on Robinhood Chain. /wallet shows its address, or finish setup in one page: ${SITE}/agent#/start?for=trade-tg`);
   lines.push(canBuy ? `Pick an amount, then confirm. Slippage ${slipFor(chat, "buy")}%. The Gate runs again before it sends.` : "Buying is locked while a check fails.");

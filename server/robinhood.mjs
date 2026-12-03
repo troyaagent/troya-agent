@@ -67,6 +67,12 @@ const MSG_SENDER = "0x0000000000000000000000000000000000000001";
 const ADDRESS_THIS = "0x0000000000000000000000000000000000000002";
 const V3_FEES = [100, 500, 3000, 10000];
 export const PONS_SITE = "https://ponsfamily.com/launchpad/";
+/**
+ * Which Pons new launches go to, from env PONS_LAUNCH_VERSION: 2 (the default: launchToken on the v2 factory, a bonding
+ * curve) or 3 (launchTokenInstant on the v3 factory, straight into a locked Uniswap v4 pool). Only "3" switches; anything
+ * else, unset included, keeps every launch path exactly as it was. Read on every call, so a restart picks it up.
+ */
+export const ponsLaunchVersion = () => (String(process.env.PONS_LAUNCH_VERSION || "").trim() === "3" ? 3 : 2);
 
 /* ------------------------------------------------------------------ */
 /* raw JSON-RPC with fallback                                          */
@@ -380,6 +386,25 @@ export const iface = {
     "function hookOf(address token) view returns (address)",
     `function launchToken(${TOKEN_PARAMS} params,uint256 launchConfigId,address pairToken,address[] snipeTaxExemptions) payable returns (address token,address curve)`,
   ]),
+  // Pons v3 (same proxy name PonsV2LaunchFactory, at ADDR.ponsFactoryV3): a 5-field launch config (no curve, an opening tick)
+  // and launchTokenInstant, which launches straight into a Uniswap v4 pool and can carry the creator's first buy (devBuyQuote).
+  // Read and checked on chain 2 Dec 2026: selector 0xf7c32e02, the real launch 0x07b5406e… re-encodes byte for byte.
+  ponsFactoryV3: new Interface([
+    "function getLaunchedToken(address token) view returns (tuple(address token,address curve,address deployer,address creatorFeeRecipient,address pairToken,uint256 graduationThreshold,uint24 poolFee,int24 tickSpacing,uint16 creatorTaxBps,bool buybackEnabled,uint8 phase,uint256 sweptQuote,uint256 sweptTokens,uint256 sweptAt,bool exists))",
+    "function launchFee() view returns (uint256)", "function launchEnabled() view returns (bool)", "function canLaunch(address launcher) view returns (bool)",
+    "function launchConfigCount() view returns (uint256)",
+    "function getLaunchConfig(uint256 id) view returns (tuple(uint256 supply,uint24 poolFee,int24 tickSpacing,int24 openingTick,bool enabled))",
+    "function maxCreatorTaxBps() view returns (uint256)", "function snipeTaxStartBps() view returns (uint256)", "function snipeTaxSeconds() view returns (uint256)",
+    "function previewLaunchEconomics(uint256 launchConfigId,address pairToken) view returns (bytes32)",
+    "function hookOf(address token) view returns (address)", "function memeHook() view returns (address)", "function feeEscrow() view returns (address)",
+    `function launchTokenInstant(${TOKEN_PARAMS} params,uint256 launchConfigId,address pairToken,uint256 devBuyQuote,uint256 minDevBuyOut) payable returns (address token,uint256 positionId)`,
+    "event TokenLaunchedInstant(address indexed token, address indexed deployer, address indexed pairToken, uint256 configId, uint256 positionId, int24 startTick)",
+  ]),
+  ponsHookV3: new Interface([
+    "function launches(bytes32 poolId) view returns (bool registered,bool memecoinIsCurrency0,address memecoin,address quoteToken,address creator,address buybackCreatorRecipient,uint16 creatorTaxBps,uint16 protocolFeeShareBps,uint16 buybackBurnBps,uint16 hookFeeBps,uint16 maxInternalPriceImpactBps,bool buybackEnabled,uint64 buybackVestingSeconds)",
+    "function pendingFees(bytes32 poolId,address token) view returns (uint256)", "function pendingCreatorTax(bytes32 poolId,address token) view returns (uint256)",
+    "function hookFeeBps() view returns (uint256)", "function protocolFeeShareBps() view returns (uint256)",
+  ]),
   ponsCurve: new Interface([
     "function getReserves() view returns (uint256 quoteReserve,uint256 tokenReserve)",
     "function feeBps() view returns (uint256)", "function creatorTaxBps() view returns (uint256)", "function graduated() view returns (bool)",
@@ -581,7 +606,7 @@ function curveSellQuote(s, tokIn) {
 
 let DATA_DIR = null;
 const v4 = { keys: {}, pending: new Map(), scanning: false, saveTimer: null };
-const poolIdOf = (k) => keccak256(coder.encode(["address", "address", "uint24", "int24", "address"], [k.c0, k.c1, k.fee, k.ts, k.hooks]));
+export const poolIdOf = (k) => keccak256(coder.encode(["address", "address", "uint24", "int24", "address"], [k.c0, k.c1, k.fee, k.ts, k.hooks]));
 function saveKeys() {
   if (!DATA_DIR || v4.saveTimer) return;
   v4.saveTimer = setTimeout(async () => {
@@ -1647,10 +1672,40 @@ export function curveMcapEth({ phantomQuoteEth: p, graduationEth: g } = {}) {
   if (!(p > 0) || !(g >= 0)) return { startMcapEth: null, gradMcapEth: null };
   return { startMcapEth: p, gradMcapEth: (p + g) ** 2 / p };
 }
+/*
+ * Pons v3 in market-cap terms (ETH pair). A launch puts the whole supply in one Uniswap v4 position from the lowest usable
+ * tick up to the opening price, with no ETH in it; openingTick is the price of the coin in ETH (as if the coin were
+ * currency0), so the coin opens at supply × 1.0001^openingTick ETH of market cap: 1e9 × 1.0001^-202000 ≈ 1.69 ETH, the
+ * same start as a v2 curve. Native ETH (address 0) always sorts first, so in the pool the coin is currency1 and the pool
+ * opens at tick −openingTick (the real launch 0x07b5406e… logged startTick 202000, its position [−887200, 202000]).
+ * The creator's first buy inside launchTokenInstant pays no hook fee, no snipe tax and no creator tax, and the pool fee is 0,
+ * so it is plain concentrated-liquidity maths; checked against ten real DevBuyExecuted events (0.01–0.2 ETH): exact.
+ */
+const V4_MIN_TICK = -887272;
+export function instantMcapEth({ supply, openingTick } = {}) {
+  const s = Number(supply);
+  return s > 0 && Number.isFinite(Number(openingTick)) ? s * 1.0001 ** Number(openingTick) : null;
+}
+/** → { tokensOut (whole coins), tokensOutRaw (bigint), sharePct, mcapAfterEth } for a dev buy of `quoteWei` at launch */
+export function instantDevBuy(cfg, quoteWei) {
+  const q = Number(BigInt(quoteWei || 0)), supplyRaw = Number(cfg?.supply) * 1e18, ts = Number(cfg?.tickSpacing) || 200;
+  if (!(supplyRaw > 0) || !Number.isFinite(Number(cfg?.openingTick))) return null;
+  const sqrtB = 1.0001 ** (-Number(cfg.openingTick) / 2), sqrtA = 1.0001 ** (Math.ceil(V4_MIN_TICK / ts) * ts / 2);
+  const L = supplyRaw / (sqrtB - sqrtA);                      // coin per √(coin/ETH), raw units
+  const sqrtAfter = q > 0 ? 1 / (1 / sqrtB + q / L) : sqrtB;  // ETH in moves the price down (coin per ETH falls)
+  const out = q > 0 ? L * (sqrtB - sqrtAfter) : 0;
+  return { tokensOut: out / 1e18, tokensOutRaw: BigInt(Math.floor(out)), sharePct: (out / supplyRaw) * 100, mcapAfterEth: Number(cfg.supply) / sqrtAfter ** 2 };
+}
 // the ETH price for the USD figures: never holds the menu up for more than 2.5 s (null then, and the page shows ETH)
 const ethUsdSoon = () => new Promise((ok) => { const t = setTimeout(() => ok(null), 2500); ethUsdNow().then((v) => { clearTimeout(t); ok(Number(v) > 0 ? Number(v) : null); }, () => { clearTimeout(t); ok(null); }); });
-let menuCache = null;
-export async function launchMenu(fresh = false) {
+let menuCache = null, menuCacheV3 = null;
+/**
+ * The Pons launch options. With PONS_LAUNCH_VERSION=3 (or version: 3) the v3 factory's: { version: 3, instant: true,
+ * configs: [{ id, supply, poolFee, tickSpacing, openingTick, enabled, startMcapEth }] }, no curve and no graduation
+ * (gradMcapEth / gradMcapUsd null), the 1% hook fee in place of the curve fee. Otherwise the v2 menu, exactly as before.
+ */
+export async function launchMenu(fresh = false, version = ponsLaunchVersion()) {
+  if (version === 3) return launchMenuV3(fresh);
   if (!fresh && menuCache && Date.now() - menuCache.at < 60_000) return menuCache.v;
   const F = ADDR.ponsFactory;
   const ethP = ethUsdSoon();   // read alongside the factory, not after it
@@ -1676,6 +1731,32 @@ export async function launchMenu(fresh = false) {
   menuCache = { at: Date.now(), v };
   return v;
 }
+async function launchMenuV3(fresh = false) {
+  if (!fresh && menuCacheV3 && Date.now() - menuCacheV3.at < 60_000) return menuCacheV3.v;
+  const F = ADDR.ponsFactoryV3, I = iface.ponsFactoryV3;
+  const ethP = ethUsdSoon();
+  const head = await readMany([C(F, I, "launchFee"), C(F, I, "launchEnabled"), C(F, I, "launchConfigCount"),
+    C(F, I, "maxCreatorTaxBps"), C(F, I, "snipeTaxStartBps"), C(F, I, "snipeTaxSeconds"), C(F, I, "memeHook"), C(ADDR.ponsHookV3, iface.ponsHookV3, "hookFeeBps"), C(ADDR.ponsHookV3, iface.ponsHookV3, "protocolFeeShareBps")]);
+  if (head.slice(0, 3).some((x) => x == null)) throw new HttpError(502, "The Pons factory did not answer. Try again in a moment.");
+  const n = Math.min(Number(head[2][0]), 20);
+  const cfg = await readMany(Array.from({ length: n }, (_, i) => C(F, I, "getLaunchConfig", [i])));
+  const configs = cfg.map((x, id) => (x ? {
+    id, supply: fmt(x[0].supply, 18), poolFee: Number(x[0].poolFee), tickSpacing: Number(x[0].tickSpacing), openingTick: Number(x[0].openingTick), enabled: Boolean(x[0].enabled),
+  } : null)).filter((c) => c && c.enabled).map((c) => ({ ...c, startMcapEth: instantMcapEth(c), gradMcapEth: null, graduationEth: null }));
+  const launchFeeEth = Number(fmt(head[0][0], 18));
+  const ethUsd = await ethP, c0 = configs[0];
+  const inUsd = (eth) => (ethUsd && eth != null ? Math.round(eth * ethUsd * 100) / 100 : null);
+  const hookFeeBps = Number(head[7]?.[0] ?? 100), protocolBps = Number(head[8]?.[0] ?? 3000);
+  const v = {
+    version: 3, instant: true, factory: F, hook: head[6]?.[0] ? getAddress(head[6][0]) : ADDR.ponsHookV3, escrow: ADDR.ponsEscrowV3,
+    launchFeeWei: String(head[0][0]), launchFeeEth, launchEnabled: Boolean(head[1][0]),
+    maxCreatorTaxBps: Number(head[3]?.[0] ?? 1000), snipeTaxStartBps: Number(head[4]?.[0] ?? 0), snipeTaxSeconds: Number(head[5]?.[0] ?? 0),
+    configs, hookFeeBps, creatorShareOfHookFee: (10_000 - protocolBps) / 10_000,
+    ethUsd, launchFeeUsd: inUsd(launchFeeEth), startMcapUsd: inUsd(c0?.startMcapEth), gradMcapUsd: null,
+  };
+  menuCacheV3 = { at: Date.now(), v };
+  return v;
+}
 const SITE_URL = () => (process.env.SITE_URL || "").replace(/\/+$/, "");
 /**
  * buildLaunchTx({ creator, name, symbol, logo, description, website, twitter, telegram, creatorTaxBps, configId?, feeRecipient? })
@@ -1690,7 +1771,12 @@ export async function buildLaunchTx(o = {}) {
   if (Buffer.byteLength(name) > 64 || Buffer.byteLength(symbol) > 16) throw new HttpError(400, "Name is limited to 64 bytes and symbol to 16 bytes.");
   const logo = clip(o.logo, 512);
   if (logo && !/^(https:\/\/|ipfs:\/\/)/.test(logo)) throw new HttpError(400, "The logo must be an https:// or ipfs:// link (or upload an image).");
+  // the version the fee plan was made for (launch.mjs plan() returns it): a splitter made for one Pons escrow must never
+  // become the fee recipient of a coin on the other, so a restart that switched PONS_LAUNCH_VERSION in between stops here
+  const ver = ponsLaunchVersion();
+  if (o.version != null && Number(o.version) !== ver) throw new HttpError(409, "Troya just switched Pons versions. Review the launch again; nothing was sent.");
   await holdLogo(logo);
+  if (ver === 3) return buildLaunchTxV3(o, { creator, name, symbol, logo, clip });
   const menu = await launchMenu();
   if (!menu.launchEnabled) throw new HttpError(409, "Pons has paused launches right now.");
   const cfg = menu.configs.find((c) => c.id === Number(o.configId ?? menu.configs[0]?.id));
@@ -1716,6 +1802,54 @@ export async function buildLaunchTx(o = {}) {
     chainId: CHAIN_ID, from: creator, to: ADDR.ponsFactory, data, value: value.toString(),
     launchFeeWei: menu.launchFeeWei, config: cfg, creatorTaxBps: tax, salt,
     predicted: token ? { token, curve, ponsUrl: PONS_SITE + lower(token) } : null,
+    balanceWei: bal.toString(), enoughBalance: bal > value,
+    simulation: { ok: sim.ok, error: sim.ok ? null : sim.error },
+  };
+}
+export const MAX_DEV_BUY_ETH = 1;   // the same ceiling as an initial buy from X or Telegram (launch.mjs MAX_INITIAL_BUY_ETH)
+/**
+ * Pons v3: launchTokenInstant(params, configId, ETH pair, devBuyQuote, minDevBuyOut) with value = launch fee + dev buy.
+ * o.devBuyEth is the creator's first buy, made inside the launch call itself (no hook fee, no snipe tax, no creator tax;
+ * a separate buy in the first 3 seconds would pay up to 99% snipe tax). There is no snipe-tax exemption list in v3 and
+ * no launching for another wallet: the coins of the dev buy go to the wallet that sends the launch.
+ * minDevBuyOut is 99% of the exact dev-buy maths (instantDevBuy): the buy is the pool's first trade, in the same call
+ * that creates the pool, so nothing can trade before it; the floor only catches a config Troya did not expect.
+ */
+async function buildLaunchTxV3(o, { creator, name, symbol, logo, clip }) {
+  const F = ADDR.ponsFactoryV3, I = iface.ponsFactoryV3;
+  const menu = await launchMenu(false, 3);
+  if (!menu.launchEnabled) throw new HttpError(409, "Pons has paused launches right now.");
+  const cfg = menu.configs.find((c) => c.id === Number(o.configId ?? menu.configs[0]?.id));
+  if (!cfg) throw new HttpError(400, "Pons has no open launch option right now.");
+  const tax = Math.max(0, Math.min(menu.maxCreatorTaxBps, Math.round(Number(o.creatorTaxBps) || 0)));
+  const buyEth = Number(o.devBuyEth || 0);
+  if (!Number.isFinite(buyEth) || buyEth < 0 || buyEth > MAX_DEV_BUY_ETH) throw new HttpError(400, `The first buy can be up to ${MAX_DEV_BUY_ETH} ETH.`);
+  const devBuyWei = buyEth > 0 ? parseUnits(buyEth.toFixed(18).replace(/\.?0+$/, ""), 18) : 0n;
+  const dev = instantDevBuy(cfg, devBuyWei);
+  const minDevBuyOut = devBuyWei > 0n && dev ? (dev.tokensOutRaw * 99n) / 100n : 0n;
+  const [econ, can] = await readMany([C(F, I, "previewLaunchEconomics", [cfg.id, ZERO]), C(F, I, "canLaunch", [creator])]);
+  if (!econ) throw new HttpError(502, "Could not read the launch economics from the Pons factory.");
+  if (can && can[0] === false) throw new HttpError(403, "The Pons factory does not allow this wallet to launch right now.");
+  const salt = hexlify(randomBytes(32));
+  const params = {
+    name, symbol, logo, description: clip(o.description, 2048),
+    socials: { twitter: clip(o.twitter, 256), telegram: clip(o.telegram, 256), discord: "", website: clip(o.website, 256), farcaster: "" },
+    creatorFeeRecipient: o.feeRecipient ? addr(o.feeRecipient, "fee recipient") : creator, creatorTaxBps: tax, buybackEnabled: false, expectedEconomics: econ[0], salt,
+  };
+  const data = I.encodeFunctionData("launchTokenInstant", [params, cfg.id, ZERO, devBuyWei, minDevBuyOut]);
+  // exactly the launch fee plus the dev buy (Pons refuses any other amount for an ETH pair)
+  const value = BigInt(menu.launchFeeWei) + devBuyWei;
+  const bal = BigInt(await rpc("robinhood", "eth_getBalance", [creator, "latest"]));
+  const sim = await simulateTx({ from: creator, to: F, data, value: value.toString() });
+  let token = null, positionId = null;
+  if (sim.ok) { try { const r = I.decodeFunctionResult("launchTokenInstant", sim.returnData); token = getAddress(r[0]); positionId = String(r[1]); } catch {} }
+  let poolId = null;
+  if (token) { const [c0, c1] = lower(token) < lower(ZERO) ? [token, ZERO] : [ZERO, token]; poolId = poolIdOf({ c0, c1, fee: cfg.poolFee, ts: cfg.tickSpacing, hooks: menu.hook }); }
+  return {
+    chainId: CHAIN_ID, from: creator, to: F, data, value: value.toString(), version: 3, instant: true,
+    launchFeeWei: menu.launchFeeWei, config: cfg, creatorTaxBps: tax, salt,
+    devBuy: devBuyWei > 0n ? { eth: buyEth, wei: devBuyWei.toString(), minTokensOut: minDevBuyOut.toString(), tokensOut: dev?.tokensOut ?? null, sharePct: dev?.sharePct ?? null, mcapAfterEth: dev?.mcapAfterEth ?? null } : null,
+    predicted: token ? { token, curve: null, positionId, poolId, hook: menu.hook, ponsUrl: PONS_SITE + lower(token) } : null,
     balanceWei: bal.toString(), enoughBalance: bal > value,
     simulation: { ok: sim.ok, error: sim.ok ? null : sim.error },
   };
@@ -1774,6 +1908,9 @@ async function holdLogo(link) {
   if (STORE) await STORE.update(LOGO_INDEX, {}, (x) => { if (x[name]) x[name].at = Date.now(); return x; }).catch(() => {});
 }
 const T_PONS_LAUNCH = "0x8d4aad4953d0ca700d468f3753aa14432d1b35b43ec6409f051fb6aa43a89607"; // Pons factory TokenLaunched
+// Pons v3 factory TokenLaunchedInstant(address indexed token, address indexed deployer, address indexed pairToken, uint256 configId,
+// uint256 positionId, int24 startTick): the coin is topic1 as in v2, the deployer topic2 (v2's TokenLaunched has it in topic3)
+export const T_PONS_LAUNCH_V3 = "0x842c5bda411a0e2bd89d5c6ff6127908991b5ace838b8ffea29341800846f331";
 /**
  * Removes uploaded logos that no launch used 24 hours after their last upload or build. A file is kept when a record in
  * launches.json names it (X and Telegram launches), or when any Pons launch since its first upload carries it on chain
@@ -1794,10 +1931,13 @@ export async function sweepLogos({ now = Date.now(), readChain = true } = {}) {
     const oldest = Math.min(...due.map(([, e]) => e.first || e.at || now));
     const from = Math.max(0, head - Math.ceil(((now - oldest) / 1000) * 12) - 40_000);
     const tokens = [];
-    for (let a = from; a <= head; a += 270_000) {
-      const logs = await rpc("robinhood", "eth_getLogs", [{ address: ADDR.ponsFactory, topics: [T_PONS_LAUNCH], fromBlock: qty(a), toBlock: qty(Math.min(head, a + 269_999)) }], { only: CHAINS.robinhood.wide, timeoutMs: 45_000, bg: true, module: "logosweep" });
-      if (!Array.isArray(logs)) return { skipped: "launch logs unreadable" };
-      for (const l of logs) if (l.topics?.[1]) tokens.push(getAddress("0x" + l.topics[1].slice(26)));
+    // both Pons factories: a coin launched on v3 (PONS_LAUNCH_VERSION=3, or on Pons itself) keeps its logo the same way
+    for (const [factory, topic] of [[ADDR.ponsFactory, T_PONS_LAUNCH], [ADDR.ponsFactoryV3, T_PONS_LAUNCH_V3]]) {
+      for (let a = from; a <= head; a += 270_000) {
+        const logs = await rpc("robinhood", "eth_getLogs", [{ address: factory, topics: [topic], fromBlock: qty(a), toBlock: qty(Math.min(head, a + 269_999)) }], { only: CHAINS.robinhood.wide, timeoutMs: 45_000, bg: true, module: "logosweep" });
+        if (!Array.isArray(logs)) return { skipped: "launch logs unreadable" };
+        for (const l of logs) if (l.topics?.[1]) tokens.push(getAddress("0x" + l.topics[1].slice(26)));
+      }
     }
     const logos = await readMany(tokens.map((t) => C(t, iface.ponsToken, "logo")));
     if (logos.some((x) => x == null)) return { skipped: "a coin's logo was unreadable" };

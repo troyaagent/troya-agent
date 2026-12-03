@@ -35,6 +35,8 @@
 !/tools/tgmod-test.mjs
 !/tools/launch-test.mjs
 !/tools/launch-fork-test.mjs
+!/tools/launch-v3-sim.mjs
+!/tools/launch-v3-fork-test.mjs
 !/tools/build-index-artifacts.mjs
 !/tools/index-keeper-test.mjs
 !/tools/index-fork-test.mjs

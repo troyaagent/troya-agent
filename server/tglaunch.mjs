@@ -315,7 +315,10 @@ export async function handleCallback(cq, tg) {
   if (p.act === "tax" && s.step === "tax") {
     s.taxBps = p.v; s.step = "buy"; await ans();
     await edit(`Creator tax: ${p.v ? `${p.v / 100}%` : "none"}.`);
-    await say("Initial buy? Your Agent Wallet buys right after the first 3 seconds, through the Gate and within its caps.", buyKb(chat));
+    // Pons v3 (PONS_LAUNCH_VERSION=3): the buy is part of the launch transaction, not a swap after it
+    const v3 = (await import("./robinhood.mjs")).ponsLaunchVersion() === 3;
+    await say(v3 ? "Initial buy? It is made inside the launch transaction itself, as the coin's first trade (no snipe tax, no fee), within your Agent Wallet caps."
+      : "Initial buy? Your Agent Wallet buys right after the first 3 seconds, through the Gate and within its caps.", buyKb(chat));
     return true;
   }
   if (p.act === "buy" && s.step === "buy") {

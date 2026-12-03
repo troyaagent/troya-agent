@@ -589,28 +589,44 @@ async function execute(owner, { kind, params = {}, rationale = "", source = "app
     } else if (kind === "launch") {
       // V6 · launch a coin on Pons from the Agent Wallet (Launch on X, Launch in Telegram): the wallet pays the Pons fee, the
       // creator fee goes where launch.mjs plan() says (the owner's own wallet, or a Troya fee splitter), caps and kill switch apply
-      const { buildLaunchTx } = await import("./robinhood.mjs");
+      const { buildLaunchTx, ponsLaunchVersion } = await import("./robinhood.mjs");
       const w = signer(r, owner, "robinhood");
       const firstBuy = Math.max(0, Number(params.initialBuyEth) || 0);
+      // Pons v3 (PONS_LAUNCH_VERSION=3): the first buy rides inside launchTokenInstant (devBuyQuote), so it is the pool's
+      // first trade and pays no snipe tax; a separate buy right behind the launch would pay up to 99% in its first 3 seconds
+      const v3 = ponsLaunchVersion() === 3;
       summary = `Launch $${String(params.symbol || "").slice(0, 16)} on Pons${firstBuy ? ` with a ${firstBuy} ETH first buy` : ""}`;
-      const tx = await buildLaunchTx({ creator: w.address, feeRecipient: params.feeRecipient || owner, name: params.name, symbol: params.symbol, logo: params.logo || "", description: params.description || "", twitter: params.twitter || "", website: params.website || "", telegram: params.telegram || "", creatorTaxBps: Math.max(0, Math.min(400, Math.round(Number(params.creatorTaxBps) || 0))) });
-      usd = (Number(tx.value) / 1e18 + firstBuy) * ep;
+      const tx = await buildLaunchTx({ creator: w.address, feeRecipient: params.feeRecipient || owner, name: params.name, symbol: params.symbol, logo: params.logo || "", description: params.description || "", twitter: params.twitter || "", website: params.website || "", telegram: params.telegram || "", creatorTaxBps: Math.max(0, Math.min(400, Math.round(Number(params.creatorTaxBps) || 0))),
+        // the version launch.mjs plan() chose the fee recipient for: buildLaunchTx refuses if the flag changed since
+        ...(v3 ? { devBuyEth: firstBuy } : {}), ...(params.ponsVersion != null ? { version: params.ponsVersion } : {}) });
+      // v3: the value already carries the first buy (launch fee + dev buy, one transaction)
+      usd = (v3 ? Number(tx.value) / 1e18 : Number(tx.value) / 1e18 + firstBuy) * ep;
       const pc = await checkAction(owner, { kind: "launch", usd });
       const cap = await capCheck(owner, r, usd, source);
       const reasons = [...pc.reasons, ...cap];
-      if (!tx.enoughBalance) reasons.push(`The Agent Wallet ${w.address} needs at least ${(Number(tx.launchFeeWei) / 1e18 + 0.0001).toFixed(4)} ETH on Robinhood Chain for the Pons fee and gas.`);
+      if (!tx.enoughBalance) reasons.push(v3 && firstBuy > 0 ? `The Agent Wallet ${w.address} needs at least ${(Number(tx.value) / 1e18 + 0.0001).toFixed(4)} ETH on Robinhood Chain for the Pons fee, the ${firstBuy} ETH first buy and gas.`
+        : `The Agent Wallet ${w.address} needs at least ${(Number(tx.launchFeeWei) / 1e18 + 0.0001).toFixed(4)} ETH on Robinhood Chain for the Pons fee and gas.`);
       else if (!tx.simulation.ok) reasons.push(`Pons would refuse this launch: ${tx.simulation.error || "the simulation failed"}.`);
       if (reasons.length) return await blocked(owner, kind, summary, reasons, null, source, proposalId);
       const launchTx = { to: tx.to, data: tx.data, value: BigInt(tx.value) };
-      let sent, buy = null;
-      const curve = tx.predicted?.curve || null;
-      if (firstBuy > 0 && curve && BigInt(tx.balanceWei || 0) > BigInt(tx.value) + parseUnits(String(firstBuy), 18)) {
-        const wei = parseUnits(firstBuy.toFixed(18).replace(/\.?0+$/, ""), 18);
-        [sent, buy] = await sendLaunchAndBuy(owner, w, launchTx, { to: curve, data: CURVE_BUY.encodeFunctionData("buy", [wei, 0n, w.address]), value: wei },
-          [summary, `First buy ${firstBuy} ETH of $${String(params.symbol || "").slice(0, 16)}`]);
-      } else sent = await send(owner, w, launchTx, summary);
-      result = { ...sent, token: tx.predicted?.token || null, curve, ponsUrl: tx.predicted?.ponsUrl || null, feeRecipient: params.feeRecipient || owner, launchFeeWei: tx.launchFeeWei,
-        firstBuy: firstBuy > 0 ? (buy ? { eth: firstBuy, hash: buy.hash, status: buy.status, block: buy.block, launchBlock: sent?.block ?? null } : { eth: firstBuy, hash: null, status: "not-sent" }) : null };
+      if (v3) {
+        const sent = await send(owner, w, launchTx, summary);
+        // the buy is part of the launch: it happened exactly when (and only if) the launch confirmed
+        result = { ...sent, token: tx.predicted?.token || null, curve: null, version: 3, poolId: tx.predicted?.poolId || null, positionId: tx.predicted?.positionId || null, ponsUrl: tx.predicted?.ponsUrl || null,
+          feeRecipient: params.feeRecipient || owner, launchFeeWei: tx.launchFeeWei,
+          firstBuy: firstBuy > 0 ? { eth: firstBuy, hash: sent?.hash || null, status: sent?.broadcast === false ? "not-sent" : sent?.status || "pending", block: null, inLaunch: true, tokensOut: tx.devBuy?.tokensOut ?? null } : null };
+      } else {
+        // v2 (unchanged): the launch, then the curve buy at the next nonce
+        let sent, buy = null;
+        const curve = tx.predicted?.curve || null;
+        if (firstBuy > 0 && curve && BigInt(tx.balanceWei || 0) > BigInt(tx.value) + parseUnits(String(firstBuy), 18)) {
+          const wei = parseUnits(firstBuy.toFixed(18).replace(/\.?0+$/, ""), 18);
+          [sent, buy] = await sendLaunchAndBuy(owner, w, launchTx, { to: curve, data: CURVE_BUY.encodeFunctionData("buy", [wei, 0n, w.address]), value: wei },
+            [summary, `First buy ${firstBuy} ETH of $${String(params.symbol || "").slice(0, 16)}`]);
+        } else sent = await send(owner, w, launchTx, summary);
+        result = { ...sent, token: tx.predicted?.token || null, curve, ponsUrl: tx.predicted?.ponsUrl || null, feeRecipient: params.feeRecipient || owner, launchFeeWei: tx.launchFeeWei,
+          firstBuy: firstBuy > 0 ? (buy ? { eth: firstBuy, hash: buy.hash, status: buy.status, block: buy.block, launchBlock: sent?.block ?? null } : { eth: firstBuy, hash: null, status: "not-sent" }) : null };
+      }
     } else if ((kind === "withdraw" || kind === "send") && params.token && !isNative(params.token)) {
       // a coin bought by Sentry Autopilot, Champions, the War Table or Aegis (21 Nov 2026: only ETH could leave before, so
       // those coins were stuck): an ERC-20 transfer whose recipient is always the owner, never an address from the request

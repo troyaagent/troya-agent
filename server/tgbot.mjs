@@ -617,6 +617,8 @@ const TG_TOOLS = [
   ["gate_verdict", "A coin's current Troya Gate verdict (passed, passed with notes, blocked, not testable yet) with its reason and the time of the check: the verdict the Gate badge and the Troya Launches shields show, re-checked at most every 10 minutes. Faster than token_check, which gives the bytecode flags.", { address: { type: "string" } }, ["address"]],
   ["troya_stats", "Troya's public usage numbers (troya.codes/stats): Telegram members, X followers, holders, wallets that used Troya (all time and last 7 days), Agent Wallets, trades executed, coins launched, playbooks, paid Gate calls, Sentry checks and passes, Arena trades, $TROYA burned, real-money tests on /verify, and AI agents on Troya (the agents block: Arena AI traders, Agent Wallets, registry agents and their graded calls, outside agents that paid for a Gate check, Gate checks sold on ACP and over x402, passports read); report each kind separately, never add them into one number. Team and test wallets are left out.", {}],
   ["troya_feature", "What a Troya feature or roadmap phase is (by name, its other name or its F-number), where it lives (its link) and whether it can move money, from the in-app Guide and the full roadmap text (use it whenever someone asks to explain a feature or asks for detail); its status when it is being built or opt-in (staking, community chat in the app, the Passed strip, WalletConnect, Permit2 one-approval sells); and its roadmap line when the roadmap names it.", { query: { type: "string", description: "The feature or question, e.g. 'is staking live' or 'Watchfire'" } }, ["query"]],
+  // a live example on request (3 Dec 2026: lynx_evo asked for "a simple example" of Heel and the bot had none to give)
+  ["heel_finding", "Troya Heel (\"Find the weak spot\") for a Robinhood Chain coin, dev wallet or agent wallet (0x address): the one weak spot it names in a sentence, its severity, and the supporting facts. Use it to show a real example or to answer \"what's wrong with this coin\".", { address: { type: "string" } }, ["address"]],
   // ideas and bugs members filed (2 Dec 2026: Xivor asked "News about Helen?" about his idea from that morning and the bot
   // searched for a coin called Helen)
   ["filed_ideas", "Search the ideas and bug reports members filed in the Ideas & Bugs topic (or with /idea, /bug): by a word from the idea or its name (e.g. \"Helen\", \"Elysium\", \"liquidity\") and/or the member's username. Gives what was filed, when, by whom, its status (new, seen, planned, done...) and the team's note. Use it whenever someone asks about the status of an idea or a report.", { query: { type: "string" }, user: { type: "string", description: "Optional Telegram username, without @" } }],
@@ -663,6 +665,19 @@ async function tgExec(name, a = {}) {
     const r = await (await import("./badge.mjs")).badgeResult(addr);
     return { token: addr, symbol: r.symbol || null, verdict: { passed: "passed", caution: "passed with notes", failed: "blocked", untested: "not testable yet" }[r.verdict] || "unavailable", answer: r.answer || null, reason: r.reason || null,
       checkedAt: r.checkedAt ? new Date(r.checkedAt).toISOString().slice(0, 16) + " UTC" : null, page: `troya.codes/agent#/gate/${addr}`, note: "A snapshot of a simulation, never a safe stamp; a coin can change after a check." };
+  }
+  if (name === "heel_finding") {
+    const addr = (String(a.address || "").match(/0x[0-9a-fA-F]{40}/) || [])[0];
+    if (!addr) return { error: "Give a 0x address on Robinhood Chain." };
+    // Heel reads the chain for a first-time address (often 8 to 15 s): a longer wait than localJson's 8 s
+    let r = null;
+    for (const u of [`http://127.0.0.1:${process.env.PORT || 9270}/api/heel/${addr}`, `${SITE}/api/heel/${addr}`]) {
+      try { const x = await fetch(u, { signal: AbortSignal.timeout(25_000) }); if (x.ok) { r = await x.json(); break; } } catch {}
+    }
+    if (!r) return { error: "Heel could not be read just now; send people to troya.codes/agent#/heel." };
+    return { address: addr, coin: r.coin?.symbol || null, weakSpot: r.heel ? String(r.heel).replace(/^Heel:\s*/, "") : null, severity: r.severity || null, confidence: r.confidence || null,
+      facts: (r.facts || []).slice(0, 4).map((f) => String(f?.text || f?.label || f).slice(0, 220)), partial: !!r.partial, page: `troya.codes/agent#/heel/${addr}`,
+      note: "One weak spot, the most serious one found: a clean result never means nothing else is wrong. Automated reads, not advice." };
   }
   if (name === "filed_ideas") {
     const q = String(a.query || "").toLowerCase().trim().slice(0, 80), u = String(a.user || "").replace(/^@/, "").toLowerCase().trim().slice(0, 40);

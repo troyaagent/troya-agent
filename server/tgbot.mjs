@@ -617,6 +617,9 @@ const TG_TOOLS = [
   ["gate_verdict", "A coin's current Troya Gate verdict (passed, passed with notes, blocked, not testable yet) with its reason and the time of the check: the verdict the Gate badge and the Troya Launches shields show, re-checked at most every 10 minutes. Faster than token_check, which gives the bytecode flags.", { address: { type: "string" } }, ["address"]],
   ["troya_stats", "Troya's public usage numbers (troya.codes/stats): Telegram members, X followers, holders, wallets that used Troya (all time and last 7 days), Agent Wallets, trades executed, coins launched, playbooks, paid Gate calls, Sentry checks and passes, Arena trades, $TROYA burned, real-money tests on /verify, and AI agents on Troya (the agents block: Arena AI traders, Agent Wallets, registry agents and their graded calls, outside agents that paid for a Gate check, Gate checks sold on ACP and over x402, passports read); report each kind separately, never add them into one number. Team and test wallets are left out.", {}],
   ["troya_feature", "What a Troya feature or roadmap phase is (by name, its other name or its F-number), where it lives (its link) and whether it can move money, from the in-app Guide and the full roadmap text (use it whenever someone asks to explain a feature or asks for detail); its status when it is being built or opt-in (staking, community chat in the app, the Passed strip, WalletConnect, Permit2 one-approval sells); and its roadmap line when the roadmap names it.", { query: { type: "string", description: "The feature or question, e.g. 'is staking live' or 'Watchfire'" } }, ["query"]],
+  // proof that Troya's machines are running (3 Dec 2026: lynx_evo asked "How do you know" Sentry and the fee split run, and the
+  // bot said it could not watch the chain from the chat)
+  ["troya_live", "Live proof that Troya's machines are running right now: Sentry's latest launch checks (coin, verdict, time), the last hourly fee split run (time, what it paid, buyback and burn), and the $TROYA burned total read on chain. Use it when someone asks whether Troya is running or how you know.", {}],
   // a live example on request (3 Dec 2026: lynx_evo asked for "a simple example" of Heel and the bot had none to give)
   ["heel_finding", "Troya Heel (\"Find the weak spot\") for a Robinhood Chain coin, dev wallet or agent wallet (0x address): the one weak spot it names in a sentence, its severity, and the supporting facts. Use it to show a real example or to answer \"what's wrong with this coin\".", { address: { type: "string" } }, ["address"]],
   // ideas and bugs members filed (2 Dec 2026: Xivor asked "News about Helen?" about his idea from that morning and the bot
@@ -665,6 +668,21 @@ async function tgExec(name, a = {}) {
     const r = await (await import("./badge.mjs")).badgeResult(addr);
     return { token: addr, symbol: r.symbol || null, verdict: { passed: "passed", caution: "passed with notes", failed: "blocked", untested: "not testable yet" }[r.verdict] || "unavailable", answer: r.answer || null, reason: r.reason || null,
       checkedAt: r.checkedAt ? new Date(r.checkedAt).toISOString().slice(0, 16) + " UTC" : null, page: `troya.codes/agent#/gate/${addr}`, note: "A snapshot of a simulation, never a safe stamp; a coin can change after a check." };
+  }
+  if (name === "troya_live") {
+    const t = (ms) => (ms ? new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC" : null);
+    const [sen, burn] = await Promise.all([localJson("/api/sentry/recent?limit=3"), localJson("/api/proof/burn")]);
+    const items = Array.isArray(sen) ? sen : sen?.items || sen?.recent || [];
+    let fee = null;
+    try {
+      const f = JSON.parse(readFileSync(process.env.DATA_DIR ? `${process.env.DATA_DIR}/fee-split.json` : new URL("../data/fee-split.json", import.meta.url), "utf8"));
+      const k = Object.keys(f.days || {}).sort().slice(-1)[0], d = k ? f.days[k] : null;
+      if (d) fee = { ranAt: t(d.at), stakers: d.stakers?.status === "sent" ? `paid ${d.stakers.sentEth ?? d.stakers.sendEth} ETH` : "nothing to pay this hour", burn: d.burn?.burnHash ? `bought back and burned (burn tx ${d.burn.burnHash})` : d.burn?.status === "waiting" ? "set aside, under the smallest buyback" : "nothing to burn this hour" };
+    } catch { /* no ledger */ }
+    const clean = (v) => String(v || "").replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 20);
+    return { sentry: items.slice(0, 3).map((x) => ({ coin: x.symbol ? `$${clean(x.symbol)}` : x.token, verdict: x.verdict?.v || x.verdict || null, at: t(x.at || x.checkedAt) })),
+      feeSplit: fee, burnedTotal: burn?.burned || null, pages: { record: "troya.codes/record", fees: "troya.codes/fees", proof: "troya.codes/proof" },
+      note: "Read just now from Troya's own records and the chain. A failed verdict means the Gate blocked that launch." };
   }
   if (name === "heel_finding") {
     const addr = (String(a.address || "").match(/0x[0-9a-fA-F]{40}/) || [])[0];

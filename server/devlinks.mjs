@@ -21,6 +21,32 @@
 import { getAddress, isAddress, zeroPadValue } from "ethers";
 import { rpc, ADDR, CHAINS, ponsState } from "./robinhood.mjs";
 import { requestLane } from "./api.mjs";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+// Troya's own public payouts, sent in ETH from the creator wallet by rule: the weekly volume prizes (prizes.mjs,
+// data/prizes.json) and the stakers' trading bonus (stakebonus.mjs, data/stake-bonus.json). A payout by rule is not the dev
+// funding a wallet (TSU in the group, 4 Dec 2026: staking made wallets show up as linked, and prize winners and bonus
+// stakers sat in $TROYA's dev-side cluster as "got 0 ETH from the dev"), so those transactions never link a wallet to the
+// dev side; the report says how many wallets that left out. Other coins are untouched: only Troya's creator sends these.
+const dataFile = (f) => (process.env.DATA_DIR ? join(process.env.DATA_DIR, f) : new URL(`../data/${f}`, import.meta.url));
+let payoutMemo = { at: 0, set: new Set() };
+function payoutTxs() {
+  if (Date.now() - payoutMemo.at < 10 * 60_000) return payoutMemo.set;
+  const set = new Set();
+  const add = (h) => { if (/^0x[0-9a-fA-F]{64}$/.test(String(h || ""))) set.add(String(h).toLowerCase()); };
+  try {
+    const p = JSON.parse(readFileSync(dataFile("prizes.json"), "utf8"));
+    for (const w of Object.values(p.weeks || {})) for (const it of w.items || []) if (it.status === "paid") add(it.hash);
+  } catch { /* no prize ledger */ }
+  try {
+    // every send the bonus run recorded as sent, wherever the ledger keeps it
+    const walk = (o, d = 0) => { if (!o || typeof o !== "object" || d > 6) return; if (o.hash && (o.status === "sent" || o.status === "paid")) add(o.hash); for (const v of Object.values(o)) walk(v, d + 1); };
+    walk(JSON.parse(readFileSync(dataFile("stake-bonus.json"), "utf8")));
+  } catch { /* no bonus ledger */ }
+  payoutMemo = { at: Date.now(), set };
+  return set;
+}
 
 const T_TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const ZERO = "0x0000000000000000000000000000000000000000", DEAD = "0x000000000000000000000000000000000000dead";
@@ -30,7 +56,9 @@ const hex = (n) => "0x" + Number(n).toString(16);
 const short = (a) => `${String(a).slice(0, 6)}…${String(a).slice(-4)}`;
 const pct = (a, s) => (s > 0n ? Number((a * 1_000_000n) / s) / 10_000 : 0);
 const r2 = (x) => Math.round(x * 100) / 100;
-const big = (h) => { try { return BigInt(h && h !== "0x" ? h : 0); } catch { return 0n; } };
+// an ETH amount for a sentence: 2 decimals from 1 ETH, 2 significant digits below (0.0034 ETH, not "0 ETH")
+const ethTxt = (wei) => { const x = Number(wei) / 1e18; return x >= 1 ? String(r2(x)) : String(Number(x.toPrecision(2))); };
+const big =(h) => { try { return BigInt(h && h !== "0x" ? h : 0); } catch { return 0n; } };
 const at = (t) => "0x" + String(t).slice(26).toLowerCase();
 // venues: where coins are bought and sold. A coin's curve and pools are added per coin, and so are the relays (contracts
 // that pass the coin between a wallet and a venue in one transaction, like a trading bot's router)
@@ -547,9 +575,14 @@ export function analyze(F, cut = F.end, { now = null, balNow = null } = {}) {
   }
   for (const [w, v] of fromDev) link(w, 1, CAT.fromDev, `got ${r2(pct(v, supply))}% of the supply from the dev`, evTx(fromDevTx.get(w)));
   // ETH: paid by the dev, or paid the dev
+  const payouts = payoutTxs(), prized = new Set();
   for (const e of Object.values(F.eth || {})) {
-    for (const o of e.out) if (o.block <= cut && o.value >= 10n ** 15n && touched(o.to)) link(o.to, 1, CAT.ethDev, o.kind === "batch" ? "got ETH from the dev through a batch sender" : `got ${r2(Number(o.value) / 1e18)} ETH from the dev`, evTx(o.tx));
-    for (const i of e.in) if (i.block <= cut && !i.fromContract && touched(i.from)) link(i.from, 1, CAT.ethDev, `sent ${r2(Number(i.value) / 1e18)} ETH to the dev`, evTx(i.tx));
+    for (const o of e.out) {
+      if (!(o.block <= cut && o.value >= 10n ** 15n && touched(o.to))) continue;
+      if (o.tx && payouts.has(lc(o.tx))) { prized.add(o.to); continue; }
+      link(o.to, 1, CAT.ethDev, o.kind === "batch" ? "got ETH from the dev through a batch sender" : `got ${ethTxt(o.value)} ETH from the dev`, evTx(o.tx));
+    }
+    for (const i of e.in) if (i.block <= cut && !i.fromContract && touched(i.from)) link(i.from, 1, CAT.ethDev, `sent ${ethTxt(i.value)} ETH to the dev`, evTx(i.tx));
   }
   // the dev's funders and the other wallets they paid
   for (const f of F.funders || []) {
@@ -685,6 +718,8 @@ export function analyze(F, cut = F.end, { now = null, balNow = null } = {}) {
     herds: herds.slice(0, 6).map((h) => ({ why: h.why, side: h.kind, wallets: h.wallets.length, pctOfSupply: h.pctOfSupply, via: getAddress(h.via), at: h.at })),
     relays: [...venue].filter((v) => !PUBLIC.has(v) && v !== F.curve && !(F.pools || []).includes(v)).slice(0, 10).map((v) => getAddress(v)),
     bornAt: F.bornAt, at: nowMs,
+    // Troya's own payouts by rule (weekly prizes, stakers' bonus): wallets whose only tie was such a payout stay off the dev side
+    prizePayouts: [...prized].filter((w) => !L.has(w)).length || undefined,
     coverage: { fromBlock: F.launch.block, toBlock: cut, transfers: tr.length, partial: !!F.partial, deep: !!F.deep, people: (F.people || []).length, funded: Object.keys(F.pfund || {}).length, notes: (F.errors || []).slice(0, 3) },
     note: "Facts from the chain, not a judgement of people: a wallet counts as tied to the dev only through coins or ETH that moved between them, a small shared funder, or trades through one private contract. Wallets a dev keeps fully apart (funded from an exchange, trading through public apps) stay hidden.",
     // sells / got: every sale by the dev side with its time, and what the dev side got (Sentry Autopilot's optional

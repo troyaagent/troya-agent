@@ -357,6 +357,7 @@ async function compute(address) {
     const off = side.linked.count - onMap.length;
     if (off > 0) notes.push(`${plural(off, "more wallet")} tied to the dev ${off === 1 ? "is" : "are"} not among the holders on the map (Dev side wallets: ${side.linked.count} linked, holding ${side.linked.holdsPct}% in all)`);
   }
+  if (side?.prizePayouts) notes.push(`${plural(side.prizePayouts, "wallet")} paid by Troya's own rules from the creator wallet (the weekly volume prize or the stakers' trading bonus) ${side.prizePayouts === 1 ? "is" : "are"} not counted as dev side: a payout by rule is not the dev funding a wallet`);
   if (assay?.coverage?.partial) notes.push(`The Assay read only the most recent ${(assay.coverage.transfers || 0).toLocaleString("en-US")} transfers of this busy coin`);
   if (side?.coverage?.partial) notes.push(`Dev side wallets read the newest ${(side.coverage.transfers || 0).toLocaleString("en-US")} transfers (and the dev's own in full): older transfers between holders may be missing`);
   if (side?.coverage && !side.coverage.deep) notes.push("Dev side wallets gave its fast read only: funders of the biggest holders were not part of it");

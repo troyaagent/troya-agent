@@ -874,7 +874,9 @@ async function aiAnswer(m, tg, me) {
     const cleaned = reply.split(/(?<=[.!?])\s+/).filter((x) => !/\/(idea|bug|suggest|feedback)\b|post (it|this) in (the )?ideas/i.test(x)).join(" ").trim();
     if (cleaned.length > 40) reply = cleaned;
   }
-  mem.push({ role: "user", content: `[from: ${name}] ${images.length ? "[came with a picture, which you saw] " : ""}${text}`.slice(0, 500) }, { role: "assistant", content: reply.slice(0, 600) });
+  mem.push({ role: "user", content: `[from: ${name}] ${images.length ? "[came with a picture, which you saw] " : ""}${text}`.slice(0, 500) }, { role: "assistant", content: reply.length > 600 ? `${reply.slice(0, 600)} [the rest of this reply was sent in full; it is only shortened here in memory]` : reply });
+  // (3 Dec 2026: lynx_evo asked "Example" after a long answer, and the bot apologised that its reply "cut off mid-sentence":
+  // it was reading its own reply as stored here, cut at 600 characters, not what the group saw)
   chatMemory.set(chatId, mem.slice(-10));
   // groups: the automatic reply says so (Xivor70, 26 Nov 2026), the team signs its own replies "Troya team"
   const label = m.chat.type !== "private" ? "\n\n<i>auto reply</i>" : "";

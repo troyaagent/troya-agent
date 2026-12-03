@@ -1778,7 +1778,9 @@ async function chainCandles(a, iv) {
   const last = c.trades.reduce((m, x) => (!m || x[0] >= m[0] ? x : m), null);
   const out = await buildCandles(b5, iv, { quote: c.quote || "eth", lastTrade: last ? { t: last[0], px: last[1] } : null });
   if (!out) return null;
-  const src = c.poolId ? (c.curve ? "On-chain: Pons curve + Uniswap v4 pool" : "On-chain: Uniswap v4 pool") : "On-chain: Pons curve";
+  // a Pons v3 coin has no curve (its curve field is the zero address): its chart is its Uniswap v4 pool alone
+  const hasCurve = !!c.curve && !/^0x0{40}$/i.test(String(c.curve));
+  const src = c.poolId ? (hasCurve ? "On-chain: Pons curve + Uniswap v4 pool" : "On-chain: Uniswap v4 pool") : "On-chain: Pons curve";
   out.source = `${src}${out.ethPriced === "today" ? ", USD at today's ETH price" : out.pairPriced === "today" ? `, USD at today's ${c.quote.symbol} price` : ""}`;
   out.trades = c.trades.length;
   return out;

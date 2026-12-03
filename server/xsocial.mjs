@@ -796,7 +796,7 @@ export async function readPostById(id) {
   let text = String(j.data.text || "");
   for (const x of j.data.entities?.urls || []) if (x?.url && x.expanded_url) text = text.split(x.url).join(x.expanded_url);
   const u = (j.includes?.users || []).find((x) => x.id === j.data.author_id) || {};
-  return { id: j.data.id, author: u.username || null, authorName: u.name || null, verified: !!u.verified, text, created: j.data.created_at || null, likes: j.data.public_metrics?.like_count ?? null, reposts: j.data.public_metrics?.retweet_count ?? null };
+  return { id: j.data.id, author: u.username || null, authorName: u.name || null, verified: !!u.verified, text, created: j.data.created_at || null, likes: j.data.public_metrics?.like_count ?? null, reposts: j.data.public_metrics?.retweet_count ?? null, replies: j.data.public_metrics?.reply_count ?? null };
 }
 export async function parentPost(t, { quoted = false } = {}) {
   const ref = (t.referenced_tweets || []).find((x) => x.type === "replied_to") || (quoted ? (t.referenced_tweets || []).find((x) => x.type === "quoted") : null);

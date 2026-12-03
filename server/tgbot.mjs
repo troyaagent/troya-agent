@@ -67,7 +67,7 @@ Or just write it: "long ETH $20 at 3x" gets you a ticket to confirm.
 /oath 0x… · the dev's Oath for a coin: kept or broken
 /aegis 0x… · what Aegis caught on a coin (dev and whale sells, sell test)
 /smart · wallets that keep buying winners early · /smart 0x… for one coin
-/raid · the raid board: the posts to boost on X, with Like, Repost and Reply buttons (admins: /raid &lt;post link&gt;)
+/raid · the raid board: the posts to boost on X, with Like, Repost and Reply buttons (admins: /raid &lt;post link&gt; 50 30 20 runs a live raid with likes, reposts and replies targets)
 /price NVDA · live price (a symbol or a 0x address)
 /gas · live gas cost of a swap, approval or send
 /sentry · the latest launches through the Gate
@@ -257,7 +257,8 @@ async function raidBoard() {
   });
   // $TROYA on Fomo too (Roq, 24 Nov 2026: "any update on the fomo raids?"): one row to open the coin there and engage
   kb.push([{ text: "$TROYA on Fomo", url: "https://fomo.family/tokens/robinhood/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" }]);
-  return { text: `<b>Raid board · Troya on X</b>\n\n${rows.join("\n\n")}\n\n${RAID_STEPS}\n\nOn Fomo too: open $TROYA there and share it with friends.`, markup: { inline_keyboard: kb }, board: true };
+  const goal = await raidGoalLine();
+  return { text: `<b>Raid board · Troya on X</b>${goal ? `\n\n${goal}` : ""}\n\n${rows.join("\n\n")}\n\n${RAID_STEPS}\n\nOn Fomo too: open $TROYA there and share it with friends.`, markup: { inline_keyboard: kb }, board: true };
 }
 // → { text, markup, replyTo, board }: board = remember the message as this chat's raid board
 async function raidCmd(m, tg, arg) {
@@ -277,9 +278,14 @@ async function raidCmd(m, tg, arg) {
       const j = await r.json();
       if (j?.tweet) { text = String(j.tweet.text || "").slice(0, 400); handle = String(j.tweet.author?.screen_name || handle); postedAt = j.tweet.created_timestamp ? j.tweet.created_timestamp * 1000 : null; }
     } catch {}
-    await gStore.update(RAID_FILE, {}, (s) => ({ ...s, pick: { id, handle, text, postedAt, by: m.from?.id || null, at: Date.now(), until: Date.now() + RAID_PICK_TTL } }));
+    // targets after the link, in this order: likes, reposts, replies (e.g. /raid <link> 50 30 20); none = a plain pick
+    // the whole link goes first, query string included (a shared link often ends in ?s=20, which is not a target)
+    const nums = a.replace(/\S*(?:x|twitter)\.com\/\S+/i, " ").replace(new RegExp(`(^|\\s)${id}(\\s|$)`), " ").match(/\d{1,6}/g)?.map(Number).filter((n) => n > 0) || [];
+    const targets = nums.length ? { likes: nums[0] || 0, reposts: nums[1] || 0, replies: nums[2] || 0 } : null;
+    const track = targets ? { chatId: m.chat.id, until: Date.now() + RAID_TRACK_MS, lastRead: 0, done: false } : null;
+    await gStore.update(RAID_FILE, {}, (s) => ({ ...s, pick: { id, handle, text, postedAt, by: m.from?.id || null, at: Date.now(), until: Date.now() + RAID_PICK_TTL, ...(targets ? { targets, track } : {}) } }));
     const b = await raidBoard();
-    return { ...b, text: `Raid post set for the next 24 hours (/raid clear drops it).\n\n${b.text}` };
+    return { ...b, text: targets ? `Raid is live for the next hour: Troya reads the post's likes, reposts and replies every minute and updates this message.\n\n${b.text}` : `Raid post set for the next 24 hours (/raid clear drops it). Add targets to track it live: /raid &lt;link&gt; 50 30 20 (likes, reposts, replies).\n\n${b.text}` };
   }
   if (a && !/^(board|now|list)$/i.test(a)) return { text: "Usage: /raid shows the raid board. Admins: /raid &lt;link to a post on X&gt; picks the post to raid for 24 hours, /raid clear drops it." };
   const last = raidAt.get(chatId);
@@ -322,6 +328,47 @@ ${b.text}`, parse_mode: "HTML", link_preview_options: { is_disabled: true }, rep
 function raidMark(chatId, msg) {
   raidAt.set(String(chatId), { at: Date.now(), msg: msg || null });
   if (raidAt.size > 500) raidAt.delete(raidAt.keys().next().value);
+}
+
+// Raid with targets (lynx_evo and Dj Micro, 3 Dec 2026: "the concept is not like this, this is a bot"): an admin sets
+// /raid <post link> <likes> <reposts> <replies>; the board shows the goal, and the post's live counts are read once a minute
+// (one X read each, about 60 a raid) and written into the board message until every target is met or an hour passes.
+// No chat lock: the group keeps talking.
+const RAID_TRACK_MS = 60 * 60_000, RAID_READ_EVERY = 60_000;
+const bar = (n, of) => { const k = of > 0 ? Math.min(10, Math.round((n / of) * 10)) : 0; return "▰".repeat(k) + "▱".repeat(10 - k); };
+async function raidGoalLine() {
+  const st = gStore ? await gStore.readJson(RAID_FILE, {}).catch(() => ({})) : {};
+  const p = st?.pick, t = p?.targets;
+  if (!t || !(p.until > Date.now())) return "";
+  const g = p.progress || {};
+  const line = (label, n, of) => `${bar(n || 0, of)} ${label} ${n ?? "–"}/${of}${(n || 0) >= of ? " done" : ""}`;
+  const state = p.track?.done ? (p.track.met ? "Target reached." : "Raid closed.") : `Live, read every minute${g.at ? ` (last ${new Date(g.at).toISOString().slice(11, 16)} UTC)` : ""}.`;
+  return `<b>Raid target on post 1</b>\n${[t.likes ? line("likes", g.likes, t.likes) : "", t.reposts ? line("reposts", g.reposts, t.reposts) : "", t.replies ? line("replies", g.replies, t.replies) : ""].filter(Boolean).join("\n")}\n<i>${state}</i>`;
+}
+let raidTrackBusy = false;
+async function raidTrack(tg) {
+  if (!gStore || raidTrackBusy) return;
+  raidTrackBusy = true;
+  try {
+    const st = await gStore.readJson(RAID_FILE, {}).catch(() => ({}));
+    const p = st?.pick, tr = p?.track, t = p?.targets;
+    if (!t || !tr || tr.done) return;
+    const now = Date.now();
+    if (now - (tr.lastRead || 0) < RAID_READ_EVERY) return;
+    const xs = await import("./xsocial.mjs");
+    const post = await xs.readPostById(p.id).catch(() => null);
+    const progress = post && post.likes != null ? { likes: post.likes, reposts: post.reposts ?? 0, replies: post.replies ?? 0, at: now } : p.progress || null;
+    const met = !!progress && (!t.likes || progress.likes >= t.likes) && (!t.reposts || progress.reposts >= t.reposts) && (!t.replies || progress.replies >= t.replies);
+    const over = now >= tr.until;
+    await gStore.update(RAID_FILE, {}, (s) => { if (s.pick?.id === p.id && s.pick.track) { s.pick.progress = progress; s.pick.track.lastRead = now; if (met || over) { s.pick.track.done = true; s.pick.track.met = met; } } return s; });
+    const msg = tr.msg || raidAt.get(String(tr.chatId))?.msg;
+    if (msg) { const b = await raidBoard(); await tg("editMessageText", { chat_id: tr.chatId, message_id: msg, text: b.text, parse_mode: "HTML", reply_markup: b.markup, link_preview_options: { is_disabled: true } }).catch(() => {}); }
+    if (met || over) {
+      const g = progress || {};
+      const sum = [t.likes ? `${g.likes ?? 0}/${t.likes} likes` : "", t.reposts ? `${g.reposts ?? 0}/${t.reposts} reposts` : "", t.replies ? `${g.replies ?? 0}/${t.replies} replies` : ""].filter(Boolean).join(", ");
+      await tg("sendMessage", { chat_id: tr.chatId, text: met ? `Raid target reached: ${sum}. Thank you, everyone who joined in.` : `The raid hour is over: ${sum}. Thanks to everyone who joined in; the post stays up, so keep going if you like.`, ...(msg ? { reply_parameters: { message_id: msg, allow_sending_without_reply: true } } : {}), link_preview_options: { is_disabled: true } }).catch(() => {});
+    }
+  } catch (e) { console.warn("[raid] track:", e.message); } finally { raidTrackBusy = false; }
 }
 
 /* ---------- /persona: Troya's voice (server/personas.mjs) ---------- */
@@ -1078,6 +1125,7 @@ export async function sweep (tg) {
   for (const [k, st] of pend) if (st.deadline < now) { pend.delete(k); changed = true; await expel(tg, st).catch(() => {}) }
   if (changed) save()
   await raidAuto(tg).catch(() => {})
+  await raidTrack(tg).catch(() => {})
 }
 export const pendingFor = (chat, user) => pend.has(`${chat}:${user}`)
 
@@ -1297,7 +1345,11 @@ Nobody from Troya DMs first or asks for a seed phrase or private key.` });
     }
   } catch (e) { text = `Could not read that right now (${esc(String(e.message || e).slice(0, 80))}). Try again in a moment.`; }
   const sent = await tg("sendMessage", { chat_id: chatId, text, parse_mode: "HTML", link_preview_options: preview ? { url: preview, prefer_large_media: true } : { is_disabled: true }, reply_parameters: { message_id: replyTo || m.message_id, allow_sending_without_reply: true }, ...(markup ? { reply_markup: markup } : {}) });
-  if (board) raidMark(chatId, sent?.result?.message_id);
+  if (board) {
+    raidMark(chatId, sent?.result?.message_id);
+    // a live raid keeps the id of the board it updates, across restarts
+    if (sent?.result?.message_id && gStore) await gStore.update(RAID_FILE, {}, (s) => { if (s.pick?.track && !s.pick.track.done && String(s.pick.track.chatId) === String(chatId) && !s.pick.track.msg) s.pick.track.msg = sent.result.message_id; return s; }).catch(() => {});
+  }
 }
 
 /* ---------- private /start, /sentry, /badge, /perks ---------- */

@@ -240,7 +240,9 @@ export async function mount(view, ctx) {
             h("li", {}, "Attach the image: PNG or JPEG, cropped to its centre square (up to 1024 px), since every site shows coin logos in a square or circle. GIFs turn into video on X and don't work. No image? Post without one and the coin has none, for good."),
             h("li", {}, "Website and Telegram group (optional, written into the coin for good): add \"site: yourcoin.xyz\" and \"tg: t.me/yourgroup\" to the post."),
             h("li", {}, "Creator tax from 0% to 4%, all of it yours."),
-            h("li", {}, "Initial buy: your Agent Wallet buys right after the 3-second Pons snipe tax, through Troya Gate and within its caps. If it cannot pay the launch fee plus the buy, nothing is launched."),
+            // Pons v3 (rules.instant): the buy rides inside the launch transaction
+            h("li", {}, r?.instant ? "Initial buy: made inside the launch transaction itself, as the coin's first trade (no snipe tax, no fee), within your Agent Wallet caps. If it cannot pay the launch fee plus the buy, nothing is launched."
+              : "Initial buy: your Agent Wallet buys right after the 3-second Pons snipe tax, through Troya Gate and within its caps. If it cannot pay the launch fee plus the buy, nothing is launched."),
             h("li", {}, "Creator fee: holders of 1M $TROYA keep all of it (0.7% of trading volume plus the tax). Everyone else keeps 0.6% plus the whole tax, and Troya takes 0.1%."),
             h("li", {}, `Holders: no daily limit. Without 1M $TROYA: ${p?.limits?.perDayX ?? r?.limits?.perDayX ?? 1} launch from X a day (${p?.limits?.perDay ?? r?.limits?.perDay ?? 3} a day across X, Telegram and troya.codes).`),
             h("li", {}, "Troya sees your post within seconds and replies with the coin's address and market cap, or with what to fix if it could not launch."),

@@ -64,7 +64,7 @@ export async function mount(view) {
     const yours = c.split ? c.yoursEth : c.onCurveEth;
     const chips = [
       h("span", { class: "cr-chip" }, SRC[c.source] || "Launched through Troya"),
-      c.graduated ? h("span", { class: "cr-chip ok" }, "Graduated") : h("span", { class: "cr-chip" }, "On the Pons curve"),
+      c.version === 3 ? h("span", { class: "cr-chip" }, "Pons v3 pool") : c.graduated ? h("span", { class: "cr-chip ok" }, "Graduated") : h("span", { class: "cr-chip" }, "On the Pons curve"),
       c.split ? h("span", { class: "cr-chip" }, "You 0.6% · Troya 0.1% of volume") : h("span", { class: "cr-chip gold" }, "100% yours"),
       h("span", { class: "cr-chip", title: `1% Pons fee (0.7% to the creator, 0.3% to Pons)${c.creatorTaxBps ? ` + ${Number((c.creatorTaxBps / 100).toFixed(2))}% creator tax` : ", no creator tax"}` }, `Tax ${Number((1 + (c.creatorTaxBps || 0) / 100).toFixed(2))}%`),
     ];
@@ -78,8 +78,10 @@ export async function mount(view) {
       h("div", { class: "cr-main" },
         h("div", { class: "cr-name" }, h("a", { href: `#/token/${c.token}` }, h("b", {}, c.symbol ? `$${c.symbol}` : short(c.token))), h("span", {}, c.name || ""), c.at ? h("small", {}, ago(c.at)) : null),
         h("div", { class: "cr-chips" }, chips),
-        c.graduated ? h("p", { class: "cr-note" }, "Its Uniswap pool's fees reach the Pons escrow when Pons sweeps them, then show up here.") : null),
-      h("div", { class: "cr-amt" }, h("b", {}, eth(yours)), h("small", {}, inUsd(yours) || (yours > 0 ? "waiting for you" : "nothing to claim yet"))),
+        // Pons v3: the fees wait in the Pons hook until Pons's relay sweeps them into the fee escrow (nobody else can)
+        c.version === 3 ? h("p", { class: "cr-note" }, `Its pool's fees reach the Pons v3 fee escrow when Pons sweeps them, on Pons's schedule, then they can be claimed here.${c.pendingEth > 0 ? ` About ${eth(c.pendingEth)} of yours is waiting for that sweep.` : ""}`)
+          : c.graduated ? h("p", { class: "cr-note" }, "Its Uniswap pool's fees reach the Pons escrow when Pons sweeps them, then show up here.") : null),
+      h("div", { class: "cr-amt" }, h("b", {}, eth(yours)), h("small", {}, inUsd(yours) || (yours > 0 ? "waiting for you" : c.pendingEth > 0 ? "claimable after Pons's sweep" : "nothing to claim yet"))),
       act);
   }
 
@@ -110,7 +112,7 @@ export async function mount(view) {
         h("div", {},
           h("div", { class: "k" }, "Waiting for you"),
           h("div", { class: "v" }, eth(data.yoursEth)),
-          h("div", { class: "u" }, [inUsd(data.yoursEth), `${coins.length} coin${coins.length === 1 ? "" : "s"} launched through Troya`, loading ? "refreshing…" : null].filter(Boolean).join(" · "))),
+          h("div", { class: "u" }, [inUsd(data.yoursEth), `${coins.length} coin${coins.length === 1 ? "" : "s"} launched through Troya`, data.pendingEth > 0 ? `${eth(data.pendingEth)} more after Pons's next sweep` : null, loading ? "refreshing…" : null].filter(Boolean).join(" · "))),
         h("div", { class: "cr-sum-act" },
           h("button", { class: "btn primary", type: "button", disabled: busy || !all.length || !(data.yoursEth > 0), onclick: () => claim(all, "Claim all creator fees", data.yoursEth) }, busy ? "Claiming…" : "Claim all"),
           h("button", { class: "btn", type: "button", disabled: busy || loading, onclick: load }, "Refresh"))),

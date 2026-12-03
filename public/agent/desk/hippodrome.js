@@ -209,6 +209,8 @@ export async function mount(view, ctx) {
         h("span", { class: "hp-mc", title: "Market cap" }, h("small", {}, lbl("MC", "Mcap")), h("b", {}, usd(c.mcapUsd, { compact: true })))),
       h("div", { class: "hp-foot" },
         lane === "migrated" ? h("div", { class: "hp-grad" }, h("span", {}, "Graduated"), h("small", {}, c.liquidityUsd != null ? `Pool ${usd(c.liquidityUsd, { compact: true })}` : "Uniswap v4"))
+          // a Pons v3 coin never had a curve: it was born in its own Uniswap v4 pool, so it shows no bonding bar
+          : c.instant ? h("div", { class: "hp-grad", title: "Pons v3: launched straight into a Uniswap v4 pool with locked liquidity, no bonding curve" }, h("span", {}, "Pons v3 pool"), h("small", {}, c.liquidityUsd != null ? `Pool ${usd(c.liquidityUsd, { compact: true })}` : "Uniswap v4"))
           : h("div", { class: "hp-bar", title: `${pct.toFixed(1)}% of the curve filled` }, h("i", { style: { width: `${pct}%` } }), h("span", {}, pct < 0.05 ? "Just started" : `${pct.toFixed(pct < 10 ? 1 : 0)}% bonded`, c.raisedEth != null && c.raisedEth >= 0.0005 ? ` · ${c.raisedEth.toFixed(c.raisedEth < 1 ? 3 : 2)} ETH` : "")),
         h("div", { class: "hp-act" },
           c.teamTest
@@ -237,7 +239,8 @@ export async function mount(view, ctx) {
     // team test coins sink below every real coin of a lane (the sort is stable, so the board's own order holds otherwise)
     const listOf = (k) => d[k].slice().sort((a, b) => !!a.teamTest - !!b.teamTest);
     clear(lanes, LANES.map((l) => h("section", { class: `panel hp-lane ${l.tone}${st.lane === l.key ? " on" : ""}`, "aria-label": l.title },
-      h("header", {}, h("i", { class: "hp-dot" }), h("b", {}, l.title), h("span", { class: "hp-count" }, String(d[l.key].length)), h("small", {}, l.hint)),
+      // Pons v3 coins (no curve) live in New for good: its hint says so once there is one
+      h("header", {}, h("i", { class: "hp-dot" }), h("b", {}, l.title), h("span", { class: "hp-count" }, String(d[l.key].length)), h("small", {}, l.key === "new" && d.new.some((c) => c.instant) ? "Born through Troya: early on the curve, or in a Pons v3 pool" : l.hint)),
       h("div", { class: "hp-list" }, d[l.key].length ? listOf(l.key).map((c) => card(c, l.key))
         : h("div", { class: "hp-empty" }, h("p", {}, l.empty))))));
   }

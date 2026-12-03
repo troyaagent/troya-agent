@@ -325,6 +325,7 @@ export async function mount(view, ctx) {
         onclick: run("Saving…", () => api.post("launch/tg", { mode: m })) }, m[0].toUpperCase() + m.slice(1))))));
     if (f?.factory) {
       card.append(h("p", { class: "muted" }, "Fee splitter factory ", h("a", { class: "mono link", href: `https://robinhoodchain.blockscout.com/address/${f.factory}`, target: "_blank", rel: "noopener" }, short(f.factory, 6)), " is live. Non-holder launches pay Troya 0.1% of volume through it."));
+      card.append(v3SplitterRow(f));
       return card;
     }
     const tIn = h("input", { class: "input mono", value: wallet.address || "", "aria-label": "Treasury for Troya's share", placeholder: "0x… treasury" });
@@ -348,6 +349,36 @@ export async function mount(view, ctx) {
         toast("The fee splitter factory is live.", "ok", 7000);
       }) }, st.busy || "Deploy the factory"));
     return card;
+  }
+
+  // Pons v3: its fees are swept into a different escrow, so v3 coins need their own splitter factory: the same tested build
+  // deployed with the v3 escrow (the server files the deployment as factoryV3 from that constructor argument). Launches use
+  // it only once the server runs with PONS_LAUNCH_VERSION=3.
+  function v3SplitterRow(f) {
+    if (f.factoryV3) return h("p", { class: "muted" }, "Pons v3 fee splitter factory ", h("a", { class: "mono link", href: `https://robinhoodchain.blockscout.com/address/${f.factoryV3}`, target: "_blank", rel: "noopener" }, short(f.factoryV3, 6)),
+      f.ponsVersion === 3 ? " is live and in use (launches go to Pons v3)." : " is registered; launches use it once the server runs with PONS_LAUNCH_VERSION=3.");
+    if (!f.escrowV3) return h("span");
+    const tIn = h("input", { class: "input mono", value: wallet.address || "", "aria-label": "Treasury for Troya's share on Pons v3", placeholder: "0x… treasury" });
+    return h("div", { class: "lx-coin" },
+      h("b", {}, "Pons v3 fee splitter"),
+      h("span", { class: "muted" }, `Not deployed yet. ${f.ponsVersion === 3 ? "Launches go to Pons v3 now, so non-holder launches send the whole creator fee to the creator until it is." : "Deploy it before switching launches to Pons v3 (PONS_LAUNCH_VERSION=3)."} Same tested build as the live factory; its escrow is the Pons v3 fee escrow.`),
+      h("label", { class: "field" }, h("span", {}, "Treasury"), tIn),
+      h("button", { class: "btn primary", type: "button", disabled: !!st.busy, onclick: run("Deploying…", async () => {
+        const treasury = tIn.value.trim();
+        if (!/^0x[0-9a-fA-F]{40}$/.test(treasury)) throw new Error("Enter the treasury address.");
+        const b = await api.get("launch/splitter");
+        const ok = await review({ title: "Deploy the Pons v3 fee splitter factory", summary: "Creates one splitter per non-holder coin launched on Pons v3: 0.1% of volume to Troya, the rest to the creator, fixed forever.",
+          rows: [["Pons v3 fee escrow", short(b.escrowV3, 6)], ["Treasury", short(treasury, 6)], ["Owner (treasury changes only)", short(wallet.address, 6)], ["Build", "the tested TroyaFeeSplitterFactory (same bytecode as the live one)"], ["Gas", "about 1.5M gas"]],
+          confirmLabel: "Continue in wallet" });
+        if (!ok) return;
+        const data = b.bytecode + AbiCoder.defaultAbiCoder().encode(["address", "address", "address"], [b.escrowV3, treasury, wallet.address]).slice(2);
+        const signer = await signerFor("robinhood");
+        const hash = await signer.sendUncheckedTransaction({ data });
+        const rc = await waitReceipt("robinhood", hash, { timeoutMs: 180_000 });
+        if (rc?.status !== 1) throw new Error("The deployment failed on chain.");
+        await api.post("launch/splitter/register", { hash });
+        toast("The Pons v3 fee splitter factory is live.", "ok", 7000);
+      }) }, st.busy || "Deploy the v3 factory"));
   }
 
   // the browser's Back button from X's page can bring this page back from the back-forward cache still "Opening X…"

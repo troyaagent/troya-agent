@@ -31,6 +31,9 @@ export async function recordPending() {
   savePending(left);
 }
 const TOKEN_LAUNCHED = "0x8d4aad4953d0ca700d468f3753aa14432d1b35b43ec6409f051fb6aa43a89607"; // TokenLaunched(address,address,address,address,uint256,uint256)
+// Pons v3 (the server runs with PONS_LAUNCH_VERSION=3, the menu says version: 3): TokenLaunchedInstant, the coin in topic1 too
+const TOKEN_LAUNCHED_V3 = "0x842c5bda411a0e2bd89d5c6ff6127908991b5ace838b8ffea29341800846f331";
+const isV3 = (menu) => menu?.version === 3;
 const PC_DRAFT = "troya.createDraft", DRAFT_KEYS = ["name", "symbol", "description", "website", "twitter", "telegram", "logoUrl", "github"];
 
 /* ---------- curve and cost (plain numbers, no page state) ---------- */
@@ -39,6 +42,16 @@ const toWei = (eth) => BigInt(Math.round(Number(eth || 0) * 1e6)) * 10n ** 12n;
  *  left them out (constant product on phantom + real quote, the whole supply in the curve; see robinhood.mjs). */
 export function curveFigures(menu, buyEth = 0, taxBps = 0) {
   const cfg = menu?.configs?.[0];
+  if (isV3(menu)) {
+    // Pons v3: no curve. The coin opens in its Uniswap v4 pool at startMcapEth (the whole supply against no ETH, the same
+    // maths as a curve whose phantom quote is that market cap), and the first buy inside the launch pays no fee at all
+    const s = Number(cfg?.startMcapEth);
+    if (!(s > 0)) return null;
+    const eu = Number(menu.ethUsd) > 0 ? Number(menu.ethUsd) : null, net = Number(buyEth) > 0 ? Number(buyEth) : 0;
+    return { instant: true, startEth: s, gradEth: null, graduationEth: null, startUsd: menu.startMcapUsd ?? (eu ? s * eu : null), gradUsd: null,
+      feeUsd: menu.launchFeeUsd ?? (eu && menu.launchFeeEth != null ? menu.launchFeeEth * eu : null),
+      buySharePct: net > 0 ? (net / (s + net)) * 100 : 0, buyFillPct: 0 };
+  }
   const p = Number(cfg?.phantomQuoteEth), g = Number(cfg?.graduationEth);
   if (!(p > 0) || !(g > 0)) return null;
   const startEth = cfg.startMcapEth ?? p, gradEth = cfg.gradMcapEth ?? (p + g) ** 2 / p;
@@ -58,6 +71,11 @@ export function curveFigures(menu, buyEth = 0, taxBps = 0) {
 export function launchBlock(b, buyWei = 0n) {
   if (!b?.simulation?.ok) return { kind: "sim", error: String(b?.simulation?.error || "the launch reverted") };
   const fee = BigInt(b.value || 0), bal = b.balanceWei != null ? BigInt(b.balanceWei) : null;
+  // Pons v3: the value already is the launch fee plus the first buy, one transaction
+  if (b.version === 3) {
+    if (b.enoughBalance === false || (bal != null && bal < fee + GAS)) return { kind: b.devBuy ? "buy" : "fee", bal, need: fee + GAS };
+    return null;
+  }
   if (b.enoughBalance === false || (bal != null && bal <= fee)) return { kind: "fee", bal, need: fee + GAS };
   if (buyWei > 0n && bal != null && bal < fee + buyWei + 2n * GAS) return { kind: "buy", bal, need: fee + buyWei + 2n * GAS };
   return null;
@@ -148,6 +166,10 @@ export async function mount(view, ctx = {}) {
   }
 
   const HEAD_V6 = "Launch on Robinhood Chain through Pons Family: one transaction creates the coin and its bonding curve. It graduates to a Uniswap v4 pool once the curve fills. Launching through Troya is free: you earn 0.6% of trading volume plus any creator tax you set, Troya takes 0.1%. Hold 1,000,000 $TROYA and you keep the whole 0.7%.";
+  const HEAD_V3 = "Launch on Robinhood Chain through Pons Family v3: one transaction creates the coin straight in its own Uniswap v4 pool, liquidity locked, no bonding curve. Launching through Troya is free: you earn 0.6% of trading volume plus any creator tax you set, Troya takes 0.1%. Hold 1,000,000 $TROYA and you keep the whole 0.7%.";
+  const BUY_NOTE = "When the launch confirms, Swap opens with this buy for you to review and sign: a second transaction, checked by the Gate like any trade. Pons puts a launch snipe tax on the first seconds (it starts at 99% and halves every few blocks); your own wallet is exempt, so your buy pays the normal fee.";
+  const BUY_NOTE_V3 = "Made inside the launch transaction itself, as the coin's first trade: no snipe tax and no fee. You sign one transaction for the launch fee plus the buy, and the coins land in your wallet.";
+  const buyNote = h("p", { class: "note", style: { marginTop: 0 } }, BUY_NOTE);
   const headP = h("p", {}, HEAD_V6);
   const form = h("div", { class: "lc-form" });
   const side = h("aside", { class: "lc-side" });
@@ -337,7 +359,7 @@ export async function mount(view, ctx = {}) {
     h("section", { class: "lc-sec" },
       h("h2", {}, "Buy right after launch ", h("span", { class: "muted" }, "(optional)")),
       buyBox,
-      h("p", { class: "note", style: { marginTop: 0 } }, "When the launch confirms, Swap opens with this buy for you to review and sign: a second transaction, checked by the Gate like any trade. Pons puts a launch snipe tax on the first seconds (it starts at 99% and halves every few blocks); your own wallet is exempt, so your buy pays the normal fee.")),
+      buyNote),
     sumBox, balNote, btn, status, pcFold);
 
   let menuAlert = null;
@@ -357,6 +379,14 @@ export async function mount(view, ctx = {}) {
   // where the curve starts and graduates, in market cap (dollars when the ETH price is known)
   function curveBox(f) {
     if (!f) return h("div", { class: "lc-curve" }, h("span", { class: "lc-curve-k" }, "Bonding curve"), h("p", {}, st.menuErr ? "The curve details are unavailable right now." : "Reading the Pons curve…"));
+    if (f.instant) {
+      const start = `≈ ${money(f.startUsd, f.startEth)}`;
+      return h("div", { class: "lc-curve" },
+        h("span", { class: "lc-curve-k" }, "Uniswap v4 pool · Pons v3"),
+        h("div", { class: "lc-curve-ends" }, h("div", {}, h("span", {}, "Opens at"), h("b", {}, start), h("span", {}, "market cap"))),
+        h("p", {}, "No bonding curve: the coin trades in its own Uniswap v4 pool from the first block, its liquidity locked by Pons."),
+        st.buy ? h("p", {}, `Your ${st.buy} ETH first buy gets ≈ ${num(f.buySharePct, 2)}% of the supply, inside the launch.`) : null);
+    }
     const start = `≈ ${money(f.startUsd, f.startEth)}`, grad = `≈ ${money(f.gradUsd, f.gradEth)}`;
     return h("div", { class: "lc-curve" },
       h("span", { class: "lc-curve-k" }, "Bonding curve"),
@@ -374,13 +404,13 @@ export async function mount(view, ctx = {}) {
     const f = curveFigures(st.menu, st.buy, st.tax);
     const rowsInfo = [
       ["Network", "Robinhood Chain · 4663"],
-      ["Launchpad", "Pons Family (bonding curve)"],
+      ["Launchpad", isV3(st.menu) ? "Pons Family v3 (Uniswap v4 pool)" : "Pons Family (bonding curve)"],
       ["Supply", cfg ? `${num(Number(cfg.supply), 0)} (fixed)` : "1,000,000,000 (fixed)"],
       ["Total tax", totalTax(st.tax)],
       ["Trading fee", feeText()],
       ["Troya fee", troyaText()],
       ["Launch fee", st.menu ? `${tiny(st.menu.launchFeeEth)} ETH${f?.feeUsd != null ? ` (≈ ${usdC(f.feeUsd)})` : ""}, paid to Pons` : "…"],
-      st.buy ? ["First buy", `${st.buy} ETH on Swap, after the launch`] : null,
+      st.buy ? ["First buy", isV3(st.menu) ? `${st.buy} ETH inside the launch transaction` : `${st.buy} ETH on Swap, after the launch`] : null,
     ].filter(Boolean);
     clear(side,
       h("div", { class: "lc-prev panel" },
@@ -411,7 +441,7 @@ export async function mount(view, ctx = {}) {
       h("div", {}, h("b", {}, "You pay "), st.buy ? `${fee} + ${st.buy} ETH first buy` : fee, ", plus network fees."),
       h("div", { class: "fine" }, `Total tax ${totalTax(st.tax)} · Name, ticker and image are permanent`),
       lim ? h("div", { class: `fine${st.limitHit ? " lc-sum-stop" : ""}` }, lim) : null);
-    const need = st.menu ? BigInt(st.menu.launchFeeWei) + toWei(st.buy) + (st.buy ? 2n : 1n) * GAS : 0n;
+    const need = st.menu ? BigInt(st.menu.launchFeeWei) + toWei(st.buy) + (st.buy && !isV3(st.menu) ? 2n : 1n) * GAS : 0n;
     if (wallet.address && st.bal && st.bal.raw < need) {
       clear(balNote, `Your Robinhood Chain balance is ${tiny(st.bal.amount)} ETH, below the launch fee${st.buy ? `, your ${st.buy} ETH first buy` : ""} and gas. `,
         h("a", { class: "link", href: "#/bridge", onclick: () => saveDraft() }, "Bridge ETH in"));
@@ -513,11 +543,14 @@ export async function mount(view, ctx = {}) {
       const b = await api.post("launch/build", {
         creator: wallet.address, name: st.name.trim(), symbol: st.symbol.trim(), logo: st.logo, description: st.description.trim(),
         website: st.website.trim(), twitter: st.twitter.trim(), telegram: st.telegram.trim(), creatorTaxBps: st.tax, feeRecipient: p.recipient,
+        // Pons v3: the first buy goes inside the launch; the plan's version must still be the server's (else 409, review again)
+        ...(p.version === 3 ? { devBuyEth: st.buy, version: 3 } : p.version ? { version: p.version } : {}),
       });
+      const v3 = b.version === 3;
       // a failed simulation or a balance that cannot pay never reaches the review: there is nothing to sign
       const buy = st.buy, stop = launchBlock(b, toWei(buy));
       if (stop) { st.busy = false; paintBtn(); await blocked(stop); return; }
-      const f = curveFigures(st.menu, buy, b.creatorTaxBps);
+      const f = curveFigures(v3 ? { ...(st.menu?.version === 3 ? st.menu : {}), version: 3, configs: [b.config], launchFeeEth: Number(b.launchFeeWei) / 1e18, ethUsd: st.menu?.ethUsd } : st.menu, buy, b.creatorTaxBps);
       const feeEth = tiny(fromRaw(b.launchFeeWei));
       const ok = await review({
         title: "Review launch",
@@ -526,15 +559,18 @@ export async function mount(view, ctx = {}) {
           ["Network", "Robinhood Chain · 4663"],
           ["Launchpad", `Pons factory ${short(b.to)}`],
           ["Coin address", b.predicted ? h("span", { class: "mono" }, short(b.predicted.token, 6)) : "Shown after launch"],
-          ["Curve", f ? `starts at ≈ ${money(f.startUsd, f.startEth)} market cap, graduates at ≈ ${money(f.gradUsd, f.gradEth)} (${num(b.config.graduationEth, 2)} ETH put in)` : `graduates at ${num(b.config.graduationEth, 2)} ETH raised`],
+          v3 ? ["Pool", f ? `Uniswap v4, liquidity locked, no curve: opens at ≈ ${money(f.startUsd, f.startEth)} market cap` : "Uniswap v4, liquidity locked, no curve"]
+            : ["Curve", f ? `starts at ≈ ${money(f.startUsd, f.startEth)} market cap, graduates at ≈ ${money(f.gradUsd, f.gradEth)} (${num(b.config.graduationEth, 2)} ETH put in)` : `graduates at ${num(b.config.graduationEth, 2)} ETH raised`],
           ["Total tax", totalTax(b.creatorTaxBps)],
           ["Trading fee", p.split ? "1% (you earn 0.6% of volume, Troya 0.1%)" : "1% (you earn 0.7% of volume)"],
           ["Fee recipient", p.split ? h("span", {}, "Troya fee splitter ", h("span", { class: "mono" }, short(p.recipient)), ": pays you 0.6% of volume", b.creatorTaxBps ? " plus all your tax" : "", ", Troya 0.1%") : `${short(wallet.address)} (you)`],
           ["Launch fee", `${feeEth} ETH${f?.feeUsd != null ? ` (≈ ${usdC(f.feeUsd)})` : ""}`],
           ["You send", `${tiny(fromRaw(b.value))} ETH + network fee`],
-          buy ? ["Then you buy", `${buy} ETH of $${st.symbol.trim()} on Swap: checked by the Gate, signed on its own`] : null,
+          v3 && b.devBuy ? ["First buy", `${buy} ETH of $${st.symbol.trim()} inside the launch: ≈ ${num(b.devBuy.sharePct, 2)}% of the supply, no fee, no snipe tax`] : null,
+          v3 && b.devBuy ? ["Total", `${feeEth} launch fee + ${buy} buy = ${tiny(fromRaw(b.value))} ETH in one transaction, plus the network fee`] : null,
+          buy && !v3 ? ["Then you buy", `${buy} ETH of $${st.symbol.trim()} on Swap: checked by the Gate, signed on its own`] : null,
           // added in wei: tiny() cuts digits, so a float sum like 0.010499… would read 0.0104
-          buy ? ["Total", `${feeEth} launch fee + ${buy} buy = ${tiny(fromRaw(BigInt(b.value) + toWei(buy)))} ETH, plus network fees`] : null,
+          buy && !v3 ? ["Total", `${feeEth} launch fee + ${buy} buy = ${tiny(fromRaw(BigInt(b.value) + toWei(buy)))} ETH, plus network fees`] : null,
         ],
         extra: h("div", { class: "alert ok", style: { marginBottom: "10px" } }, "Simulated against Robinhood Chain: the launch succeeds."),
         confirmLabel: "Launch in wallet",
@@ -549,14 +585,16 @@ export async function mount(view, ctx = {}) {
       const rc = await waitReceipt("robinhood", hash, { timeoutMs: 180_000 });
       if (rc && rc.status === 1) {
         // the factory's TokenLaunched(token, curve, deployer, …) event names the coin; fall back to the simulated address
-        const fromLog = rc.logs?.find((l) => l.address?.toLowerCase() === b.to.toLowerCase() && l.topics?.[0] === TOKEN_LAUNCHED)?.topics?.[1];
+        const fromLog = rc.logs?.find((l) => l.address?.toLowerCase() === b.to.toLowerCase() && (l.topics?.[0] === TOKEN_LAUNCHED || l.topics?.[0] === TOKEN_LAUNCHED_V3))?.topics?.[1];
         const token = fromLog ? "0x" + fromLog.slice(26) : b.predicted?.token;
         journal({ kind: "launch", chain: "robinhood", hash, token, name: st.name.trim(), symbol: st.symbol.trim(), rationale: "Coin created from the Create coin page" });
         // recorded with a few retries (the node may not have the receipt yet); if it still fails, the next visit sends it
         (async () => { for (const wait of [0, 4000, 12000]) { await new Promise((r) => setTimeout(r, wait)); if (await api.post("launch/record", rec).then(() => true, () => false)) { savePending(pendingList().filter((x) => x.hash !== hash)); return; } } })();
-        st.done = { hash, token, url: token ? `https://ponsfamily.com/launchpad/${token.toLowerCase()}` : null, buy: token ? buy : 0, at: Date.now() };
+        // on v3 the first buy was part of the launch: nothing left to buy, no Swap step
+        st.done = { hash, token, url: token ? `https://ponsfamily.com/launchpad/${token.toLowerCase()}` : null, buy: token && !v3 ? buy : 0, at: Date.now() };
         showDone();
-        if (st.done.buy) {
+        if (v3 && b.devBuy) toast(`Coin launched with your ${buy} ETH first buy inside the launch.`, "ok", 7000);
+        else if (st.done.buy) {
           // the first buy: Swap opens with it filled in, the Gate runs and the user signs it there (Back returns to this screen)
           toast(`Coin launched. Swap is open with your ${buy} ETH buy: review it and sign. Back brings you to the share step.`, "ok", 9000);
           location.hash = swapHref(token, buy);
@@ -620,10 +658,12 @@ export async function mount(view, ctx = {}) {
   paintSide();
   paintBtn();
   if (st.done) showDone(true);
-  api.get("launch/menu").then((m) => { st.menu = m; }).catch((e) => { st.menuErr = `Could not read the Pons launch options: ${e.message}`; })
+  // a v3 menu (the server launches on Pons v3) turns the page's curve wording into pool wording
+  const v3Words = () => { if (!isV3(st.menu)) return; headP.textContent = HEAD_V3; buyNote.textContent = BUY_NOTE_V3; };
+  api.get("launch/menu").then((m) => { st.menu = m; v3Words(); }).catch((e) => { st.menuErr = `Could not read the Pons launch options: ${e.message}`; })
     .finally(() => { if (alive) { paintTax(); paintSide(); paintBtn(); } });
   refreshPlan();
-  api.get("launch/rules").then((r) => { st.rules = r; if (r?.splitter?.live) headP.textContent = HEAD_V6; if (alive) paintSide(); }).catch(() => {});
+  api.get("launch/rules").then((r) => { st.rules = r; if (r?.splitter?.live) headP.textContent = HEAD_V6; v3Words(); if (alive) paintSide(); }).catch(() => {});
   paintPc(); loadXMe();
   const off = onWallet(() => { refreshBal(); refreshPlan(); paintBtn(); loadXMe(); });
   return () => { alive = false; off(); if (st.preview && !st.done) URL.revokeObjectURL(st.preview); };

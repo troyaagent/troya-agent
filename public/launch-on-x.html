@@ -88,7 +88,7 @@
       <li class="lg-step rv"><span class="lg-n">1</span><div><b>Troya sees your post</b><span>As soon as it is published.</span></div></li>
       <li class="lg-step rv"><span class="lg-n">2</span><div><b>It checks the rules</b><span>Linked account, Launch from X on, today's launches, the name, the tax, the buy and the ETH in your Agent Wallet.</span></div></li>
       <li class="lg-step rv"><span class="lg-n">3</span><div><b>Your Agent Wallet launches the coin</b><span>On Robinhood Chain. With 1M $TROYA the creator fee goes straight to your own wallet; without it, through the fee-split contract (0.6% of volume to you, 0.1% to Troya). The coin is checked by the Gate.</span></div></li>
-      <li class="lg-step rv"><span class="lg-n">4</span><div><b>Initial buy</b><span>If you asked for one: right after the first 3 seconds (the launch snipe tax), through the Gate and within your Agent Wallet caps.</span></div></li>
+      <li class="lg-step rv"><span class="lg-n">4</span><div><b>Initial buy</b><span data-v3="If you asked for one: inside the launch transaction itself, as the coin&rsquo;s first trade (no snipe tax, no fee), within your Agent Wallet caps.">If you asked for one: right after the first 3 seconds (the launch snipe tax), through the Gate and within your Agent Wallet caps.</span></div></li>
       <li class="lg-step rv"><span class="lg-n">5</span><div><b>Troya replies to your post</b><span>The address, the market cap and a link to trade it on Troya. If it could not launch, the reply says why and how to fix it, and nothing is spent.</span></div></li>
       <li class="lg-step rv"><span class="lg-n">6</span><div><b>The coin joins Troya Launches</b><span>In the New lane, with its horse badge: <a class="ulink" href="/agent#/troya-launches">troya.codes/agent → Troya Launches</a>.</span></div></li>
     </ol>
@@ -100,7 +100,7 @@
     <div class="lg-grid">
       <div class="lg-card rv"><small>Launching</small><p>The Pons launch fee (<span data-launch-fee>0.0005</span> ETH today) comes from your Agent Wallet, which needs <span data-launch-need>0.0006</span> ETH for a launch without a buy. <b>Troya pays the gas.</b> Troya charges nothing to launch.</p></div>
       <div class="lg-card rv"><small>Your creator fee</small><p><b>Holders of 1M $TROYA: 100% yours</b>, to your own wallet (the one linked to X): 70% of the 1% trading fee, so 0.7% of every trade's volume, plus your whole creator tax, before and after the coin graduates. <b>Everyone else: 0.6% of volume plus the whole tax</b>; Troya takes 0.1% of volume.</p></div>
-      <div class="lg-card rv"><small>Claiming it</small><p>Creator fees wait on the coin's Pons curve and in the Pons fee escrow. Claim them in one click on Troya's <a class="ulink" href="/agent#/creator">Creator desk</a> with the wallet you launch with: it shows what is waiting for each coin and sends it to your wallet.</p></div>
+      <div class="lg-card rv"><small>Claiming it</small><p data-v3="Creator fees wait in the coin&rsquo;s Pons pool until Pons sweeps them into its fee escrow, on its own schedule. Claim them in one click on Troya&rsquo;s <a class=&quot;ulink&quot; href=&quot;/agent#/creator&quot;>Creator desk</a> with the wallet you launch with: it shows what is waiting for each coin and sends it to your wallet.">Creator fees wait on the coin's Pons curve and in the Pons fee escrow. Claim them in one click on Troya's <a class="ulink" href="/agent#/creator">Creator desk</a> with the wallet you launch with: it shows what is waiting for each coin and sends it to your wallet.</p></div>
       <div class="lg-card rv"><small>Your initial buy</small><p>The coins land in your Agent Wallet. See <a class="ulink" href="#sell">Selling your initial buy</a> below.</p></div>
     </div>
     <p class="lg-note rv">Troya’s 0.1% always goes through a fee-split contract that nobody can change, on every launch path.</p>
@@ -135,7 +135,7 @@
     <div class="eyebrow-line"><span>07 / Troya Launches</span></div>
     <h2 id="board-h" class="h2 words" data-words>Every coin born through Troya, on one board</h2>
     <div class="lg-grid three">
-      <div class="lg-card rv"><small class="dot-new">New</small><p>Launched through Troya and still early on its Pons curve.</p></div>
+      <div class="lg-card rv"><small class="dot-new">New</small><p data-v3="Launched through Troya: early on its Pons curve, or (Pons v3) trading in its own Uniswap v4 pool from the first block.">Launched through Troya and still early on its Pons curve.</p></div>
       <div class="lg-card rv"><small class="dot-almost">Almost bonded</small><p>Its curve is at least 50% full.</p></div>
       <div class="lg-card rv"><small class="dot-mig">Migrated</small><p>Graduated to its own Uniswap v4 pool. $TROYA leads this lane.</p></div>
     </div>
@@ -216,6 +216,8 @@ fetch("/api/launch/menu").then((r) => (r.ok ? r.json() : null)).then((m) => {
   const need = Math.ceil((fee + 0.0001) * 1e6 - 1e-6) / 1e6;
   for (const el of document.querySelectorAll("[data-launch-fee]")) el.textContent = eth(fee);
   for (const el of document.querySelectorAll("[data-launch-need]")) el.textContent = eth(need);
+  // Pons v3 (the server launches with PONS_LAUNCH_VERSION=3): no curve, the initial buy rides inside the launch
+  if (m?.version === 3) for (const el of document.querySelectorAll("[data-v3]")) el.innerHTML = el.getAttribute("data-v3");
 }).catch(() => {});
 </script>
 </body>

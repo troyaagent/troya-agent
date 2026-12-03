@@ -13,9 +13,10 @@ export async function mount(view) {
   useCss("perps");
   let alive = true;
   const grid = h("div", { class: "cc-grid" });
+  const head = pageHead("Create coin", "Three ways to launch a coin on Robinhood Chain through Troya. Each one lands on the Pons curve, gets checked by the Gate, and shows up in Troya Launches.");
   // 72 px of room at the bottom: the floating Ask Troya orb never sits on the last card's button
   clear(view, h("div", { class: "dk cc", style: { paddingBottom: "72px" } },
-    pageHead("Create coin", "Three ways to launch a coin on Robinhood Chain through Troya. Each one lands on the Pons curve, gets checked by the Gate, and shows up in Troya Launches."),
+    head,
     grid,
     h("p", { class: "cc-foot" }, "Every coin born through Troya: ", h("a", { class: "ulink", href: "#/troya-launches" }, "Troya Launches"), " · Fees from your coins: ", h("a", { class: "ulink", href: "#/creator" }, "Creator desk"), " · Every new coin on Robinhood Chain: ", h("a", { class: "ulink", href: "#/launch" }, "All launches"))));
 
@@ -31,6 +32,8 @@ export async function mount(view) {
   }
 
   function paint(r) {
+    // Pons v3 (the server launches with PONS_LAUNCH_VERSION=3): no curve, a Uniswap v4 pool from the first block
+    if (r?.instant) { const p = head.querySelector("p"); if (p) p.textContent = "Three ways to launch a coin on Robinhood Chain through Troya. Each one lands in its own Pons v3 Uniswap pool, gets checked by the Gate, and shows up in Troya Launches."; }
     const min = (r?.holderMin || 1_000_000).toLocaleString("en-US");
     const fee = `You earn 0.6% of trading volume, Troya 0.1%. Hold ${min} $TROYA and you keep the whole 0.7%.`;
     clear(grid,

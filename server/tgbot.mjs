@@ -1466,3 +1466,22 @@ Check your status: /wallet in a private chat with me.`;
 
 // F20: Troya on X answers with the same knowledge and tools as the Telegram bot
 export { TG_SYSTEM, TG_TOOLS, tgExec, linkNotes };
+
+// a raid the team starts on the owner's word (tools/ops, 3 Dec 2026: "tempel saja"), the same as an admin's /raid <link>
+// <likes> <reposts> <replies>: the pick and its targets are saved, the board is posted to the group, and the running bot's
+// sweep tracks it from the saved state
+export async function startRaid(tg, { chat = "@troyaagent", handle = "Troyaagent", id, targets }) {
+  if (!gStore || !/^\d{5,25}$/.test(String(id || "")) || !targets) throw new Error("startRaid needs the store, a post id and targets");
+  let text = "", postedAt = null;
+  try {
+    const r = await fetch(`https://api.fxtwitter.com/${handle}/status/${id}`, { headers: { "user-agent": "troya-agent-bot" }, signal: AbortSignal.timeout(5000) });
+    const j = await r.json();
+    if (j?.tweet) { text = String(j.tweet.text || "").slice(0, 400); postedAt = j.tweet.created_timestamp ? j.tweet.created_timestamp * 1000 : null; }
+  } catch {}
+  await gStore.update(RAID_FILE, {}, (s) => ({ ...s, pick: { id: String(id), handle, text, postedAt, by: "team", at: Date.now(), until: Date.now() + RAID_PICK_TTL, targets, track: { chatId: null, until: Date.now() + RAID_TRACK_MS, lastRead: 0, done: false } } }));
+  const b = await raidBoard();
+  const sent = await tg("sendMessage", { chat_id: chat, text: `Raid is live for the next hour: Troya reads the post's likes, reposts and replies every minute and updates this message.\n\n${b.text}`, parse_mode: "HTML", reply_markup: b.markup, link_preview_options: { is_disabled: true } });
+  if (!sent?.ok) throw new Error(sent?.description || "Telegram refused the raid board");
+  await gStore.update(RAID_FILE, {}, (s) => { if (s.pick?.track) { s.pick.track.chatId = sent.result.chat.id; s.pick.track.msg = sent.result.message_id; } return s; });
+  return { chatId: sent.result.chat.id, msg: sent.result.message_id };
+}

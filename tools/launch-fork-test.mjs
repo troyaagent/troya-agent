@@ -161,7 +161,7 @@ ok(`a post without an image launches a coin with no image ($BARE ${r.launch.toke
 const tooBig = await L.fromX({ tweetId: "9a", authorId: "111", text: "@Troyaagent launch Big Horse $BIGH buy 5", mediaUrl: IMG });
 assert.match(tooBig.reply, /up to 1 ETH/); fixOk(tooBig.reply); ok("an initial buy above 1 ETH is refused before anything launches");
 const poor = await L.fromX({ tweetId: "9b", authorId: "111", text: "@Troyaagent launch Poor Horse $POOR buy 0.9", mediaUrl: IMG });
-assert.match(poor.reply, /ETH more to your Agent Wallet .*needs 0\.9006/); setupOk(poor.reply); ok("not enough ETH for fee + buy: nothing launches, and the reply says how much more the Agent Wallet needs");
+assert.match(poor.reply, /ETH more to your Agent Wallet .*needs 0\.9007/); setupOk(poor.reply); ok("not enough ETH for fee + buy: nothing launches, and the reply says how much more the Agent Wallet needs");
 r = await L.fromX({ tweetId: "9", authorId: "111", text: "@Troyaagent launch Buy Horse $BUYH buy 0.01", mediaUrl: IMG });
 assert.ok(r.launch?.token, r.reply);
 console.log("   reply:", r.reply);

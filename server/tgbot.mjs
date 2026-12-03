@@ -554,7 +554,8 @@ const greeted = new Map();   // "chat:user" → last greeted back; "chat:greet" 
 // a member who asks for the dev and not the bot (2 Dec 2026, ndicholah: "I am tired of bot speaking", then "I don't want any
 // AI agent. I want the dev", and the bot answered both, the second time pointing him to a form): the bot goes quiet to that
 // member for 12 hours unless they tag it, and the owner is told at once so a person answers
-const NO_BOT = /\b(?:tired of (?:the |this |a )?bots?|bots? (?:speaking|talking|answering)|(?:don'?t|do not|dont) want (?:any |the |this |an? )?(?:ai|bots?|agent)|want (?:the |a |real )*(?:dev|developer|human|team)\b|speak (?:to us )?as a human|stop (?:the |this )?bot|no more bots?|enough (?:of )?(?:the )?bots?|not (?:the |a |this )?bot)\b/i;
+const NO_BOT = /\b(?:tired of (?:the |this |a )?bots?|bots? (?:speaking|talking|answering)|(?:don'?t|do not|dont) want (?:any |the |this |an? )?(?:ai|bots?|agent)|want (?:the |a |real )*(?:dev|developer|human|team)\b|speak (?:to us )?as a human|stop (?:the |this )?bot|no more bots?|enough (?:of )?(?:the )?bots?|not (?:the |a |this )?bot|not (?:an? )?ai\b|no (?:more )?ai\b|(?:real|active|actual|human) (?:dev|devs|developer|team)\b|see (?:the |an? )?(?:active |real )?(?:dev|devs|developer)\b|where (?:is|'s) (?:the )?(?:dev|devs|developer|team)\b|(?:dev|team|owner) (?:is |are )?(?:already )?(?:not here|gone|missing|absent|left))\b/i;
+// (3 Dec 2026, Dj Micro: "I want to see active drv like most projects do. Not ai all the time", answered again by the bot)
 const quietFor = new Map();  // "chat:user" → until when the bot stays quiet to them
 // a message that opens by talking to the dev ("Dev what are you doing right now", Roq, 2 Dec 2026, an hour after ndicholah
 // asked for the dev): the bot does not answer for the dev; the owner gets it on Telegram (once per member every 3 hours)

@@ -176,11 +176,13 @@ function callerModule(opts) {
   for (const m of stack.matchAll(/[\\/]server[\\/]([\w.-]+)\.mjs/g)) if (m[1] !== "robinhood") return m[1];
   return /robinhood\.mjs/.test(stack) ? "robinhood" : "other";
 }
-function noteThrottle(opts, kind) {
+function noteThrottle(opts, kind, method) {
   const mod = callerModule(opts);
   let t = throttles.get(mod);
-  if (!t) { t = { n: 0, gaveUp: 0, busy: 0, recent: [] }; throttles.set(mod, t); }
+  if (!t) { t = { n: 0, gaveUp: 0, busy: 0, recent: [], methods: {} }; throttles.set(mod, t); }
   t[kind]++;
+  // which call met the 429, so the hungry read is named instead of guessed (4 Dec 2026, devlinks)
+  if (kind === "n" && method) t.methods[method] = (t.methods[method] || 0) + 1;
   if (kind === "n") { t.recent.push(Date.now()); if (t.recent.length > 5000) t.recent.splice(0, t.recent.length - 5000); }
 }
 /** 429s per module since the server started: { module: { n, gaveUp, busy, lastHour } } */
@@ -188,7 +190,7 @@ export function rpcThrottles() {
   const cut = Date.now() - 3600_000, out = {};
   for (const [mod, t] of throttles) {
     while (t.recent.length && t.recent[0] < cut) t.recent.shift();
-    out[mod] = { n: t.n, gaveUp: t.gaveUp, busy: t.busy, lastHour: t.recent.length };
+    out[mod] = { n: t.n, gaveUp: t.gaveUp, busy: t.busy, lastHour: t.recent.length, methods: t.methods };
   }
   return out;
 }
@@ -210,7 +212,7 @@ async function send1(url, host, payload, timeoutMs, opts) {
     body: JSON.stringify(payload), signal: AbortSignal.timeout(timeoutMs),
   });
   if (res.status === 429) {
-    noteThrottle(opts, "n");
+    noteThrottle(opts, "n", Array.isArray(payload) ? `batch:${payload[0]?.method || "?"}` : payload?.method);
     res.body?.cancel?.().catch?.(() => {});
     throw Object.assign(new Error("upstream 429"), { transient: true, status: 429, retryAfter: retryAfterMs(res.headers.get("retry-after")) });
   }

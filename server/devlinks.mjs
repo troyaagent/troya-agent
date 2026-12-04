@@ -274,6 +274,32 @@ async function logs(filter, from, to, head, acc = { out: [], partial: false, fro
 const compact = (l) => ({ from: at(l.topics[1]), to: at(l.topics[2]), v: big(l.data), block: Number(BigInt(l.blockNumber)), li: Number(BigInt(l.logIndex || 0)),
   tx: lc(l.transactionHash), ts: l.blockTimestamp && Number(BigInt(l.blockTimestamp)) > 0 ? Number(BigInt(l.blockTimestamp)) * 1000 : 0 });
 
+// A coin's transfer history, read once and then only from where the last read stopped (4 Dec 2026: every recompute read the
+// whole history since the launch again, about 200 refused official-RPC reads an hour at its peak). Kept in memory for the
+// coins read most recently; a history that reached the read cap (partial) is never kept, so it is read in full as before.
+const HIST_COINS = 300;
+const histMemo = new Map();   // token → { launch, to, out: compact transfers }
+async function transfersOf(t, launchBlock, end, head) {
+  const hit = histMemo.get(t);
+  if (hit && hit.launch === launchBlock && hit.to <= end) {
+    if (hit.to === end) return { out: hit.out, partial: false, from: launchBlock, cached: true };
+    const inc = await logs({ address: t, topics: [T_TRANSFER] }, hit.to + 1, end, head).catch(() => null);
+    if (inc && !inc.partial && hit.out.length + inc.out.length < MAX_TRANSFERS) {
+      const out = hit.out.concat(inc.out.map(compact));
+      histMemo.delete(t); histMemo.set(t, { launch: launchBlock, to: end, out });
+      return { out, partial: false, from: launchBlock, cached: true };
+    }
+  }
+  const full = await logs({ address: t, topics: [T_TRANSFER] }, launchBlock, end, head);
+  const out = full.out.map(compact);
+  histMemo.delete(t);
+  if (!full.partial) {
+    histMemo.set(t, { launch: launchBlock, to: end, out });
+    while (histMemo.size > HIST_COINS) histMemo.delete(histMemo.keys().next().value);
+  }
+  return { out, partial: full.partial, from: full.from };
+}
+
 /** The coin's birth: Blockscout names the transaction that created the contract (kept for good). */
 async function launchOf(token) {
   const d = await disk();
@@ -348,8 +374,8 @@ async function facts(token, { deep = true, toBlock = null } = {}) {
   const F = { token: t, symbol, supply, head, end, launch, curve, devs, devWallets, deep, eth: {}, funders: [], pfund: {}, coTrades: [], via: {}, funderInfo: {}, pools: [], errors: [] };
 
   // every transfer since the birth (newest first past the cap), plus the dev's own transfers in full
-  const hist = await logs({ address: t, topics: [T_TRANSFER] }, launch.block, end, head);
-  let transfers = hist.out.map(compact);
+  const hist = await transfersOf(t, launch.block, end, head);
+  let transfers = hist.out.map((x) => ({ ...x }));   // copies: the times filled in below never land in the cache
   if (hist.partial) {
     for (const d of devs) for (const pos of [1, 2]) {
       const topics = pos === 1 ? [T_TRANSFER, zeroPadValue(d, 32)] : [T_TRANSFER, null, zeroPadValue(d, 32)];

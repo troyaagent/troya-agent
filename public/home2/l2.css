@@ -187,8 +187,6 @@ body.ready .base { transition-delay: .6s; }
   .bb-btn { padding: 0 8px; gap: 5px; }
   .fsoc { display: flex; justify-content: center; }
   .brand span { display: none; }
-  /* the language picker stays in the header on phones (this page has no full-screen menu to hold it) */
-  .nav .lang-pick.in-head { display: inline-flex; height: 32px; padding: 0 8px; color: #fff; }
   .bb-btn .bb-t { display: none; }
   .bb-btn { padding: 0 10px; font-size: 10.5px; }
   .open { padding: 0 11px; font-size: 10.5px; }
@@ -213,9 +211,47 @@ body.ready .base { transition-delay: .6s; }
   .st img { -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 16%); mask-image: linear-gradient(180deg, transparent 0, #000 16%); }
   .mark { top: 26%; }
 }
-@media (max-width: 380px) { .bb-buy { display: none; } }
+@media (max-width: 330px) { .bb-buy { display: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   .stage .art, .st, .loader .sea, .mark, .nav, .top, .bottom, .base { transition-duration: .01s !important; transition-delay: 0s !important; }
   .stage .rays, .stage .glow, .ask::before, .ask::after { animation: none; }
+}
+
+/* ---------- menu (4 Dec 2026): a burger at every width opens every page; on phones it also holds the language picker ---------- */
+.burger { width: 40px; height: 36px; display: inline-grid; place-content: center; gap: 6px; margin-left: 4px; padding: 0; border: 0; background: none; cursor: pointer; }
+.burger i { display: block; width: 24px; height: 1.5px; background: #fff; transition: transform .35s; }
+.burger[aria-expanded="true"] i:first-child { transform: translateY(3.75px) rotate(45deg); }
+.burger[aria-expanded="true"] i:last-child { transform: translateY(-3.75px) rotate(-45deg); }
+.l2m { position: fixed; inset: 0; z-index: 19; display: grid; grid-template-rows: auto auto 1fr auto; gap: 30px; padding: 104px clamp(16px, 2.4vw, 36px) calc(30px + env(safe-area-inset-bottom)); overflow-y: auto;
+  background: rgba(5, 8, 12, .94); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); opacity: 0; visibility: hidden; transition: opacity .35s, visibility .35s; }
+.l2m.is-open { opacity: 1; visibility: visible; }
+.l2m-big { list-style: none; margin: 0; padding: 0; }
+.l2m-big a { display: flex; align-items: baseline; gap: 16px; padding: 4px 0; font: 700 clamp(30px, min(5.2vw, 7vh), 68px)/1.02 var(--sans); letter-spacing: -.04em; text-transform: uppercase; color: #fff; transition: color .25s, padding .3s; }
+.l2m-big a span { font: 400 11.5px/1 var(--mono); letter-spacing: .08em; color: #8edff5; }
+.l2m-big a:hover { color: #8edff5; padding-left: 10px; }
+.l2m-groups { font: 400 11.5px/1.3 var(--mono); letter-spacing: .12em; text-transform: uppercase; align-content: start; }
+.l2m-groups a { color: rgba(246, 243, 236, .72); }
+.l2m-groups a:hover { color: #fff; }
+.l2m-groups p { color: #8edff5 !important; }
+.l2m-foot { display: flex; flex-wrap: wrap; gap: 12px 26px; padding-top: 18px; border-top: 1px solid rgba(255, 255, 255, .14); font: 400 11.5px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+.l2m-foot a { color: rgba(246, 243, 236, .78); }
+.l2m-foot a:hover { color: #fff; }
+.l2m .lang-pick.in-menu { color: #fff; border-color: rgba(255, 255, 255, .3); margin: 0; }
+body.l2m-lock { overflow: hidden; }
+@media (max-width: 760px) {
+  .burger { width: 34px; margin-left: 2px; }
+  .nav .lang-pick.in-head { display: none; }
+  .l2m { padding-top: 84px; gap: 24px; }
+  .l2m-big a { font-size: clamp(28px, 8.4vw, 40px); }
+}
+/* narrow phones: long languages (Russian, Portuguese…) keep Buy, Open app and the menu on one line */
+@media (max-width: 400px) {
+  .nav { gap: 4px; }
+  .nav-r { gap: 4px; }
+  .bb-btn, .open { font-size: 9.5px; letter-spacing: .02em; }
+  .bb-btn { padding: 0 7px; gap: 4px; }
+  .open { padding: 0 9px; }
+  .burger { width: 30px; margin-left: 0; }
+  .burger i { width: 20px; }
 }

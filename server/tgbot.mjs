@@ -996,7 +996,7 @@ async function aiAnswer(m, tg, me) {
   // groups: the automatic reply says so (Xivor70, 26 Nov 2026), the team signs its own replies "Troya team"
   const label = m.chat.type !== "private" ? "\n\n<i>auto reply</i>" : "";
   const sent = await tg("sendMessage", { chat_id: chatId, text: toTgHtml(reply).slice(0, 3480) + label, parse_mode: "HTML", link_preview_options: { is_disabled: true }, reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true } });
-  if (m.chat.type !== "private") logChat({ id: sent?.result?.message_id || null, from: "Troya bot", user: me?.username || null, bot: true, text: reply.slice(0, 800), reply: m.message_id });
+  if (m.chat.type !== "private") logChat({ id: sent?.result?.message_id || null, from: "Troya bot", user: me?.username || null, bot: true, text: reply.slice(0, 3500), reply: m.message_id });   // the whole reply (4 Dec 2026: an 800-char log cut read like a cut reply)
   return true;
 }
 

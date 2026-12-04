@@ -50,14 +50,29 @@ async function call(messages, tools, opts = {}) {
     body: JSON.stringify({
       model: opts.model || MODEL, ...(opts.noFallback ? {} : { models: [opts.model || MODEL, FALLBACK] }),   // noFallback: never answer with a weaker model
       messages, tools: tools.length ? tools : undefined, tool_choice: tools.length ? "auto" : undefined,
-      max_tokens: opts.maxTokens || 900, temperature: opts.temperature ?? 0.3, usage: { include: true },
+      max_tokens: opts.maxTokens || 1200, temperature: opts.temperature ?? 0.3, usage: { include: true },
       ...(opts.reasoning ? { reasoning: opts.reasoning } : {}),
     }),
   });
   const j = await res.json().catch(() => ({}));
   if (!res.ok || j.error) throw new Error(j.error?.message || `OpenRouter ${res.status}`);
   await record(j.usage);
-  return j.choices?.[0]?.message || {};
+  const ch = j.choices?.[0] || {}, msg = ch.message || {};
+  // why it stopped and who answered (not sent back to the model): a reply that ran into max_tokens ends mid-sentence
+  Object.defineProperty(msg, "_finish", { value: ch.finish_reason || ch.native_finish_reason || null, enumerable: false });
+  Object.defineProperty(msg, "_model", { value: j.model || null, enumerable: false });
+  return msg;
+}
+
+// 4 Dec 2026: a group reply ended "…though. The" (it ran into max_tokens, likely on the fallback model): an answer cut by
+// the token limit keeps only its whole sentences, and the cut is logged
+function whole(msg) {
+  const out = String(msg.content || "").trim();
+  if (msg._finish !== "length") return out;
+  const m = out.match(/^[\s\S]*[.!?)\]](?=\s|$)/);
+  const kept = m && m[0].trim().length >= 40 ? m[0].trim() : out;
+  console.warn(`[llm] reply hit max_tokens (${msg._model || "?"}): kept ${kept.length} of ${out.length} chars`);
+  return kept;
 }
 
 /** One plain completion with a chosen model (the Arena's AI traders each run their own), inside the same daily cap. */
@@ -65,7 +80,7 @@ export async function ask({ system, user, model, maxTokens = 700, temperature = 
   if (!KEY || !(await underCap())) return "";
   // thinking models spend tokens before they answer: keep their reasoning short and out of the reply
   const msg = await call([{ role: "system", content: system }, { role: "user", content: user }], [], { model, maxTokens, temperature, reasoning: { effort: "low", exclude: true } });
-  return String(msg.content || "").trim();
+  return whole(msg);
 }
 
 // Runs the model, executes the tool calls it asks for (exec(name, args) → result object), and repeats until it answers.
@@ -78,7 +93,7 @@ export async function chatWithTools({ system, history = [], user, images = [], t
     const lastStep = step === maxSteps - 1;
     const msg = await call(messages, lastStep ? [] : tools, { model, maxTokens, temperature, noFallback });   // model: a caller may pick its own (Heel Hunt runs a stronger one)
     const calls = msg.tool_calls || [];
-    if (!calls.length) return String(msg.content || "").trim();
+    if (!calls.length) return whole(msg);
     messages.push({ role: "assistant", content: msg.content || "", tool_calls: calls });
     for (const c of calls) {
       let args = {};

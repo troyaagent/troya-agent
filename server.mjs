@@ -67,6 +67,7 @@ const ROUTES = {
   "/stats": "/stats.html",
   "/check": "/check.html",
   "/suitors": "/suitors.html",
+  "/machaon": "/machaon.html",       // F102 Machaon, the golden hour
   "/lotus": "/lotus.html",    // V11 F86 Lotus: the real yield of every Morpho vault on Robinhood Chain // V11 F71 Suitors: every permission that can still move a wallet's coins   // Troya Check dashboard; /check/<address> is served below with the coin's own link preview
   "/swap": "/swap.html",
   "/stake": "/stake.html",

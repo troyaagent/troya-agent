@@ -113,6 +113,24 @@ export async function tridentCheck(body = {}) {
     }
   }
 
+  // F102 Machaon: an address named in drained wallets' sealed reports as having received or moved their coins
+  // (one wallet's report: warn; two or more wallets: block)
+  try {
+    const { flagged } = await import("./machaon.mjs");
+    const cand = new Set();
+    if (to) cand.add(to);
+    const hx = data.replace(/^0x/, ""), s8 = hx.slice(0, 8), w0 = hx.slice(8, 72), w1 = hx.slice(72, 136);
+    if (["095ea7b3", "39509351", "a9059cbb"].includes(s8) && w0.length === 64) cand.add("0x" + w0.slice(24));
+    if (s8 === "23b872dd" && w1.length === 64) cand.add("0x" + w1.slice(24));
+    const ps = lc(body.typedData?.message?.spender || body.typedData?.message?.details?.spender || "");
+    if (isAddress(ps)) cand.add(ps);
+    for (const a of cand) {
+      if (K.has(a)) continue;
+      const f = await flagged(a);
+      if (f) add(f.level, "machaon", `${short(a)} is named in ${f.wallets === 1 ? "a drained wallet's sealed Machaon report" : `${f.wallets} drained wallets' sealed Machaon reports`} as having received or moved their coins.`);
+    }
+  } catch {}
+
   const verdict = reasons.some((r) => r.level === "block") ? "block" : reasons.some((r) => r.level === "warn") ? "warn" : "allow";
   const out = {
     verdict, chainId: 4663, reasons, coins: coins.map((c) => ({ token: c.token, symbol: c.symbol, verdict: c.verdict })), checkedAt: Date.now(),

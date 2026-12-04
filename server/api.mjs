@@ -87,6 +87,7 @@ const MODULES = [
   "./cattle.mjs",      // V11 F77 Cattle of the Sun: rules vaults on chain (principal, loss breaker, price guard), factory 0xd7BC…6ECA (/api/cattle)
   "./dodona.mjs",      // V11 F101 Dodona, first round: daily price forecasts for reputation, Brier-graded against Chainlink (/api/dodona)
   "./philoetius.mjs",  // V11 F73 Philoetius: revoke now, and guards (zero-value permits) sent for you when a spender turns dangerous (/api/philoetius)
+  "./machaon.mjs",     // F102 Machaon, the golden hour: how the coins left a drained wallet, what is still open, a sealed file, attackers to Trident (/api/machaon)
   "./hephaestus.mjs",  // V11 F93 Hephaestus: a coin's transfer rules run through simulated cases, the owner's switches tried (/api/hephaestus/:token)
   "./icarius.mjs",     // V11 F81 Icarius: stock token premium vs Chainlink, the issuer's switches, Guardian for Morpho loans (/api/icarius)
   "./moly.mjs",        // V11 F76 Moly: a ticket's coin and size must be the owner's words; unlisted sources never move money (/api/moly)

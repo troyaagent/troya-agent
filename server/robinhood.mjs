@@ -1366,11 +1366,16 @@ export async function gateCheck({ tokenIn, tokenOut, amountIn, amountInRaw, from
   // A Pons curve is never failed on depth: every coin starts at zero raised, so a depth floor would block each new coin
   // (all of those born through Troya) for its first buyers. It is said plainly instead, as Sentry's verdict treats it.
   const curve = q.venue === "pons-curve";
+  // a Pons v3 coin starts in its own locked v4 pool with no buyers' ETH at all, the same as a coin at the start of a curve:
+  // a depth floor would block every new v3 coin (all of those born through Troya since 4 Dec 2026) right after its first
+  // buyer (owner's test of $TBTEST, 4 Dec: the second 0.05 ETH buy was blocked at 0.050 ETH). Said plainly, never decided.
+  const ponsV3 = JSON.stringify(q.route || {}).toLowerCase().includes(lower(ADDR.ponsHookV3));
+  const young = curve || ponsV3;
   const ethTxt = (x) => `${x < 1 ? x.toFixed(3) : x.toFixed(2)} ETH`;
   if (q.venue === "wrap") add("depth", "skip", "Pool depth", "Not a pool: the WETH contract");
-  else if (curve && d.eth != null && d.eth < 0.05) add("depth", "warn", "Pool depth", q.side === "buy"
-    ? `Young curve: you would be one of the first buyers; selling back can return at most what buyers have put in (${ethTxt(d.eth)} so far)`
-    : `Young curve: selling can return at most what buyers have put in (${ethTxt(d.eth)} so far)`);
+  else if (young && d.eth != null && d.eth < 0.05) add("depth", "warn", "Pool depth", q.side === "buy"
+    ? `${curve ? "Young curve" : "Young Pons v3 pool"}: you would be one of the first buyers; selling back can return at most what buyers have put in (${ethTxt(d.eth)} so far)`
+    : `${curve ? "Young curve" : "Young Pons v3 pool"}: selling can return at most what buyers have put in (${ethTxt(d.eth)} so far)`);
   else if (d.eth != null) add("depth", d.eth < 0.05 ? "fail" : d.eth < 0.5 ? "warn" : "pass", "Pool depth", `${ethTxt(d.eth)}${curve ? " raised on the curve" : ""}`);
   else if (d.pair != null) add("depth", "pass", "Pool depth", `${d.pair.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${d.pairSymbol} raised on the curve`);
   else add("depth", "skip", "Pool depth", d.note || "Not indexed");
@@ -1425,8 +1430,12 @@ export async function gateCheck({ tokenIn, tokenOut, amountIn, amountInRaw, from
   if (devlinks && q.side === "buy") { const l = await devlinks; if (l) add(l.key, l.status, l.label, l.detail); }
   // a Kyber route is simulated above, but nobody gets its calldata to sign until KYBER_LIVE is on
   if (q.venue === "kyberswap" && !KYBER_LIVE) tx = null;
-  // pass as sentry.verdict() reads it: on a curve the depth line informs, it never decides
-  return { pass: !checks.some((c) => c.status === "fail" && !(curve && c.key === "depth")), checks, quote: q, tx, checkedAt: Date.now() };
+  // a sell is the way out: a thin pool, a big price move or a high fee is said, never used to keep someone in a coin
+  // (owner's $TBTEST test, 4 Dec 2026: selling the whole bag was "Blocked by Troya Gate" for pool depth 0.049 ETH).
+  // Only what makes the sell itself impossible (no route, a failing simulation) still stops it.
+  if (q.side === "sell") for (const c of checks) if (c.status === "fail" && ["impact", "depth", "fee"].includes(c.key)) { c.status = "warn"; c.detail = `${c.detail} · a sell is never blocked for this, it is your way out`; }
+  // pass as sentry.verdict() reads it: on a curve (or a young Pons v3 pool) the depth line informs, it never decides
+  return { pass: !checks.some((c) => c.status === "fail" && !(young && c.key === "depth")), checks, quote: q, tx, checkedAt: Date.now() };
 }
 
 /* ------------------------------------------------------------------ */

@@ -361,7 +361,8 @@ export async function mount(view, ctx) {
       f.ponsVersion === 3 ? " is live and in use (launches go to Pons v3)." : " is registered; launches use it once the server runs with PONS_LAUNCH_VERSION=3.");
     if (!f.escrowV3) return h("span");
     const tIn = h("input", { class: "input mono", value: wallet.address || "", "aria-label": "Treasury for Troya's share on Pons v3", placeholder: "0x… treasury" });
-    return h("div", { class: "lx-coin" },
+    // its own stacked block (the coin-row layout squeezed the button to a sliver, owner's screenshot 4 Dec 2026)
+    return h("div", { class: "lx-v3", style: { display: "grid", gap: "10px", padding: "14px 0", justifyItems: "start" } },
       h("b", {}, "Pons v3 fee splitter"),
       h("span", { class: "muted" }, `Not deployed yet. ${f.ponsVersion === 3 ? "Launches go to Pons v3 now, so non-holder launches send the whole creator fee to the creator until it is." : "Deploy it before switching launches to Pons v3 (PONS_LAUNCH_VERSION=3)."} The v3 build with buyback & burn: same split as the live factory, plus a burn of every coin Pons buys back for a launch with buyback on. Tested on a Robinhood Chain fork with real Pons v3 launches.`),
       h("label", { class: "field" }, h("span", {}, "Treasury"), tIn),

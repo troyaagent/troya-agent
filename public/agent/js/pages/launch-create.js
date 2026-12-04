@@ -150,6 +150,21 @@ export async function mount(view, ctx = {}) {
       if (d.done?.hash) back = d.done;
     }
   } catch {}
+  // a prefilled link (#/create?name=…&symbol=…&desc=…&logo=https://…&tax=0&burn=1, owner 4 Dec 2026): the fields arrive
+  // filled; the creator still reviews everything and signs the launch in their own wallet
+  try {
+    const q = new URLSearchParams(String(location.hash).split("?")[1] || "");
+    if (!back && [...q.keys()].length) {
+      const s = (k, n) => String(q.get(k) || "").slice(0, n);
+      if (q.get("name")) st.name = s("name", 48);
+      if (q.get("symbol")) st.symbol = s("symbol", 16).replace(/[^A-Za-z0-9]/g, "");
+      if (q.get("desc")) st.description = s("desc", 2048);
+      if (/^(https:\/\/|ipfs:\/\/)/.test(q.get("logo") || "")) st.logoUrl = s("logo", 512);
+      const t = Number(q.get("tax"));
+      if (q.get("tax") != null && TAXES.includes(t)) st.tax = t;
+      if (q.get("burn") === "1") st.burn = true;
+    }
+  } catch {}
   if (back) {
     for (const k of ["name", "symbol", "website", "twitter", "telegram", "github"]) if (typeof back[k] === "string") st[k] = back[k];
     st.logo = back.logo || null;

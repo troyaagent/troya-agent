@@ -133,3 +133,6 @@ TROYA_I18N_ADD({"the gift is not<1/>the danger":"礼物并非<1/>危险所在",
 // landing v2 (4 Dec 2026): the new one-screen hero, header, ask bar and footer
 TROYA_I18N_ADD({"Burn":"销毁","Docs":"文档","Buy $TROYA<1/>":"购买 $TROYA<1/>","The AI trading agent<1/>built on Robinhood Chain":"AI 交易代理<1/>构建于 Robinhood Chain","<1>Trades on Robinhood Chain, Base, Arbitrum, Solana and Hyperliquid,</1> with Elysium coming soon.<2/>Every coin checked before you sign.":"<1>支持在 Robinhood Chain、Base、Arbitrum、Solana 和 Hyperliquid 上交易，</1>Elysium 即将上线。<2/>每个代币在你签名前都会先经过检查。","Ask Troya or paste a coin contract":"向 Troya 提问或粘贴代币合约","Ask anything, or paste a coin contract":"随便问，或粘贴代币合约地址","Ask":"提问","Start here":"从这里开始","Check a coin":"检查代币","<1/><2>Featured on Blockscout</2>":"<1/><2>Blockscout 专题报道</2>","Legal":"法律","Terms":"条款","Privacy":"隐私","Troya Agent | AI trading agent for Robinhood Chain":"Troya Agent | Robinhood Chain 的 AI 交易代理","Check":"检查","is 0x… safe to buy?":"0x… 可以安全买入吗？","swap {0} ETH to $TROYA":"把 {0} ETH 换成 $TROYA","what moved on Robinhood Chain today?":"今天 Robinhood Chain 上有什么异动？","launch a coin with buyback & burn":"发行一个带回购和销毁的代币"});
 TROYA_I18N_ADD({"Risk":"风险提示"});
+
+// home menu (4 Dec 2026): each menu row is read as one unit, so the row keys follow the header's words
+TROYA_I18N_ADD({"<1>Burn</1>":"<1>销毁</1>","<1>Stake</1>":"<1>质押</1>"});

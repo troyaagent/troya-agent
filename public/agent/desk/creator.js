@@ -33,7 +33,7 @@ export async function mount(view) {
     paint();
   }
   const eth = (v) => (v > 0 ? `${tiny(v)} ETH` : "0 ETH");
-  const coinsTxt = (n) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
+  const coinsTxt = (n) => { const v = Number(n) || 0; return v.toLocaleString("en-US", { maximumFractionDigits: v >= 1000 ? 0 : v >= 1 ? 2 : 4 }); };
   const inUsd = (v) => (data?.ethUsd && v > 0 ? usd(v * data.ethUsd) : "");
 
   // every claim is signed by the creator's own wallet, one transaction after another, then the numbers are read again

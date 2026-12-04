@@ -848,7 +848,9 @@ async function creatorFeesV3(x, owner, { big, escrowEthV3 }) {
       burn = { locked: eth(locked), burned: eth(released), ready: eth(ready), vault, txs: [] };
       const factory = await factoryOfRecord(x);
       // its own button on the Creator desk, never mixed into the fee claim
-      if (factory && ready > 0n) burn.txs.push({ label: `Burn ${eth(ready).toLocaleString("en-US", { maximumFractionDigits: 0 })} unlocked $${x.symbol || "coin"}`, to: factory, data: facI3.encodeFunctionData("deployAndBurn", [owner, x.troyaBps, x.salt, x.token]) });
+      // a small unlocked amount (the vest pays out by the second) keeps its decimals, never "Burn 0"
+      const amt = eth(ready), amtTxt = amt.toLocaleString("en-US", { maximumFractionDigits: amt >= 1000 ? 0 : amt >= 1 ? 2 : 4 });
+      if (factory && ready > 0n) burn.txs.push({ label: `Burn ${amtTxt} unlocked $${x.symbol || "coin"}`, to: factory, data: facI3.encodeFunctionData("deployAndBurn", [owner, x.troyaBps, x.salt, x.token]) });
     }
   }
   return { token: x.token, symbol: x.symbol, name: x.name, logo: x.logo || null, source: x.source, at: x.at, curve: null, graduated: false, version: 3, instant: true, poolId, burn,

@@ -370,6 +370,9 @@ html[data-theme="light"] .mk-filters .chip[aria-pressed="true"] .ct { color: var
 .sw2-l .sw-tok.empty { background: var(--chrome); color: #04131a; border: 0; padding: 0 14px; font-weight: 650; box-shadow: var(--chrome-shadow); }
 .sw2-l .sw-tok .tok-ico { width: 30px; height: 30px; }
 .sw2-l .sw-quick .chip { height: 32px; border-radius: 999px; border-color: var(--line-2); background: var(--glass); }
+/* the picked amount reads in Troya's ice blue (owner, 4 Dec 2026: the pressed "0.05 ETH" went dark and blended in) */
+.sw-quick .chip[aria-pressed="true"], .sw2-l .sw-quick .chip[aria-pressed="true"] { color: #8edff5; opacity: 1; border-color: rgba(142, 223, 245, .7); background: linear-gradient(180deg, rgba(142, 223, 245, .2), rgba(142, 223, 245, .07)); box-shadow: 0 0 0 1px rgba(142, 223, 245, .25), 0 0 14px rgba(142, 223, 245, .18); }
+html[data-theme="light"] .sw-quick .chip[aria-pressed="true"], html[data-theme="light"] .sw2-l .sw-quick .chip[aria-pressed="true"] { color: #0a6f8c; border-color: rgba(10, 111, 140, .55); background: rgba(10, 111, 140, .08); box-shadow: none; }
 .sw2-l .sw-mid { margin: -12px 0; position: relative; z-index: 2; }
 .sw2-l .sw-flip { width: 44px; height: 44px; border-radius: 14px; border: 1px solid rgba(142, 223, 245, .35); background: linear-gradient(180deg, #13202a, #0b1219); box-shadow: 0 8px 22px rgba(0, 0, 0, .45); }
 .sw2-l .sw-meta { margin-top: 14px; }

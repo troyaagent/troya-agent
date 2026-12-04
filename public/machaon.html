@@ -73,6 +73,11 @@
     <button id="go" type="submit">Diagnose</button>
   </form>
   <div id="out"></div>
+  <details class="seal" id="named" style="margin-top:34px"><summary style="cursor:pointer;font-weight:600;color:var(--fg)">Is your address named in a Machaon report?</summary>
+    <p>An address that received or moved coins in a drained wallet's sealed report carries a warning in Trident. If it is yours and the report is wrong, answer it: one signed reply, up to 280 characters, shown with the warning. The team reviews every named address before anything is blocked.</p>
+    <form id="nf" style="margin-top:10px"><input id="na" placeholder="0x… the named address" autocomplete="off" spellcheck="false" aria-label="Named address"><button type="submit">Check</button></form>
+    <div id="nout" class="sum" style="margin-top:10px"></div>
+  </details>
   <p class="care">Troya will never message you first, never ask for a seed phrase and never offer to recover coins. Robinhood Chain (4663). A reading of the chain, not legal advice.</p>
 </main>
 <script>
@@ -105,7 +110,7 @@
       const o = v.stillOpen;
       h += `<h2>2 · What can still move what is left</h2>` + (o ? (o.approvals.length ? o.approvals.map((x) => `<div class="row"><span class="tag ${x.risk}">${esc(x.risk)}</span><div><b>${esc(x.symbol || "token")} → ${esc(x.spenderName || short(x.spender))}</b> · ${esc(x.amount)}${x.kind === "permit2" ? " · via Permit2" : ""}<small>${esc(x.why || "")}</small></div></div>`).join("") + `<p class="sum">Close them in your own wallet: <a href="/philoetius?wallet=${v.wallet}">revoke with Philoetius</a> (it can only set an allowance to zero, never move a coin).</p>` : `<p class="sum">No approval or Permit2 allowance is open on this wallet.</p>`) : `<p class="sum">Could not read the open allowances right now; <a href="/suitors?wallet=${v.wallet}">try Suitors</a>.</p>`);
       if (v.verdict !== "none") {
-        const sealBox = `<div class="seal" id="sealbox"${v.ask ? " hidden" : ""}><h2 style="margin-top:0">3 · The sealed report</h2><p>Troya seals this whole report: signed by the Troya attestor, chained to every receipt before it and anchored on Robinhood Chain each day, so an exchange or the police can check nothing was edited. The addresses that received or moved the coins also go to Trident, so other wallets are warned before they sign towards them.</p><p>Only the wallet's owner can seal its report: your wallet asks for one signature from <b style="color:var(--fg)">${esc(short(v.wallet))}</b>. It sends nothing and costs no gas. Open this page in the wallet's own browser (MetaMask, Rabby, Coinbase Wallet) if nothing pops up.</p><button id="sl" type="button">Sign and seal the report</button> <span id="sv" class="sum"></span></div>`;
+        const sealBox = `<div class="seal" id="sealbox"${v.ask ? " hidden" : ""}><h2 style="margin-top:0">3 · The sealed report</h2><p>Troya seals this whole report: signed by the Troya attestor, chained to every receipt before it and anchored on Robinhood Chain each day, so an exchange or the police can check nothing was edited. The addresses that received or moved the coins go to Trident as a warning, so other wallets are told before they sign towards them. Nothing is blocked before the team has reviewed it, and an address with a public tag (an exchange, a bridge) is never listed.</p><p>Only the wallet's owner can seal its report: your wallet asks for one signature from <b style="color:var(--fg)">${esc(short(v.wallet))}</b>. It sends nothing and costs no gas. Open this page in the wallet's own browser (MetaMask, Rabby, Coinbase Wallet) if nothing pops up.</p><button id="sl" type="button">Sign and seal the report</button> <span id="sv" class="sum"></span></div>`;
         if (v.ask) h += `<div class="seal" id="askbox"><h2 style="margin-top:0">${esc(v.ask)}</h2><p>A move to your own new wallet or to an exchange looks the same on chain as a theft. Only you know which it was.</p><button id="ask-y" type="button">Yes, I made them</button> <button id="ask-n" type="button">No, I did not</button></div>`;
         h += sealBox;
       }
@@ -137,10 +142,45 @@
       const pack = { file: r.file, receipt: r.receipt, verify: r.verify, howToVerify: "The receipt's digest is keccak256 of the compact JSON of 'file' (JSON.stringify, no spaces). Check the receipt at the verify link or POST it to https://troya.codes/api/seal/verify." };
       const blob = new Blob([JSON.stringify(pack, null, 2)], { type: "application/json" });
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `troya-machaon-${last.wallet.slice(0, 10)}-${new Date().toISOString().slice(0, 10)}.json`; a.click();
-      sv.innerHTML = r.verify ? `Sealed. <a href="${r.verify}" target="_blank" rel="noopener">Verify the receipt</a>` : "Sealed.";
+      sv.innerHTML = (r.verify ? `Sealed. <a href="${r.verify}" target="_blank" rel="noopener">Verify the receipt</a>` : "Sealed.") + (r.trident ? `<br>${esc(r.trident)}` : "");
     } catch (e) { sv.textContent = "Could not seal right now: " + e.message; }
     b.disabled = false;
   }
+  // a named address: its status, and its owner's signed reply
+  const signWith = async (addr, challengeUrl, body) => {
+    const eth = window.ethereum;
+    if (!eth) throw new Error("no wallet in this browser. Open this page in your wallet app's browser to sign");
+    const accs = (await eth.request({ method: "eth_requestAccounts" })) || [];
+    const me = accs.find((a) => a.toLowerCase() === addr.toLowerCase());
+    if (!me) throw new Error(`switch your wallet to ${short(addr)} and try again`);
+    const chainId = parseInt(await eth.request({ method: "eth_chainId" }).catch(() => "0x1237"), 16) || 4663;
+    const post = (u, b) => fetch(u, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then((x) => x.json());
+    const ch = await post(challengeUrl, { ...body, chainId });
+    if (ch.error) throw new Error(ch.error);
+    const hex = "0x" + [...new TextEncoder().encode(ch.message)].map((c) => c.toString(16).padStart(2, "0")).join("");
+    const signature = await eth.request({ method: "personal_sign", params: [hex, me] });
+    return { message: ch.message, signature, post };
+  };
+  document.getElementById("nf").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const a = document.getElementById("na").value.trim(), nout = document.getElementById("nout");
+    if (!/^0x[0-9a-fA-F]{40}$/.test(a)) { nout.textContent = "Paste an address: 0x followed by 40 characters."; return; }
+    const v = await fetch(`/api/machaon/named/${a}`).then((r) => r.json()).catch(() => ({ error: "could not read it right now" }));
+    if (v.error) { nout.textContent = v.error; return; }
+    if (!v.named) { nout.textContent = "This address is not named in any Machaon report."; return; }
+    nout.innerHTML = `Named in ${v.wallets} sealed report${v.wallets === 1 ? "" : "s"}, ${v.level === "block" ? "blocked in Trident after the team's review" : v.reviewed ? "reviewed by the team, a warning in Trident" : "a warning in Trident, not yet reviewed by the team"}.${v.reply ? `<br>Current reply: “${esc(v.reply.text)}”` : ""}<br><textarea id="nt" maxlength="280" rows="3" style="width:100%;margin-top:10px" placeholder="Your answer, up to 280 characters"></textarea><button id="nsend" type="button" style="margin-top:8px">Sign and answer</button> <span id="nsv"></span>`;
+    document.getElementById("nsend").addEventListener("click", async () => {
+      const nsv = document.getElementById("nsv"), text = document.getElementById("nt").value.trim();
+      if (text.length < 3) { nsv.textContent = "Write a short answer first."; return; }
+      try {
+        nsv.textContent = "Asking your wallet for a signature…";
+        const s2 = await signWith(a, "/api/machaon/reply/challenge", { address: a });
+        const r = await s2.post("/api/machaon/reply", { address: a, text, message: s2.message, signature: s2.signature });
+        if (r.error) throw new Error(r.error);
+        nsv.textContent = "Answered. Trident shows it with the warning.";
+      } catch (err) { nsv.textContent = "Could not answer: " + err.message; }
+    });
+  });
   document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); run(); });
   if (qs.get("wallet")) run();
 </script>

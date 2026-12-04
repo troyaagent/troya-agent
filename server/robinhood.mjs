@@ -179,8 +179,9 @@ function callerModule(opts) {
 function noteThrottle(opts, kind, method) {
   const mod = callerModule(opts);
   let t = throttles.get(mod);
-  if (!t) { t = { n: 0, gaveUp: 0, busy: 0, recent: [], methods: {} }; throttles.set(mod, t); }
+  if (!t) { t = { n: 0, gaveUp: 0, busy: 0, recent: [], lost: [], methods: {} }; throttles.set(mod, t); }
   t[kind]++;
+  if (kind === "gaveUp") { t.lost.push(Date.now()); if (t.lost.length > 5000) t.lost.splice(0, t.lost.length - 5000); }
   // which call met the 429, so the hungry read is named instead of guessed (4 Dec 2026, devlinks)
   if (kind === "n" && method) t.methods[method] = (t.methods[method] || 0) + 1;
   if (kind === "n") { t.recent.push(Date.now()); if (t.recent.length > 5000) t.recent.splice(0, t.recent.length - 5000); }
@@ -190,7 +191,8 @@ export function rpcThrottles() {
   const cut = Date.now() - 3600_000, out = {};
   for (const [mod, t] of throttles) {
     while (t.recent.length && t.recent[0] < cut) t.recent.shift();
-    out[mod] = { n: t.n, gaveUp: t.gaveUp, busy: t.busy, lastHour: t.recent.length, methods: t.methods };
+    while (t.lost.length && t.lost[0] < cut) t.lost.shift();
+    out[mod] = { n: t.n, gaveUp: t.gaveUp, busy: t.busy, lastHour: t.recent.length, lostHour: t.lost.length, methods: t.methods };
   }
   return out;
 }

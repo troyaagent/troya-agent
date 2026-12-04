@@ -79,8 +79,13 @@ function whole(msg) {
 export async function ask({ system, user, model, maxTokens = 700, temperature = 0.4 }) {
   if (!KEY || !(await underCap())) return "";
   // thinking models spend tokens before they answer: keep their reasoning short and out of the reply
-  const msg = await call([{ role: "system", content: system }, { role: "user", content: user }], [], { model, maxTokens, temperature, reasoning: { effort: "low", exclude: true } });
-  return whole(msg);
+  const messages = [{ role: "system", content: system }, { role: "user", content: user }];
+  const msg = await call(messages, [], { model, maxTokens, temperature, reasoning: { effort: "low", exclude: true } });
+  const out = whole(msg);
+  // 4 Dec 2026: a small budget (Heel asks 120 tokens) can go entirely to thinking, leaving no answer: ask once more with
+  // thinking switched off
+  if (out || msg._finish !== "length" || !(await underCap())) return out;
+  return whole(await call(messages, [], { model, maxTokens, temperature, reasoning: { enabled: false } }));
 }
 
 // Runs the model, executes the tool calls it asks for (exec(name, args) → result object), and repeats until it answers.

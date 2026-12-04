@@ -376,8 +376,13 @@ async function facts(token, { deep = true, toBlock = null } = {}) {
   const supply = big(supplyHex);
   if (!launch || !supply) return { token: t, unknown: !launch ? "no birth block found" : "no supply" };
   if (ps) await launchCallOf(t, launch);
-  const symbol = await rpc("robinhood", "eth_call", [{ to: t, data: "0x95d89b41" }, "latest"], { timeoutMs: 10_000 })
-    .then((h) => { const n = Number(BigInt("0x" + h.slice(66, 130))); return Buffer.from(h.slice(130, 130 + n * 2), "hex").toString("utf8") || null; }).catch(() => null);
+  // a coin's symbol does not change: read once (4 Dec 2026, a young coin is read again every 30 seconds)
+  let symbol = symbols.get(t);
+  if (symbol === undefined) {
+    symbol = await rpc("robinhood", "eth_call", [{ to: t, data: "0x95d89b41" }, "latest"], { timeoutMs: 10_000 })
+      .then((h) => { const n = Number(BigInt("0x" + h.slice(66, 130))); return Buffer.from(h.slice(130, 130 + n * 2), "hex").toString("utf8") || null; }).catch(() => null);
+    if (symbol) { symbols.set(t, symbol); while (symbols.size > 5000) symbols.delete(symbols.keys().next().value); }
+  }
   const devs = [...new Set((ps ? [ps.deployer, ps.creatorFeeRecipient] : [launch.creator, launch.from]).map(lc).filter((a) => a && a !== ZERO && isAddress(a)))];
   await codeOf(devs);
   const devWallets = devs.filter((a) => codes.get(a) === false);
@@ -435,10 +440,22 @@ async function facts(token, { deep = true, toBlock = null } = {}) {
   await codeOf(cand);
   const venuesFound = cand.filter((a) => codes.get(a) === true);
   F.pools = []; F.routers = [];
-  await Promise.all(venuesFound.map(async (a) => {
-    const r = await rpc("robinhood", "eth_call", [{ to: a, data: "0x0dfe1681" }, "latest"], { timeoutMs: 10_000 }).catch(() => null);
-    (r && r !== "0x" && r.length >= 66 ? F.pools : F.routers).push(a);
-  }));
+  // pool or router: whether a contract answers token0() never changes, so it is asked once per contract, 8 at a time
+  // (4 Dec 2026: up to 40 calls at once on every re-read kept the official RPC at 429)
+  const ask = venuesFound.filter((a) => !venueKind.has(a));
+  for (let i = 0; i < ask.length; i += 8) {
+    await Promise.all(ask.slice(i, i + 8).map(async (a) => {
+      const r = await rpc("robinhood", "eth_call", [{ to: a, data: "0x0dfe1681" }, "latest"], { timeoutMs: 10_000 }).catch(() => undefined);
+      if (r === undefined) return;   // not answered: asked again next time
+      venueKind.set(a, r && r !== "0x" && r.length >= 66 ? "pool" : "router");
+    }));
+  }
+  while (venueKind.size > 20_000) venueKind.delete(venueKind.keys().next().value);
+  for (const a of venuesFound) {
+    const k = venueKind.get(a);
+    if (k === "pool") F.pools.push(a); else if (k === "router") F.routers.push(a);
+    else F.routers.push(a);   // unread this time: kept out of the side wallets as before
+  }
   const base = new Set([...PUBLIC, curve, ...F.pools, ...F.routers].filter(Boolean));
 
   const bsOn = !!process.env.BLOCKSCOUT_API_KEY;
@@ -556,6 +573,8 @@ async function facts(token, { deep = true, toBlock = null } = {}) {
   return F;
 }
 const txTo = new Map();   // tx hash → the contract it was sent to
+const venueKind = new Map();   // contract → "pool" | "router"
+const symbols = new Map();   // token → symbol
 const LP_MANAGERS = new Set(["0x73991a25c818bf1f1128deaab1492d45638de0d3", "0x58daec3116aae6d93017baaea7749052e8a04fa7"]);   // Uniswap v3 NPM, v4 PositionManager
 
 /* ---------- the analysis, at any block (a backtest replays it at the moment of a buy) ---------- */

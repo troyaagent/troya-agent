@@ -333,7 +333,7 @@
   root.classList.add("i18n", "i18n-wait");          // no flash of English: shown once the parsed page is translated
   var unwait = function () { root.classList.remove("i18n-wait"); };
   setTimeout(unwait, 2500);                 // a dictionary that never arrives still shows the page, in English
-  var V = "20261204";
+  var V = "20261204b";
   for (var p = 0; p < packs.length; p++) {
     var src = "/i18n/" + lang + "/" + packs[p] + ".js?v=" + V;
     if (document.readyState === "loading") document.write('<script src="' + src + '"><\/script>');

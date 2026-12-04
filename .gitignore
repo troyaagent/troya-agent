@@ -55,6 +55,7 @@
 !/tools/guest-test.mjs
 !/tools/build-proof.mjs
 !/tools/story-test.mjs
+!/tools/machaon-test.mjs
 !/render/
 node_modules/
 .DS_Store

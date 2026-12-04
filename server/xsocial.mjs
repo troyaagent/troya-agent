@@ -563,12 +563,12 @@ export async function uploadVideo(buf, type = "video/mp4") {
   }
   return id;
 }
-export async function postTweet(text, { mediaIds = [], replyTo = null } = {}) {
+export async function postTweet(text, { mediaIds = [], replyTo = null, quote = null } = {}) {   // quote: a post id to quote (owner, 4 Dec 2026: the Blockscout feature)
   const bot = await botTokens();
   if (!bot?.access) throw new Error("Troya is not connected to X.");
   if (!(await spend("posts"))) throw new Error("Today's X post cap is reached.");
   text = oneCashtag(text);
-  const body = { text: String(text), ...(mediaIds.length ? { media: { media_ids: mediaIds.map(String) } } : {}), ...(replyTo ? { reply: { in_reply_to_tweet_id: String(replyTo) } } : {}) };
+  const body = { text: String(text), ...(mediaIds.length ? { media: { media_ids: mediaIds.map(String) } } : {}), ...(replyTo ? { reply: { in_reply_to_tweet_id: String(replyTo) } } : {}), ...(quote ? { quote_tweet_id: String(quote) } : {}) };
   const p = await xApi("/2/tweets", { token: bot.access, method: "POST", body });
   const id = p?.data?.id || p?.id || null;      // X accepted it (xApi throws otherwise), even when no id comes back
   await store.update("x-log.json", [], (l) => [...l, { id: id || "post", at: Date.now(), author: "(team post)", text: "", status: "posted", reply: String(text), replyId: id, manual: true, ...(replyTo ? { replyTo: String(replyTo) } : {}) }].slice(-300));

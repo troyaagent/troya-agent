@@ -1785,6 +1785,8 @@ export async function buildLaunchTx(o = {}) {
   const [econ, can] = await readMany([C(ADDR.ponsFactory, iface.ponsFactory, "previewLaunchEconomics", [cfg.id, ZERO]), C(ADDR.ponsFactory, iface.ponsFactory, "canLaunch", [creator])]);
   if (!econ) throw new HttpError(502, "Could not read the launch economics from the Pons factory.");
   if (can && can[0] === false) throw new HttpError(403, "The Pons factory does not allow this wallet to launch right now.");
+  // Troya's buyback & burn is Pons v3 only (buildLaunchTxV3); a v2 launch never turns Pons's buyback on
+  if (o.burn === true || o.burn === "true") throw new HttpError(400, "Buyback & burn comes with Pons v3 launches only.");
   const salt = hexlify(randomBytes(32));
   const params = {
     name, symbol, logo, description: clip(o.description, 2048),
@@ -1830,11 +1832,16 @@ async function buildLaunchTxV3(o, { creator, name, symbol, logo, clip }) {
   const [econ, can] = await readMany([C(F, I, "previewLaunchEconomics", [cfg.id, ZERO]), C(F, I, "canLaunch", [creator])]);
   if (!econ) throw new HttpError(502, "Could not read the launch economics from the Pons factory.");
   if (can && can[0] === false) throw new HttpError(403, "The Pons factory does not allow this wallet to launch right now.");
+  // Troya's buyback & burn (4 Dec 2026): Pons's buyback switch. Pons then spends part of the creator fees buying the coin
+  // back and locks what it buys, vesting to the fee recipient; with a TroyaFeeSplitterV3 as that recipient every vested part
+  // is burned. Only ever on with a splitter as recipient (launch.mjs plan() decides), never with a plain wallet.
+  const burn = o.burn === true || o.burn === "true";
+  if (burn && !o.feeRecipient) throw new HttpError(400, "Buyback & burn needs Troya's fee splitter as the fee recipient: plan the launch first.");
   const salt = hexlify(randomBytes(32));
   const params = {
     name, symbol, logo, description: clip(o.description, 2048),
     socials: { twitter: clip(o.twitter, 256), telegram: clip(o.telegram, 256), discord: "", website: clip(o.website, 256), farcaster: "" },
-    creatorFeeRecipient: o.feeRecipient ? addr(o.feeRecipient, "fee recipient") : creator, creatorTaxBps: tax, buybackEnabled: false, expectedEconomics: econ[0], salt,
+    creatorFeeRecipient: o.feeRecipient ? addr(o.feeRecipient, "fee recipient") : creator, creatorTaxBps: tax, buybackEnabled: burn, expectedEconomics: econ[0], salt,
   };
   const data = I.encodeFunctionData("launchTokenInstant", [params, cfg.id, ZERO, devBuyWei, minDevBuyOut]);
   // exactly the launch fee plus the dev buy (Pons refuses any other amount for an ETH pair)
@@ -1846,7 +1853,7 @@ async function buildLaunchTxV3(o, { creator, name, symbol, logo, clip }) {
   let poolId = null;
   if (token) { const [c0, c1] = lower(token) < lower(ZERO) ? [token, ZERO] : [ZERO, token]; poolId = poolIdOf({ c0, c1, fee: cfg.poolFee, ts: cfg.tickSpacing, hooks: menu.hook }); }
   return {
-    chainId: CHAIN_ID, from: creator, to: F, data, value: value.toString(), version: 3, instant: true,
+    chainId: CHAIN_ID, from: creator, to: F, data, value: value.toString(), version: 3, instant: true, burn,
     launchFeeWei: menu.launchFeeWei, config: cfg, creatorTaxBps: tax, salt,
     devBuy: devBuyWei > 0n ? { eth: buyEth, wei: devBuyWei.toString(), minTokensOut: minDevBuyOut.toString(), tokensOut: dev?.tokensOut ?? null, sharePct: dev?.sharePct ?? null, mcapAfterEth: dev?.mcapAfterEth ?? null } : null,
     predicted: token ? { token, curve: null, positionId, poolId, hook: menu.hook, ponsUrl: PONS_SITE + lower(token) } : null,

@@ -242,6 +242,18 @@ export async function mount(view, ctx = {}) {
   const taxBox = h("div", { class: "chips", role: "group", "aria-label": "Creator tax" });
   const taxTotal = h("p", { class: "note", style: { marginTop: 0 } });
   const buyBox = h("div", { class: "chips", role: "group", "aria-label": "Buy right after launch" });
+  // buyback & burn (Pons v3 with Troya's splitter, 4 Dec 2026, lynx_evo's idea): shown only when the server says it is on
+  const burnBox = h("div", { class: "chips", role: "group", "aria-label": "Buyback and burn" });
+  const burnNote = h("p", { class: "note", style: { marginTop: 0 } });
+  const burnSec = h("section", { class: "lc-sec", hidden: true },
+    h("h2", {}, "Buyback & burn ", infoTip("Part of your creator fee buys your coin back on every fee sweep. Pons locks the coins it buys, and Troya's fee splitter burns them as they unlock over 5 years: nobody, you and Troya included, can take them. It cannot be switched off later.")),
+    burnBox, burnNote);
+  function paintBurn() {
+    burnSec.hidden = !(st.rules?.ponsVersion === 3 && st.rules?.burn);
+    if (burnSec.hidden) { st.burn = false; return; }
+    clear(burnBox, [[false, "Off"], [true, "On"]].map(([v, t]) => h("button", { type: "button", class: "chip", "aria-pressed": String(!!st.burn === v), onclick: () => { st.burn = v; paintBurn(); paintSide(); refreshPlan(); } }, t)));
+    burnNote.textContent = st.burn ? "On: about half of your creator fee buys your coin back and is burned as it unlocks over 5 years, so your ETH from the creator fee is about half. Your creator tax still goes to you in full." : "Off: your whole creator fee comes to you in ETH.";
+  }
   // the cost, the total tax and what is permanent, right above the button (on a phone the preview is far below)
   const sumBox = h("div", { class: "lc-sum", "aria-live": "polite" });
   const balNote = h("p", { class: "note" });
@@ -356,6 +368,7 @@ export async function mount(view, ctx = {}) {
     h("section", { class: "lc-sec" },
       h("h2", {}, "Creator tax ", infoTip("An extra tax on every buy and sell, paid to you, on top of the 1% Pons fee (you already earn 0.6% of volume from that fee, or all 0.7% when you hold 1,000,000 $TROYA). It applies before and after graduation and cannot be changed later. Higher taxes put traders off.")),
       taxBox, taxTotal),
+    burnSec,
     h("section", { class: "lc-sec" },
       h("h2", {}, "Buy right after launch ", h("span", { class: "muted" }, "(optional)")),
       buyBox,
@@ -466,7 +479,7 @@ export async function mount(view, ctx = {}) {
   const limitOf = () => ({ max: st.rules?.limits?.perDay ?? 3 });
   const refreshPlan = debounce(async () => {
     if (!wallet.address) { st.plan = null; st.planErr = null; st.limitHit = null; if (alive) { paintSide(); paintBtn(); } return; }
-    try { st.plan = await api.post("launch/plan", { creator: wallet.address, creatorTaxBps: st.tax }); st.planErr = null; st.limitHit = null; }
+    try { st.plan = await api.post("launch/plan", { creator: wallet.address, creatorTaxBps: st.tax, ...(st.burn ? { burn: true } : {}) }); st.planErr = null; st.limitHit = null; }
     catch (e) {
       st.plan = null;
       // today's launches are used up: said once, above the button, and the button waits for 00:00 UTC
@@ -537,14 +550,14 @@ export async function mount(view, ctx = {}) {
       }
       // 2. the fee plan for this launch (name rules, daily limit, who receives the creator fee), then build + simulate
       st.busy = "Checking the launch…"; paintBtn();
-      const p = await api.post("launch/plan", { creator: wallet.address, creatorTaxBps: st.tax, name: st.name.trim(), symbol: st.symbol.trim() });
+      const p = await api.post("launch/plan", { creator: wallet.address, creatorTaxBps: st.tax, name: st.name.trim(), symbol: st.symbol.trim(), ...(st.burn ? { burn: true } : {}) });
       st.plan = p;
       st.busy = "Simulating the launch…"; paintBtn();
       const b = await api.post("launch/build", {
         creator: wallet.address, name: st.name.trim(), symbol: st.symbol.trim(), logo: st.logo, description: st.description.trim(),
         website: st.website.trim(), twitter: st.twitter.trim(), telegram: st.telegram.trim(), creatorTaxBps: st.tax, feeRecipient: p.recipient,
         // Pons v3: the first buy goes inside the launch; the plan's version must still be the server's (else 409, review again)
-        ...(p.version === 3 ? { devBuyEth: st.buy, version: 3 } : p.version ? { version: p.version } : {}),
+        ...(p.version === 3 ? { devBuyEth: st.buy, version: 3, ...(p.burn ? { burn: true } : {}) } : p.version ? { version: p.version } : {}),
       });
       const v3 = b.version === 3;
       // a failed simulation or a balance that cannot pay never reaches the review: there is nothing to sign
@@ -566,6 +579,7 @@ export async function mount(view, ctx = {}) {
           ["Fee recipient", p.split ? h("span", {}, "Troya fee splitter ", h("span", { class: "mono" }, short(p.recipient)), ": pays you 0.6% of volume", b.creatorTaxBps ? " plus all your tax" : "", ", Troya 0.1%") : `${short(wallet.address)} (you)`],
           ["Launch fee", `${feeEth} ETH${f?.feeUsd != null ? ` (≈ ${usdC(f.feeUsd)})` : ""}`],
           ["You send", `${tiny(fromRaw(b.value))} ETH + network fee`],
+          v3 && b.burn ? ["Buyback & burn", "On: about half of the creator fee buys the coin back; Troya's splitter burns it as it unlocks over 5 years. Permanent."] : null,
           v3 && b.devBuy ? ["First buy", `${buy} ETH of $${st.symbol.trim()} inside the launch: ≈ ${num(b.devBuy.sharePct, 2)}% of the supply, no fee, no snipe tax`] : null,
           v3 && b.devBuy ? ["Total", `${feeEth} launch fee + ${buy} buy = ${tiny(fromRaw(b.value))} ETH in one transaction, plus the network fee`] : null,
           buy && !v3 ? ["Then you buy", `${buy} ETH of $${st.symbol.trim()} on Swap: checked by the Gate, signed on its own`] : null,
@@ -663,7 +677,7 @@ export async function mount(view, ctx = {}) {
   api.get("launch/menu").then((m) => { st.menu = m; v3Words(); }).catch((e) => { st.menuErr = `Could not read the Pons launch options: ${e.message}`; })
     .finally(() => { if (alive) { paintTax(); paintSide(); paintBtn(); } });
   refreshPlan();
-  api.get("launch/rules").then((r) => { st.rules = r; if (r?.splitter?.live) headP.textContent = HEAD_V6; v3Words(); if (alive) paintSide(); }).catch(() => {});
+  api.get("launch/rules").then((r) => { st.rules = r; if (r?.splitter?.live) headP.textContent = HEAD_V6; v3Words(); paintBurn(); if (alive) paintSide(); }).catch(() => {});
   paintPc(); loadXMe();
   const off = onWallet(() => { refreshBal(); refreshPlan(); paintBtn(); loadXMe(); });
   return () => { alive = false; off(); if (st.preview && !st.done) URL.revokeObjectURL(st.preview); };

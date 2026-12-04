@@ -353,9 +353,9 @@ export async function mount(view, ctx) {
     return card;
   }
 
-  // Pons v3: its fees are swept into a different escrow, so v3 coins need their own splitter factory: the same tested build
-  // deployed with the v3 escrow (the server files the deployment as factoryV3 from that constructor argument). Launches use
-  // it only once the server runs with PONS_LAUNCH_VERSION=3.
+  // Pons v3: its fees are swept into a different escrow, so v3 coins need their own splitter factory: the v3 build with
+  // buyback & burn (TroyaFeeSplitterFactoryV3: the v3 escrow, the Pons buyback vault, the treasury, the owner). The server
+  // files it as factoryV3; launches use it only once the server runs with PONS_LAUNCH_VERSION=3.
   function v3SplitterRow(f) {
     if (f.factoryV3) return h("p", { class: "muted" }, "Pons v3 fee splitter factory ", h("a", { class: "mono link", href: `https://robinhoodchain.blockscout.com/address/${f.factoryV3}`, target: "_blank", rel: "noopener" }, short(f.factoryV3, 6)),
       f.ponsVersion === 3 ? " is live and in use (launches go to Pons v3)." : " is registered; launches use it once the server runs with PONS_LAUNCH_VERSION=3.");
@@ -363,17 +363,18 @@ export async function mount(view, ctx) {
     const tIn = h("input", { class: "input mono", value: wallet.address || "", "aria-label": "Treasury for Troya's share on Pons v3", placeholder: "0x… treasury" });
     return h("div", { class: "lx-coin" },
       h("b", {}, "Pons v3 fee splitter"),
-      h("span", { class: "muted" }, `Not deployed yet. ${f.ponsVersion === 3 ? "Launches go to Pons v3 now, so non-holder launches send the whole creator fee to the creator until it is." : "Deploy it before switching launches to Pons v3 (PONS_LAUNCH_VERSION=3)."} Same tested build as the live factory; its escrow is the Pons v3 fee escrow.`),
+      h("span", { class: "muted" }, `Not deployed yet. ${f.ponsVersion === 3 ? "Launches go to Pons v3 now, so non-holder launches send the whole creator fee to the creator until it is." : "Deploy it before switching launches to Pons v3 (PONS_LAUNCH_VERSION=3)."} The v3 build with buyback & burn: same split as the live factory, plus a burn of every coin Pons buys back for a launch with buyback on. Tested on a Robinhood Chain fork with real Pons v3 launches.`),
       h("label", { class: "field" }, h("span", {}, "Treasury"), tIn),
       h("button", { class: "btn primary", type: "button", disabled: !!st.busy, onclick: run("Deploying…", async () => {
         const treasury = tIn.value.trim();
         if (!/^0x[0-9a-fA-F]{40}$/.test(treasury)) throw new Error("Enter the treasury address.");
         const b = await api.get("launch/splitter");
-        const ok = await review({ title: "Deploy the Pons v3 fee splitter factory", summary: "Creates one splitter per non-holder coin launched on Pons v3: 0.1% of volume to Troya, the rest to the creator, fixed forever.",
-          rows: [["Pons v3 fee escrow", short(b.escrowV3, 6)], ["Treasury", short(treasury, 6)], ["Owner (treasury changes only)", short(wallet.address, 6)], ["Build", "the tested TroyaFeeSplitterFactory (same bytecode as the live one)"], ["Gas", "about 1.5M gas"]],
+        if (!b.buildV3?.bytecode || !b.buybackVault) throw new Error("Could not read the v3 build or the Pons buyback vault. Try again.");
+        const ok = await review({ title: "Deploy the Pons v3 fee splitter factory", summary: "Creates one splitter per coin launched on Pons v3: 0.1% of volume to Troya, the rest to the creator, fixed forever; for a coin launched with buyback & burn, every coin Pons buys back is burned as it unlocks.",
+          rows: [["Pons v3 fee escrow", short(b.escrowV3, 6)], ["Pons buyback vault", short(b.buybackVault, 6)], ["Treasury", short(treasury, 6)], ["Owner (treasury changes only)", short(wallet.address, 6)], ["Build", "TroyaFeeSplitterFactoryV3 (buyback & burn), fork-tested"], ["Gas", "about 2M gas"]],
           confirmLabel: "Continue in wallet" });
         if (!ok) return;
-        const data = b.bytecode + AbiCoder.defaultAbiCoder().encode(["address", "address", "address"], [b.escrowV3, treasury, wallet.address]).slice(2);
+        const data = b.buildV3.bytecode + AbiCoder.defaultAbiCoder().encode(["address", "address", "address", "address"], [b.escrowV3, b.buybackVault, treasury, wallet.address]).slice(2);
         const signer = await signerFor("robinhood");
         const hash = await signer.sendUncheckedTransaction({ data });
         const rc = await waitReceipt("robinhood", hash, { timeoutMs: 180_000 });

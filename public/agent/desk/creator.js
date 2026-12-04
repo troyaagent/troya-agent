@@ -33,15 +33,16 @@ export async function mount(view) {
     paint();
   }
   const eth = (v) => (v > 0 ? `${tiny(v)} ETH` : "0 ETH");
+  const coinsTxt = (n) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
   const inUsd = (v) => (data?.ethUsd && v > 0 ? usd(v * data.ethUsd) : "");
 
   // every claim is signed by the creator's own wallet, one transaction after another, then the numbers are read again
-  async function claim(txs, title, amount) {
+  async function claim(txs, title, amount, summaryOverride = null) {
     if (busy || !txs?.length) return;
     if (!wallet.address || wallet.address.toLowerCase() !== String(data?.wallet).toLowerCase()) { toast("Connect the wallet that launched these coins.", "error"); return; }
     const ok = await review({
       title,
-      summary: `${amount > 0 ? `About ${eth(amount)}${inUsd(amount) ? ` (${inUsd(amount)})` : ""}` : "The fees paid in the coin itself"} go${amount > 0 ? "es" : ""} to your wallet ${short(data.wallet)}. You sign ${txs.length === 1 ? "one transaction" : `${txs.length} transactions`} on Robinhood Chain and pay the gas, a fraction of a cent each.`,
+      summary: summaryOverride || `${amount > 0 ? `About ${eth(amount)}${inUsd(amount) ? ` (${inUsd(amount)})` : ""}` : "The fees paid in the coin itself"} go${amount > 0 ? "es" : ""} to your wallet ${short(data.wallet)}. You sign ${txs.length === 1 ? "one transaction" : `${txs.length} transactions`} on Robinhood Chain and pay the gas, a fraction of a cent each.`,
       rows: txs.map((t, i) => [`Step ${i + 1}`, t.label]),
       confirmLabel: "Continue in wallet",
     });
@@ -80,7 +81,10 @@ export async function mount(view) {
         h("div", { class: "cr-chips" }, chips),
         // Pons v3: the fees wait in the Pons hook until Pons's relay sweeps them into the fee escrow (nobody else can)
         c.version === 3 ? h("p", { class: "cr-note" }, `Its pool's fees reach the Pons v3 fee escrow when Pons sweeps them, on Pons's schedule, then they can be claimed here.${c.pendingEth > 0 ? ` About ${eth(c.pendingEth)} of yours is waiting for that sweep.` : ""}`)
-          : c.graduated ? h("p", { class: "cr-note" }, "Its Uniswap pool's fees reach the Pons escrow when Pons sweeps them, then show up here.") : null),
+          : c.graduated ? h("p", { class: "cr-note" }, "Its Uniswap pool's fees reach the Pons escrow when Pons sweeps them, then show up here.") : null,
+        // buyback & burn: what Pons has bought back and locked, what is burned, and a burn button for what has unlocked
+        c.burn ? h("p", { class: "cr-note" }, `Buyback & burn on: ${coinsTxt(c.burn.locked)} $${c.symbol || "coin"} bought back and locked, ${coinsTxt(c.burn.burned)} burned so far${c.burn.ready > 0 ? `, ${coinsTxt(c.burn.ready)} unlocked and ready to burn` : ""}. Anyone can send the burn; it only ever goes to 0x…dEaD.`,
+          c.burn.txs?.length ? h("button", { class: "btn", type: "button", style: { marginLeft: "8px" }, disabled: busy, onclick: () => claim(c.burn.txs, `Burn unlocked $${c.symbol || "coin"}`, 0, `Releases the $${c.symbol || "coin"} that has unlocked from Pons's buyback vault and burns it: it goes to 0x…dEaD, not to your wallet. You sign one transaction on Robinhood Chain and pay the gas.`) }, "Burn now") : null) : null),
       h("div", { class: "cr-amt" }, h("b", {}, eth(yours)), h("small", {}, inUsd(yours) || (yours > 0 ? "waiting for you" : c.pendingEth > 0 ? "claimable after Pons's sweep" : "nothing to claim yet"))),
       act);
   }

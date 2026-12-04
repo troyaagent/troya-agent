@@ -275,6 +275,14 @@ async function logs(filter, from, to, head, acc = { out: [], partial: false, fro
     acc.from = Math.min(acc.from, from);
     return acc;
   } catch (e) {
+    // a refusal for load (429) is not a span that is too big: halving it only asked the busy node twice as often, 16 levels
+    // deep (4 Dec 2026, ~150 refusals an hour). Wait and ask the same span again, at most three times, then give up for now
+    if (/\b429\b|rate limit|too many requests/i.test(String(e?.message || ""))) {
+      acc.waits = (acc.waits || 0) + 1;
+      if (acc.waits > 3) throw e;
+      await new Promise((ok) => setTimeout(ok, 1500 * 2 ** acc.waits));
+      return logs(filter, from, to, head, acc, depth);
+    }
     if (depth >= 16 || to <= from) throw e;
     const mid = Math.floor((from + to) / 2);
     await logs(filter, mid + 1, to, head, acc, depth + 1);

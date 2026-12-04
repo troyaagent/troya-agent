@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Machaon · The golden hour after a drained wallet · Troya</title>
-<meta name="description" content="Wallet drained? Paste it: how the coins left (an approval, a signature or a leaked key), what can still move what is left, and a sealed report for an exchange or the police. Read only, no wallet connection, no seed phrase.">
+<meta name="description" content="Wallet drained? Paste it: how the coins left (an approval, a signature or a leaked key), what can still move what is left, and a sealed report for an exchange or the police. Reading needs no wallet, and no seed phrase is ever asked.">
 <link rel="canonical" href="https://troya.codes/machaon">
 <link rel="icon" href="/img/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -63,7 +63,7 @@
   <h1>Your wallet was drained. Here is the next hour.</h1>
   <p class="lead">In the Iliad, when an arrow broke the truce, Machaon was called at once to draw it, clean the wound and save what could be saved. Paste the wallet that lost coins and Troya reads, in order: how the coins left, what can still move what is left, and a sealed report you can hand to an exchange or the police.</p>
   <div class="calm">
-    <div><b>Nothing to connect</b>You only paste the address. Nothing is signed, nothing is sent.</div>
+    <div><b>Nothing to connect</b>Reading needs only the address. Sealing the report asks one free signature from that wallet, so only its owner can seal it.</div>
     <div><b>No seed phrase, ever</b>Troya never asks for a seed phrase or a private key. Nobody legit does.</div>
     <div><b>No recovery promised</b>A chain transaction cannot be reversed. Anyone offering to get coins back by DM is a scam.</div>
   </div>
@@ -80,11 +80,11 @@
   const BS = "https://robinhoodchain.blockscout.com";
   const out = document.getElementById("out"), go = document.getElementById("go"), w = document.getElementById("w"), dd = document.getElementById("d");
   const qs = new URLSearchParams(location.search); if (qs.get("wallet")) w.value = qs.get("wallet"); if (qs.get("days")) dd.value = qs.get("days");
-  const HOW = { key: "Leaked key", approval: "Approval", permit2: "Permit2 signature", signature: "Signature", sent: "You sent", poison: "Look-alike trap" };
+  const HOW = { key: "Leaked key?", approval: "Approval", permit2: "Permit2 signature", signature: "Signature", sent: "You sent", poison: "Look-alike trap" };
   const TITLE = { none: "No wound found", key: "A leaked key or seed phrase", approval: "Taken with an approval", signature: "Taken with a signature", sent: "Sent by a transaction you signed" };
   const short = (a) => a ? a.slice(0, 6) + "…" + a.slice(-4) : "";
   const amt = (n) => Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: n >= 1 ? 4 : 8 });
-  let last = null;
+  let last = null, notMine = false;
   async function run() {
     const a = w.value.trim();
     if (!/^0x[0-9a-fA-F]{40}$/.test(a)) { out.innerHTML = '<p class="sum">Paste a wallet address: 0x followed by 40 characters.</p>'; return; }
@@ -92,12 +92,12 @@
     try {
       const v = await fetch(`/api/machaon/${a}?days=${dd.value}`).then((r) => r.json());
       if (v.error) throw new Error(v.error);
-      last = v; history.replaceState(null, "", `?wallet=${a}&days=${dd.value}`);
+      last = v; notMine = false; history.replaceState(null, "", `?wallet=${a}&days=${dd.value}`);
       const lost = v.lost.coins ? `${v.lost.coins} outflow${v.lost.coins === 1 ? "" : "s"} with nothing back${v.lost.usd ? `, about $${v.lost.usd.toLocaleString("en-US")}` : ""}` : "";
       let h = `<div class="verdict ${v.verdict}"><p class="big">${esc(TITLE[v.verdict])}</p><p>${esc(v.summary)}</p>${lost ? `<p style="margin-top:8px"><b style="color:var(--fg)">${esc(lost)}</b> in the last ${v.days} day${v.days === 1 ? "" : "s"}.</p>` : ""}<ol class="next">${v.next.map((n) => `<li>${esc(n)}</li>`).join("")}</ol></div>`;
       if (v.traps) h += `<p class="care" style="border-color:var(--warn);margin-top:16px">${esc(v.traps.text)}</p>`;
       if (v.timeline.length) {
-        h += `<h2>1 · How the coins left</h2>` + v.timeline.map((x) => `<div class="row"><span class="tag t-${x.how}">${esc(HOW[x.how])}</span><div><b>${esc(amt(x.amount))} ${esc(x.coin || "token")}${x.usd ? ` · $${x.usd.toLocaleString("en-US")}` : ""} </b><small style="color:var(--fg)">to ${esc(x.to)}</small><small>${esc(x.at.replace("T", " ").slice(0, 16))} UTC · <a href="${BS}/tx/${x.tx}" target="_blank" rel="noopener">transaction</a>${x.permission ? ` · moved by ${esc(short(x.permission.spender))}${x.permission.tx ? ` with the <a href="${BS}/tx/${x.permission.tx}" target="_blank" rel="noopener">approval given here</a>` : " with a signature (no approval on chain)"}` : ""}</small></div></div>`).join("");
+        h += `<h2>1 · How the coins left</h2>` + v.timeline.map((x) => `<div class="row"><span class="tag t-${x.how}">${esc(HOW[x.how])}</span><div><b>${esc(amt(x.amount))} ${esc(x.coin || "token")}${x.usd ? ` · $${x.usd.toLocaleString("en-US")}` : ""} </b><small style="color:var(--fg)">to ${esc(x.to)}</small><small>${esc(x.at.replace("T", " ").slice(0, 16))} UTC · <a href="${BS}/tx/${x.tx}" target="_blank" rel="noopener">transaction</a>${x.permission ? ` · moved by ${esc(short(x.permission.spender))}${x.permission.kind === "permit" ? ` with a Permit signature that ${esc(short(x.permission.submittedBy))} <a href="${BS}/tx/${x.permission.tx}" target="_blank" rel="noopener">submitted here</a> (this wallet never sent an approval)` : x.permission.tx ? ` with the <a href="${BS}/tx/${x.permission.tx}" target="_blank" rel="noopener">${x.permission.kind === "permit2" ? "Permit2 signature used here" : "approval given here"}</a>` : " with a signature (no approval on chain)"}` : ""}</small>${x.tie ? `<small>${esc(x.tie.text)}</small>` : ""}</div></div>`).join("");
       }
       if (v.attackers.length) {
         h += `<h2>Where the coins went</h2>` + v.attackers.map((r) => `<div class="row"><span class="tag danger">Attacker</span><div><b><a href="${BS}/address/${r.address}" target="_blank" rel="noopener">${esc(r.address)}</a></b><small>${esc(r.roles.join(" and "))} · ${r.coins} outflow${r.coins === 1 ? "" : "s"}${r.usd ? ` · about $${r.usd.toLocaleString("en-US")}` : ""}</small></div></div>`).join("");
@@ -105,18 +105,34 @@
       const o = v.stillOpen;
       h += `<h2>2 · What can still move what is left</h2>` + (o ? (o.approvals.length ? o.approvals.map((x) => `<div class="row"><span class="tag ${x.risk}">${esc(x.risk)}</span><div><b>${esc(x.symbol || "token")} → ${esc(x.spenderName || short(x.spender))}</b> · ${esc(x.amount)}${x.kind === "permit2" ? " · via Permit2" : ""}<small>${esc(x.why || "")}</small></div></div>`).join("") + `<p class="sum">Close them in your own wallet: <a href="/philoetius?wallet=${v.wallet}">revoke with Philoetius</a> (it can only set an allowance to zero, never move a coin).</p>` : `<p class="sum">No approval or Permit2 allowance is open on this wallet.</p>`) : `<p class="sum">Could not read the open allowances right now; <a href="/suitors?wallet=${v.wallet}">try Suitors</a>.</p>`);
       if (v.verdict !== "none") {
-        h += `<div class="seal"><h2 style="margin-top:0">3 · The sealed report</h2><p>Troya seals this whole report: signed by the Troya attestor, chained to every receipt before it and anchored on Robinhood Chain each day, so an exchange or the police can check nothing was edited. The addresses that received or moved the coins also go to Trident, so other wallets are warned before they sign towards them.</p><button id="sl" type="button">Seal and download the report</button> <span id="sv" class="sum"></span></div>`;
+        const sealBox = `<div class="seal" id="sealbox"${v.ask ? " hidden" : ""}><h2 style="margin-top:0">3 · The sealed report</h2><p>Troya seals this whole report: signed by the Troya attestor, chained to every receipt before it and anchored on Robinhood Chain each day, so an exchange or the police can check nothing was edited. The addresses that received or moved the coins also go to Trident, so other wallets are warned before they sign towards them.</p><p>Only the wallet's owner can seal its report: your wallet asks for one signature from <b style="color:var(--fg)">${esc(short(v.wallet))}</b>. It sends nothing and costs no gas. Open this page in the wallet's own browser (MetaMask, Rabby, Coinbase Wallet) if nothing pops up.</p><button id="sl" type="button">Sign and seal the report</button> <span id="sv" class="sum"></span></div>`;
+        if (v.ask) h += `<div class="seal" id="askbox"><h2 style="margin-top:0">${esc(v.ask)}</h2><p>A move to your own new wallet or to an exchange looks the same on chain as a theft. Only you know which it was.</p><button id="ask-y" type="button">Yes, I made them</button> <button id="ask-n" type="button">No, I did not</button></div>`;
+        h += sealBox;
       }
       out.innerHTML = h;
       document.getElementById("sl")?.addEventListener("click", sealIt);
+      document.getElementById("ask-y")?.addEventListener("click", () => { document.getElementById("askbox").innerHTML = `<h2 style="margin-top:0">Then nothing was stolen</h2><p>Transfers you made yourself are not a wound, so there is nothing to seal. If something else worries you, check what can still move your coins above.</p>`; });
+      document.getElementById("ask-n")?.addEventListener("click", () => { notMine = true; document.getElementById("askbox").innerHTML = last.verdict === "key" ? `<p>Understood: treat the key as leaked and follow the steps above, the new wallet first. Then seal the report below.</p>` : `<p>Understood. If you never signed them, treat the key as leaked: the new wallet first. If a site tricked you into signing, revoke what it asked for. Then seal the report below.</p>`; document.getElementById("sealbox").hidden = false; });
     } catch (e) { out.innerHTML = '<p class="sum">Could not read this wallet right now: ' + esc(e.message) + '. Try again in a minute.</p>'; }
     go.disabled = false;
   }
   async function sealIt() {
     const b = document.getElementById("sl"), sv = document.getElementById("sv");
-    b.disabled = true; sv.textContent = "Sealing…";
+    b.disabled = true; sv.textContent = "Asking your wallet for a signature…";
     try {
-      const r = await fetch("/api/machaon/seal", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ wallet: last.wallet, days: last.days }) }).then((x) => x.json());
+      const eth = window.ethereum;
+      if (!eth) throw new Error("no wallet in this browser. Open troya.codes/machaon in your wallet app's browser to sign");
+      const accs = (await eth.request({ method: "eth_requestAccounts" })) || [];
+      const me = accs.find((a) => a.toLowerCase() === last.wallet.toLowerCase());
+      if (!me) throw new Error(`switch your wallet to ${short(last.wallet)}, the wallet that lost coins, and try again`);
+      const chainId = parseInt(await eth.request({ method: "eth_chainId" }).catch(() => "0x1237"), 16) || 4663;
+      const post = (u, body) => fetch(u, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((x) => x.json());
+      const ch = await post("/api/machaon/seal/challenge", { wallet: last.wallet, chainId });
+      if (ch.error) throw new Error(ch.error);
+      const hex = "0x" + [...new TextEncoder().encode(ch.message)].map((c) => c.toString(16).padStart(2, "0")).join("");
+      const signature = await eth.request({ method: "personal_sign", params: [hex, me] });
+      sv.textContent = "Sealing…";
+      const r = await post("/api/machaon/seal", { wallet: last.wallet, days: last.days, message: ch.message, signature, notMine });
       if (r.error) throw new Error(r.error);
       const pack = { file: r.file, receipt: r.receipt, verify: r.verify, howToVerify: "The receipt's digest is keccak256 of the compact JSON of 'file' (JSON.stringify, no spaces). Check the receipt at the verify link or POST it to https://troya.codes/api/seal/verify." };
       const blob = new Blob([JSON.stringify(pack, null, 2)], { type: "application/json" });

@@ -114,7 +114,7 @@ export async function tridentCheck(body = {}) {
   }
 
   // F102 Machaon: an address named in drained wallets' sealed reports as having received or moved their coins
-  // (one wallet's report: warn; two or more wallets: block)
+  // (warn; block only when two or more wallets' owners sealed reports naming it as the address that moved their coins)
   try {
     const { flagged } = await import("./machaon.mjs");
     const cand = new Set();
@@ -127,7 +127,9 @@ export async function tridentCheck(body = {}) {
     for (const a of cand) {
       if (K.has(a)) continue;
       const f = await flagged(a);
-      if (f) add(f.level, "machaon", `${short(a)} is named in ${f.wallets === 1 ? "a drained wallet's sealed Machaon report" : `${f.wallets} drained wallets' sealed Machaon reports`} as having received or moved their coins.`);
+      if (f) add(f.level, "machaon", f.level === "block"
+        ? `${short(a)} moved the coins out of ${f.moved} drained wallets, by their owners' sealed Machaon reports.`
+        : `${short(a)} is named in ${f.wallets === 1 ? "a drained wallet's sealed Machaon report" : `${f.wallets} drained wallets' sealed Machaon reports`} as having received or moved their coins.`);
     }
   } catch {}
 

@@ -262,7 +262,7 @@
   <button class="ca" type="button" data-ca><b>CA</b><span data-ca-full>0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074</span></button>
   <div class="foot-r"><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Use</a></div>
   <p class="foot-proof">Every number on this site is read from the chain or from Troya's own records: <a href="/proof">see the proof</a>.</p>
-  <p class="foot-hey"><a href="https://heyresearch.xyz/project/troya-agent?utm_source=badge&amp;utm_medium=html" target="_blank" rel="noopener"><img src="https://heyresearch.xyz/api/badge/troya-agent?theme=dark&amp;style=pill" alt="Troya Agent on HEY Research Lab" height="36" loading="lazy" decoding="async"></a></p>
+  <p class="foot-hey"><a href="https://heyresearch.xyz/project/troya-agent?utm_source=badge&amp;utm_medium=html" target="_blank" rel="noopener"><img src="https://heyresearch.xyz/api/badge/troya-agent?theme=dark&amp;style=pill" alt="Troya Agent on HEY Research Lab" height="36" loading="lazy" decoding="async"></a><a class="foot-bs" href="https://www.blog.blockscout.com/how-troya-uses-the-blockscout-api-to-check-robinhood-chain-tokens-before-you-buy/" target="_blank" rel="noopener"><img src="/img/logos/blockscout-mark.png" alt="" width="18" height="18" loading="lazy" decoding="async"><b>Featured</b><span>Built on Blockscout</span></a></p>
   <p class="foot-legal" data-foot-legal></p>
   <div class="foot-bar" data-foot-bar><span>© 2026 Troya Agent</span><span>Mainnet beta</span><span>All rights reserved</span></div>
 </footer>
@@ -282,7 +282,13 @@
 /* HEY Research Lab's Verified Builder badge (owner, 4 Dec 2026): the live pill HEY serves, linked to Troya's page there */
 .foot-hey { grid-column: 1 / -1; margin: 10px 0 0; }
 .foot-hey a { display: inline-block; }
+.foot-hey { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .foot-hey img { display: block; height: 36px; width: auto; max-width: 100%; }
+/* Blockscout's "Built on Blockscout" article on Troya (3 Dec 2026), in the same dark pill as HEY's: a feature, not a partnership */
+.foot-hey .foot-bs { display: inline-flex; align-items: center; gap: 9px; height: 36px; padding: 0 16px 0 12px; border-radius: 999px; background: #0b111a; border: 1px solid rgba(255, 255, 255, .16); color: #fff; font: 600 13px/1 var(--sans); letter-spacing: 0; text-transform: none; text-decoration: none; }
+.foot-hey .foot-bs img { width: 18px; height: 18px; }
+.foot-hey .foot-bs span { font-weight: 500; opacity: .85; }
+.foot-hey .foot-bs b::after { content: "·"; margin-left: 9px; opacity: .5; }
 .burn-how { margin: 14px auto 0; max-width: 34em; font: 400 13px/1.6 var(--sans); opacity: .75; }
 .fact span a { text-decoration: underline; text-underline-offset: 3px; }
 .foot-legal { grid-column: 1 / -1; margin: 8px 0 0; font: 400 11px/1.6 var(--sans); letter-spacing: 0; text-transform: none; opacity: .6; }

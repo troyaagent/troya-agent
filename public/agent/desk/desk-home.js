@@ -259,7 +259,7 @@ export async function mount(view, { go, ask: askDrawer }) {
   const tile = (ic) => h("span", { class: "d2-tile" }, chromeIcon(ic));
   const quick = h("section", { class: "d2-quick" },
     [["market", "Buy a coin", "Every coin on Robinhood Chain", "#/market"], ["gate", "Gate a coin", "Nine checks before you buy", "#/gate"],
-     ["launch", "Launch", "Create a coin with the Gate on it", "#/create"], ["perps", "Perps", "Crypto, stocks and metals", "#/perps"]]
+     ["launchpad", "Launch", "Create a coin with the Gate on it", "#/create"], ["perps", "Perps", "Crypto, stocks and metals", "#/perps"]]
       .map(([ic, t, d, href]) => h("a", { class: "d2-q", href }, tile(ic), h("span", {}, h("b", {}, t), h("small", {}, d)))));
 
   /* ---------- shortcuts: every tool, one line each ---------- */
@@ -385,7 +385,7 @@ export async function mount(view, { go, ask: askDrawer }) {
   stops.push(every(30000, async () => {
     try {
       // the server ranks and trims the movers ($1M+ volume, biggest 24 h move): a couple of KB instead of every market
-      const movers = (await cached("market/hl?top=7&sort=change", 8000)).markets || [];
+      const movers = ((await cached("market/hl?top=7&sort=change", 8000)).markets || []).slice(0, 7);   // seven rows here, even from a server that sends every market; "All perps" has the rest
       try { sparks = (await cached(`market/hl/sparks?coins=${movers.map((m) => encodeURIComponent(m.coin)).join(",")}`, 120000)).sparks || {}; } catch {}
       if (alive) hlTbl.setRows(movers);
     } catch (e) { if (alive) tblMsg(hlTbl, `Hyperliquid data is unavailable: ${e.message}`); }

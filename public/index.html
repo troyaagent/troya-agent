@@ -1,320 +1,112 @@
 <!doctype html>
-<html lang="en" data-t="A" data-s="instrument">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Troya Agent | AI trading desk for Robinhood Chain</title>
-<meta name="description" content="An agent-first trading desk for Robinhood Chain, Base, Arbitrum, Solana and Hyperliquid. Ask in plain words, review what the agent proposes, sign inside limits it cannot cross.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Troya Agent | AI trading agent for Robinhood Chain</title>
+<meta name="description" content="Ask Troya in plain words. Every coin is checked at the Gate before you sign. Robinhood Chain, Base, Arbitrum, Solana and Hyperliquid.">
+<link rel="canonical" href="https://troya.codes/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Troya Agent">
-<meta property="og:title" content="Troya Agent | Your agent, inside the walls">
-<meta property="og:description" content="Swap on Robinhood Chain, Base, Arbitrum and Solana, trade Hyperliquid perps and spot, bridge and launch, with an agent that proposes and never crosses your limits.">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:site" content="@Troyaagent">
-<link rel="canonical" href="https://troya.codes/">
 <meta property="og:url" content="https://troya.codes/">
-<meta property="og:image" content="https://troya.codes/og.png?v=2">
+<meta property="og:title" content="Troya Agent | The AI trading agent built on Robinhood Chain">
+<meta property="og:description" content="Ask in plain words. Every coin checked before you sign. Robinhood Chain, Base, Arbitrum, Solana and Hyperliquid.">
+<meta property="og:image" content="https://troya.codes/home2/img/og-v2.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Troya Agent: every token opened at the gate before you sign">
-<meta name="twitter:image" content="https://troya.codes/og.png?v=2">
-<!-- structured data for search engines: who runs troya.codes and what the app is. Facts only: no ratings, reviews or user counts we cannot show -->
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "Organization",
-      "@id": "https://troya.codes/#org",
-      "name": "Troya Agent",
-      "url": "https://troya.codes/",
-      "logo": { "@type": "ImageObject", "url": "https://troya.codes/img/logo-3d.png", "width": 512, "height": 512 },
-      "sameAs": ["https://x.com/Troyaagent", "https://t.me/troyaagent", "https://github.com/troyaagent"]
-    },
-    {
-      "@type": "SoftwareApplication",
-      "@id": "https://troya.codes/#app",
-      "name": "Troya Agent",
-      "url": "https://troya.codes/agent",
-      "applicationCategory": "FinanceApplication",
-      "operatingSystem": "Web browser",
-      "description": "An agent-first trading desk for Robinhood Chain, Base, Arbitrum, Solana and Hyperliquid. Ask in plain words, review what the agent proposes, sign inside limits it cannot cross.",
-      "image": "https://troya.codes/og.png?v=2",
-      "publisher": { "@id": "https://troya.codes/#org" },
-      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD", "description": "Free during mainnet beta; $TROYA holders get higher limits" }
-    }
-  ]
-}
-</script>
-<meta name="theme-color" content="#020405">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@Troyaagent">
+<meta name="twitter:image" content="https://troya.codes/home2/img/og-v2.jpg">
+<meta name="theme-color" content="#0b1420">
 <link rel="icon" href="/img/favicon-32.png" type="image/png" sizes="32x32">
-<link rel="icon" href="/img/favicon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
-<link rel="preload" href="/fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/fonts/jetbrains-mono-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/home/fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossorigin>
-<script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js"}}</script>
-<!-- after the import map (module preloads resolve "three" through it): the 3D horse starts after load; fetch its code and model early but behind the hero still -->
-<link rel="modulepreload" href="/vendor/three/three.module.min.js" fetchpriority="low">
-<link rel="modulepreload" href="/vendor/three/addons/loaders/GLTFLoader.js" fetchpriority="low">
-<link rel="modulepreload" href="/vendor/three/addons/utils/BufferGeometryUtils.js" fetchpriority="low">
-<link rel="modulepreload" href="/vendor/three/addons/libs/meshopt_decoder.module.js" fetchpriority="low">
-<link rel="stylesheet" href="/home/home.css">
+<link rel="preload" href="/home2/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" as="image" href="/home2/img/sea-1600.webp" media="(max-width: 1100px)">
+<link rel="preload" as="image" href="/home2/img/sea-2560.webp" media="(min-width: 1101px)">
 <link rel="stylesheet" href="/css/buybar.css">
+<link rel="stylesheet" href="/home2/l2.css">
 <script src="/config.js"></script>
 <script src="/js/i18n.js"></script>
 </head>
-<body>
+<body class="is-loading">
 
-<header class="nav" data-nav>
-  <a class="logo" href="/" aria-label="Troya Agent home"><span>Troya</span><b>Agent</b><small>MMXXVI</small></a>
+<div class="stage" aria-hidden="true">
+  <picture>
+    <source media="(max-width: 760px)" srcset="/home2/img/hero-m-1080.webp" type="image/webp">
+    <source media="(max-width: 1500px)" srcset="/home2/img/hero-1920.webp" type="image/webp">
+    <img class="art" src="/home2/img/hero-2880.webp" alt="" data-art decoding="async" fetchpriority="high">
+  </picture>
+  <i class="tint"></i>
+  <i class="rays"></i>
+  <i class="glow"></i>
+  <i class="shade"></i>
+  <canvas class="glyphs" data-glyphs></canvas>
+</div>
+
+<div class="loader" data-loader aria-hidden="true">
+  <div class="sea"></div>
+  <figure class="st st-l" data-st><img src="/home2/img/statue-l.webp" alt="" decoding="async"></figure>
+  <figure class="st st-r" data-st><img src="/home2/img/statue-r.webp" alt="" decoding="async"></figure>
+  <div class="mark">
+    <img class="mark-logo" src="/home2/img/troya-mark-white.webp" alt="" width="465" height="640">
+    <span data-pct>0%</span>
+  </div>
+</div>
+
+<header class="nav">
+  <a class="brand" href="/" aria-label="Troya Agent home"><img src="/home2/img/troya-mark-white-128.png" alt="" width="24" height="32"><span data-scramble="troya" translate="no">TROYA</span></a>
+  <nav class="links" aria-label="Pages"><a href="/proof#burn">Burn</a><a href="/proof">Proof</a><a href="/roadmap">Roadmap</a><a href="/stake">Stake</a><a href="/agent#/docs">Docs</a></nav>
   <div class="nav-r">
-    <nav class="bb-soc" aria-label="Troya elsewhere"><a class="bb-com" href="/proof">Proof</a><a class="bb-com" href="/roadmap">Roadmap</a><a class="bb-com" href="/community">Community</a><a class="bb-com" href="/stake">Stake</a><a href="https://x.com/Troyaagent" target="_blank" rel="noopener" aria-label="Troya on X" title="X"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a><a href="https://t.me/troyaagent" target="_blank" rel="noopener" aria-label="Troya on Telegram" title="Telegram"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg></a><a href="https://github.com/troyaagent/troya-agent" target="_blank" rel="noopener" aria-label="Troya on GitHub" title="GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg></a></nav>
-    <div class="bb-buy" data-bb><button class="bb-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="bb-menu" data-bb-btn><img src="/img/logo-3d-128.png" alt="" width="24" height="24">Buy <span class="bb-t">$TROYA</span><svg class="bb-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></button><div class="bb-menu" id="bb-menu" hidden data-bb-menu><a class="bb-i bb-main" href="/agent/#/swap?out=0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="/agent/#/swap?out={ca}"><img src="/img/logo-3d-128.png" alt="" width="36" height="36"><span><b>Troya Swap</b><small>Our own desk. The Gate checks $TROYA first, then Troya routes the best price on Robinhood Chain.</small></span><em>Best</em></a><a class="bb-i" href="https://ponsfamily.com/launchpad/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://ponsfamily.com/launchpad/{ca}" target="_blank" rel="noopener"><img src="/img/logos/pons.svg" alt="" width="36" height="36"><span><b>Pons</b><small>The launchpad where $TROYA started</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><a class="bb-i" href="https://fomo.family/tokens/robinhood/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://fomo.family/tokens/robinhood/{ca}" target="_blank" rel="noopener"><img src="/img/logos/fomo.png" alt="" width="36" height="36"><span><b>Fomo</b><small>The social trading app, on web and phone</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><a class="bb-i" href="https://dexscreener.com/robinhood/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://dexscreener.com/robinhood/{ca}" target="_blank" rel="noopener"><img src="/img/logos/dexscreener.png" alt="" width="36" height="36"><span><b>DexScreener</b><small>Live chart, pools and trades</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><button class="bb-ca" type="button" data-bb-ca><span>CA</span><code data-bb-ca-full>0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074</code><b>Copy</b></button></div></div>
-    <a class="pill" href="/agent">Open app</a>
-    <button class="burger" type="button" aria-label="Menu" aria-expanded="false" data-burger><i></i><i></i></button>
+    <a class="ico" href="https://x.com/Troyaagent" target="_blank" rel="noopener" aria-label="Troya on X"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.66l-5.21-6.82-5.97 6.82H1.67l7.73-8.84L1.25 2.25h6.83l4.71 6.23 5.45-6.23Zm-1.16 17.52h1.83L7.08 4.13H5.12l11.96 15.64Z"/></svg></a>
+    <a class="ico" href="https://t.me/troyaagent" target="_blank" rel="noopener" aria-label="Troya on Telegram"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.78 15.33 9.6 19.4c.42 0 .6-.18.82-.4l1.97-1.88 4.08 2.99c.75.41 1.28.2 1.48-.69l2.68-12.57c.24-1.1-.4-1.54-1.13-1.27L3.7 11.66c-1.07.42-1.05 1.02-.18 1.29l4.04 1.26 9.38-5.92c.44-.29.84-.13.51.16"/></svg></a>
+    <a class="ico" href="https://github.com/troyaagent/troya-agent" target="_blank" rel="noopener" aria-label="Troya on GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.56-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.39-5.25 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg></a>
+    <div class="bb-buy" data-bb><button class="bb-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="bb-menu" data-bb-btn>Buy $TROYA<svg class="bb-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></button><div class="bb-menu" id="bb-menu" hidden data-bb-menu><a class="bb-i bb-main" href="/agent/#/swap?out=0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="/agent/#/swap?out={ca}"><img src="/img/logo-3d-128.png" alt="" width="36" height="36"><span><b>Troya Swap</b><small>Our own desk. The Gate checks $TROYA first, then Troya routes the best price on Robinhood Chain.</small></span><em>Best</em></a><a class="bb-i" href="https://ponsfamily.com/launchpad/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://ponsfamily.com/launchpad/{ca}" target="_blank" rel="noopener"><img src="/img/logos/pons.svg" alt="" width="36" height="36"><span><b>Pons</b><small>The launchpad where $TROYA started</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><a class="bb-i" href="https://fomo.family/tokens/robinhood/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://fomo.family/tokens/robinhood/{ca}" target="_blank" rel="noopener"><img src="/img/logos/fomo.png" alt="" width="36" height="36"><span><b>Fomo</b><small>The social trading app, on web and phone</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><a class="bb-i" href="https://dexscreener.com/robinhood/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" data-bb-href="https://dexscreener.com/robinhood/{ca}" target="_blank" rel="noopener"><img src="/img/logos/dexscreener.png" alt="" width="36" height="36"><span><b>DexScreener</b><small>Live chart, pools and trades</small></span><svg class="bb-out" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5h5.5V8M9.5 2.5 3 9"/></svg></a><button class="bb-ca" type="button" data-bb-ca><span>CA</span><code data-bb-ca-full>0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074</code><b>Copy</b></button></div></div>
+    <a class="open pill" href="/agent">Open app</a>
   </div>
 </header>
 
-<nav class="menu" aria-label="Menu" data-menu>
-  <ol>
-    <li><a href="/agent"><span>01</span>Open the desk</a></li>
-    <li><a href="/agent#/market"><span>02</span>Markets</a></li>
-    <li><a href="#gate"><span>03</span>The Gate</a></li>
-    <li><a href="#telegram"><span>04</span>Telegram</a></li>
-    <li><a href="#sentry"><span>05</span>Sentry</a></li>
-    <li><a href="#autopilot"><span>06</span>Autopilot</a></li>
-    <li><a href="#desk"><span>07</span>Everything else</a></li>
-    <li><a href="/proof"><span>08</span>Proof</a></li>
-    <li><a href="/agent#/docs"><span>09</span>Docs</a></li>
-    <li><a href="/community"><span>10</span>Community</a></li>
-    <li><a href="/stake"><span>11</span>Stake $TROYA</a></li>
-    <li><a href="/roadmap"><span>12</span>Roadmap</a></li>
-    <li><a href="/launch-on-x"><span>13</span>Launch on X</a></li>
-  </ol>
-  <div data-nav-groups></div>
-  <div class="menu-foot"><a href="https://t.me/troyaagent" target="_blank" rel="noopener">Telegram</a><a href="https://t.me/troyasentry" target="_blank" rel="noopener">Sentry</a><a href="https://x.com/Troyaagent" target="_blank" rel="noopener">X</a><a href="https://github.com/troyaagent/troya-agent" target="_blank" rel="noopener">GitHub</a></div>
-</nav>
-
-<aside class="count" aria-hidden="true" data-count><span data-count-n>I</span><i></i><span>V</span></aside>
-
-<dialog class="gas-dlg" data-gas-dlg aria-labelledby="gas-h">
-  <form method="dialog" class="gas-x-f"><button class="gas-x" aria-label="Close">×</button></form>
-  <p class="gas-mic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v7h1.2a1.8 1.8 0 0 1 1.8 1.8V17a1 1 0 0 0 2 0V9.4l-2.6-2.6 1.4-1.4 3.1 3.1c.2.2.3.5.3.7V17a3 3 0 0 1-6 0v-3h-1.2v7zm3-14v4h6V7z"/></svg>Troya pays your gas</p>
-  <h2 id="gas-h">Free gas for holders</h2>
-  <ul class="gas-rules">
-    <li><b>Hold 1,000,000 $TROYA</b> or more, in your wallet plus its Agent Wallet.</li>
-    <li><b>Claim once a week</b> in the app: Portfolio, Claim free gas. A little ETH on Robinhood Chain, enough for dozens of trades.</li>
-    <li><b>For wallets running low:</b> a wallet already holding 0.001 ETH or more does not need it yet.</li>
-    <li><b>Agent Wallet trades</b> get their gas refunded automatically, up to a daily amount.</li>
-    <li><b>Any wallet works</b>: MetaMask, Rabby, Coinbase Wallet, OKX Wallet and others. It is plain ETH sent to your address.</li>
-    <li>Paid from a sponsor wallet with a daily budget. When the day's budget is used, claims open again at 00:00 UTC.</li>
-  </ul>
-  <div class="gas-acts"><a class="pill" href="/agent#/portfolio">Claim in the app</a><a class="ulink" href="/agent#/swap?out=0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074">Get $TROYA</a></div>
-</dialog>
-
-<main>
-  <!-- HERO -->
-  <section class="hero" aria-labelledby="h1">
-    <canvas class="rain" data-rain aria-hidden="true"></canvas>
-    <!--live:hero-word--><p class="ant-word" aria-hidden="true"><svg viewBox="0 0 1000 124" preserveAspectRatio="xMidYMid meet"><text x="0" y="117" textLength="1000" lengthAdjust="spacingAndGlyphs">ANTHROPIC</text></svg></p><!--/live:hero-word-->
-    <p class="q q1">the gift is not<br>the danger</p>
-    <p class="q q2">beware of Greeks<br>bearing gifts</p>
-    <p class="q q3">every coin,<br>opened at the gate</p>
-    <p class="q q4">nothing moves<br>until you sign</p>
-    <p class="q q5">the night watch<br>never sleeps</p>
-    <p class="q q6">you keep<br>the keys</p>
-    <h1 id="h1" class="mega" data-blur>
-      <span class="l1">Your agent,</span>
-      <span class="l2"><span>Inside the</span> <span class="gap"></span> <span>walls</span></span>
-      <em class="script">Troya</em>
-    </h1>
-    <figure class="horse3d" data-horse aria-hidden="true"><picture><source type="image/webp" srcset="/img/hero/horse-still-512.webp 512w, /img/logo-3d-hd.webp 1024w" sizes="(max-width: 640px) 390px, (max-width: 1024px) 760px, 690px"><img src="/img/logo-3d-hd.png" alt="" width="1024" height="1024" fetchpriority="high" decoding="async"></picture><canvas data-horse3d></canvas></figure>
-    <div class="hero-pills">
-    <a class="ant-pill" href="/agent#/vault"><i></i><span>New: Troya Index is open<small>one token for ETH, stocks and $TROYA · Exit Promise on Gate buys</small></span><b>Open</b></a>
-    <!--live:hero-trade--><a class="ant-pill" href="/agent#/perps/xyz:ANT"><i></i><span>Trade Anthropic<small>ANT perp · bridge in from Robinhood Chain</small></span><b>Trade</b></a><!--/live:hero-trade-->
-    <a class="rm-pill" href="/roadmap"><i></i><span>V10 Poseidon: 12 of 13 live</span><b>Roadmap</b></a>
-    <button class="gas-pill" type="button" data-gas-open aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v7h1.2a1.8 1.8 0 0 1 1.8 1.8V17a1 1 0 0 0 2 0V9.4l-2.6-2.6 1.4-1.4 3.1 3.1c.2.2.3.5.3.7V17a3 3 0 0 1-6 0v-3h-1.2v7zm3-14v4h6V7z"/></svg><span>Free gas for holders</span><i>See the rules</i></button>
-    </div>
-    <a class="down" href="#inside" aria-label="Scroll"><i></i></a>
-  </section>
-
-
-  <!-- WORKS WITH · the chains, routes, wallets and AI tools Troya connects to -->
-  <section class="wk" aria-label="Works with">
-    <div class="wk-head"><p class="tag">Works with</p><p class="wk-note">Chains, routes, wallets and AI tools Troya connects to. Logos belong to their owners; listed as integrations, not partnerships.</p></div>
-    <div class="wk-viewport"><ul class="wk-track"><li><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/robinhood.svg);--c:#CCFF00"></i></span><span>Robinhood Chain</span></li><li><span class="wk-ic"><img src="/img/logos/hyperliquid.svg" alt="" width="24" height="24" loading="lazy"></span><span>Hyperliquid</span></li><li><span class="wk-ic"><img src="/img/logos/tradexyz.png" alt="" width="24" height="24" loading="lazy" style="border-radius:5px"></span><span>trade.xyz</span></li><li><span class="wk-ic"><img src="/img/logos/lighter.svg" alt="" width="24" height="24" loading="lazy"></span><span>Lighter</span></li><li><span class="wk-ic"><img src="/img/logos/morpho.svg" alt="" width="24" height="24" loading="lazy"></span><span>Morpho</span></li><li><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/base.svg);--c:#0052FF"></i></span><span>Base</span></li><li><span class="wk-ic"><img src="/img/logos/arbitrum-disc.svg" alt="" width="24" height="24" loading="lazy"></span><span>Arbitrum</span></li><li><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/ethereum.svg);--c:#8C9EFF"></i></span><span>Ethereum</span></li><li><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/solana.svg);--c:linear-gradient(135deg, #9945FF, #14F195)"></i></span><span>Solana</span></li><li><span class="wk-ic"><img src="/img/logos/pons.svg" alt="" width="24" height="24" loading="lazy"></span><span>Pons</span></li><li><span class="wk-ic"><img src="/img/logos/uniswap.webp" alt="" width="24" height="24" loading="lazy"></span><span>Uniswap</span></li><li><span class="wk-ic"><img src="/img/logos/kyberswap.png" alt="" width="24" height="24" loading="lazy"></span><span>KyberSwap</span></li><li><span class="wk-ic"><img src="/home/logos/jupiter.png" alt="" width="24" height="24" loading="lazy"></span><span>Jupiter</span></li><li><span class="wk-ic"><img src="/img/logos/pancake.png" alt="" width="24" height="24" loading="lazy"></span><span>PancakeSwap</span></li><li><span class="wk-ic"><img src="/img/logos/lifi.webp" alt="" width="24" height="24" loading="lazy"></span><span>LI.FI</span></li><li><span class="wk-ic"><img src="/img/logos/relay.webp" alt="" width="24" height="24" loading="lazy"></span><span>Relay</span></li><li><span class="wk-ic"><img src="/img/logos/dexscreener.png" alt="" width="24" height="24" loading="lazy"></span><span>DEX Screener</span></li><li><span class="wk-ic"><img src="/img/logos/geckoterminal.png" alt="" width="24" height="24" loading="lazy"></span><span>GeckoTerminal</span></li><li><span class="wk-ic"><img src="/img/logos/blockscout.png" alt="" width="24" height="24" loading="lazy"></span><span>Blockscout</span></li><li><span class="wk-ic"><img src="/img/logos/fomo.png" alt="" width="24" height="24" loading="lazy"></span><span>Fomo</span></li><li><span class="wk-ic"><img src="/img/logos/metamask.webp" alt="" width="24" height="24" loading="lazy"></span><span>MetaMask</span></li><li><span class="wk-ic"><img src="/img/logos/coinbase.webp" alt="" width="24" height="24" loading="lazy"></span><span>Coinbase Wallet</span></li><li><span class="wk-ic"><img src="/img/logos/rabby.webp" alt="" width="24" height="24" loading="lazy"></span><span>Rabby</span></li><li><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/okx.svg);--c:#ffffff"></i></span><span>OKX Wallet</span></li><li><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/x.svg);--c:#ffffff"></i></span><span>X</span></li><li><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/telegram.svg);--c:#26A5E4"></i></span><span>Telegram</span></li><li><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/github.svg);--c:#ffffff"></i></span><span>GitHub</span></li><li><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/claude.svg);--c:#D97757"></i></span><span>Claude</span></li><li><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/cursor.svg);--c:#ffffff"></i></span><span>Cursor</span></li><li><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/openrouter.svg);--c:#94A3FF"></i></span><span>OpenRouter</span></li><li aria-hidden="true"><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/robinhood.svg);--c:#CCFF00"></i></span><span>Robinhood Chain</span></li><li aria-hidden="true"><span class="wk-ic"><img src="/img/logos/hyperliquid.svg" alt="" width="24" height="24" loading="lazy"></span><span>Hyperliquid</span></li><li aria-hidden="true"><span class="wk-ic"><img src="/img/logos/tradexyz.png" alt="" width="24" height="24" loading="lazy" style="border-radius:5px"></span><span>trade.xyz</span></li><li aria-hidden="true"><span class="wk-ic"><img src="/img/logos/lighter.svg" alt="" width="24" height="24" loading="lazy"></span><span>Lighter</span></li><li aria-hidden="true"><span class="wk-ic"><img src="/img/logos/morpho.svg" alt="" width="24" height="24" loading="lazy"></span><span>Morpho</span></li><li aria-hidden="true"><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/base.svg);--c:#0052FF"></i></span><span>Base</span></li><li aria-hidden="true"><span class="wk-ic"><img src="/img/logos/arbitrum-disc.svg" alt="" width="24" height="24" loading="lazy"></span><span>Arbitrum</span></li><li aria-hidden="true"><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/ethereum.svg);--c:#8C9EFF"></i></span><span>Ethereum</span></li><li aria-hidden="true"><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/solana.svg);--c:linear-gradient(135deg, #9945FF, #14F195)"></i></span><span>Solana</span></li><li aria-hidden="true"><span class="wk-ic"><img src="/img/logos/pons.svg" alt="" width="24" height="24" loading="lazy"></span><span>Pons</span></li><li aria-hidden="true"><span class="wk-ic"><img src="/img/logos/uniswap.webp" alt="" width="24" height="24" loading="lazy"></span><span>Uniswap</span></li><li aria-hidden="true"><span class="wk-ic"><img src="/img/logos/kyberswap.png" alt="" width="24" height="24" loading="lazy"></span><span>KyberSwap</span></li><li aria-hidden="true"><span class="wk-ic"><img src="/home/logos/jupiter.png" alt="" width="24" height="24" loading="lazy"></span><span>Jupiter</span></li><li aria-hidden="true"><span class="wk-ic"><img src="/img/logos/pancake.png" alt="" width="24" height="24" loading="lazy"></span><span>PancakeSwap</span></li><li aria-hidden="true"><span class="wk-ic"><img src="/img/logos/lifi.webp" alt="" width="24" height="24" loading="lazy"></span><span>LI.FI</span></li><li aria-hidden="true"><span class="wk-ic"><img src="/img/logos/relay.webp" alt="" width="24" height="24" loading="lazy"></span><span>Relay</span></li><li aria-hidden="true"><span class="wk-ic"><img src="/img/logos/dexscreener.png" alt="" width="24" height="24" loading="lazy"></span><span>DEX Screener</span></li><li aria-hidden="true"><span class="wk-ic"><img src="/img/logos/geckoterminal.png" alt="" width="24" height="24" loading="lazy"></span><span>GeckoTerminal</span></li><li aria-hidden="true"><span class="wk-ic"><img src="/img/logos/blockscout.png" alt="" width="24" height="24" loading="lazy"></span><span>Blockscout</span></li><li aria-hidden="true"><span class="wk-ic"><img src="/img/logos/fomo.png" alt="" width="24" height="24" loading="lazy"></span><span>Fomo</span></li><li aria-hidden="true"><span class="wk-ic"><img src="/img/logos/metamask.webp" alt="" width="24" height="24" loading="lazy"></span><span>MetaMask</span></li><li aria-hidden="true"><span class="wk-ic"><img src="/img/logos/coinbase.webp" alt="" width="24" height="24" loading="lazy"></span><span>Coinbase Wallet</span></li><li aria-hidden="true"><span class="wk-ic"><img src="/img/logos/rabby.webp" alt="" width="24" height="24" loading="lazy"></span><span>Rabby</span></li><li aria-hidden="true"><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/okx.svg);--c:#ffffff"></i></span><span>OKX Wallet</span></li><li aria-hidden="true"><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/x.svg);--c:#ffffff"></i></span><span>X</span></li><li aria-hidden="true"><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/telegram.svg);--c:#26A5E4"></i></span><span>Telegram</span></li><li aria-hidden="true"><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/github.svg);--c:#ffffff"></i></span><span>GitHub</span></li><li aria-hidden="true"><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/claude.svg);--c:#D97757"></i></span><span>Claude</span></li><li aria-hidden="true"><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/cursor.svg);--c:#ffffff"></i></span><span>Cursor</span></li><li aria-hidden="true"><span class="wk-ic"><i class="wk-svg" style="--m:url(/home/logos/openrouter.svg);--c:#94A3FF"></i></span><span>OpenRouter</span></li></ul></div>
-  </section>
-
-  <!-- INSIDE THE WALLS · everything in one section -->
-  <section class="iw" id="inside" aria-labelledby="iw-h">
-    <div class="iw-head">
-      <div class="iw-copy">
-        <p class="tag">Inside the walls</p>
-        <h2 id="iw-h" class="big rv-blur">The story is old. <em>A gift at the gate,</em> and something inside it.</h2>
-        <p class="lead">On Robinhood Chain, every new coin is a gift at the gate. Troya opens it before you do, and an agent you control works from the inside. Talk to it like a trader sitting next to you: it pulls the Robinhood Chain tape, Pons curves and every launchpad, Uniswap pools, Base, Arbitrum and Solana routes, and Hyperliquid perps and spot into one desk, then hands you a ticket that is ready to sign.</p>
-        <p class="iw-chain"><span class="iw-row"><span>Robinhood Chain</span><span>Base</span><span>Arbitrum</span><span>Solana</span><span>Hyperliquid</span></span><span class="iw-row"><span>Swap</span><span>Perps</span><span>Spot</span><span>Bridge</span><span>Launch</span><span>MCP</span></span></p>
-        <div class="iw-acts"><button class="watch" type="button" data-play><span class="tri"></span>Watch the film · 1 min</button><a class="ulink" href="/agent">Open the app</a></div>
-      </div>
-      <button class="iw-film rv" type="button" data-play aria-label="Play the film">
-        <picture><source media="(max-width: 699px)" srcset="/home/art/p5-final-sm.webp"><img src="/home/art/p5-final.webp" alt="The Troya chrome horse rearing on a marble pedestal among clouds and broken columns, warriors kneeling below" width="2800" height="1563" loading="lazy" fetchpriority="low" decoding="async"></picture>
-        <span class="play"><i></i></span>
-      </button>
-    </div>
-
-    <div class="facts">
-      <div class="fact rv"><b data-num="9">9</b><span>Gate checks before every Pons buy</span></div>
-      <div class="fact rv"><b data-num="39" data-tools-num>39</b><span>Tools in the Troya MCP server</span></div>
-      <div class="fact rv"><b data-num="0" data-burn-num data-live="burn.int">–</b><span>$TROYA burned: 1B minus totalSupply(), <a href="/proof#burn">check it</a></span></div>
-      <div class="fact rv"><b>#4302001</b><span>Main LP position, held by the Pons locker for good, <a href="/proof#claim-liquidity-main">check it</a></span></div>
-    </div>
-
-    <div class="iw-split" data-iw>
-      <ol class="iw-list">
-        <li class="iw-item on" id="gate" data-i="0">
-          <picture class="iw-art-m"><source media="(max-width: 699px)" srcset="/home/art/p5-gate-sm.webp"><img src="/home/art/p5-gate.webp" alt="A marble gatekeeper studying a gold coin through a lens before a bronze gate" width="2800" height="1563" loading="lazy"></picture>
-          <p class="tag">I <i></i> Troya Gate</p>
-          <h3 class="iw-t">Every coin, <em>opened</em> at the gate</h3>
-          <p class="lead">Before a swap is shown, and again before the Agent Wallet signs, Troya Gate reads nine things: route, price impact, depth, fees, a simulation, a test sell, transfer tax, Ring Radar's launch-ring read and the dev side. Fail one, no order. It runs again when you press Confirm, and whatever happens next is written to your journal.</p>
-          <a class="ulink" href="/agent#/gate">Gate a coin</a>
-        </li>
-        <li class="iw-item" id="telegram" data-i="1">
-          <picture class="iw-art-m"><source media="(max-width: 699px)" srcset="/home/art/p5-telegram-sm.webp"><img src="/home/art/p5-telegram.webp" alt="Marble figures on sea rocks under the moon, one raising a glowing phone" width="2800" height="1563" loading="lazy"></picture>
-          <p class="tag">II <i></i> Telegram</p>
-          <h3 class="iw-t">A trading desk <em>in every chat</em></h3>
-          <p class="lead">Paste a coin in a private chat with @TrojanTroya_bot, or tap Trade in Telegram on a Sentry post. /long, /short, /close or plain words like "long ETH $20 at 3x". The Gate runs first, Buy only appears when it passes, and nothing goes through until you tap Confirm. It trades from your Agent Wallet, inside your caps.</p>
-          <a class="ulink" href="https://t.me/TrojanTroya_bot" target="_blank" rel="noopener">Open @TrojanTroya_bot</a>
-        </li>
-        <li class="iw-item" id="sentry" data-i="2">
-          <picture class="iw-art-m"><source media="(max-width: 699px)" srcset="/home/art/p5-storm-sm.webp"><img src="/home/art/p5-storm.webp" alt="The chrome horse rearing on the walls of Troy in a night storm, a watchman with a lantern" width="2800" height="1192" loading="lazy"></picture>
-          <p class="tag">III <i></i> Troya Sentry</p>
-          <h3 class="iw-t">The night watch <em>never sleeps</em></h3>
-          <p class="lead">Every new Pons launch goes through the Gate about 90 seconds in, and again at 5, 15 and 60 minutes, and so do new pools on Uniswap and the other Robinhood Chain launchpads. Only clean passes with real buying reach the channel: at least 0.5 ETH on the curve (or in the pool) and 25 or more independent buyers. Farm wallets and copies are left out. Checks, never an endorsement.</p>
-          <a class="ulink" href="https://t.me/troyasentry" target="_blank" rel="noopener">Follow t.me/troyasentry</a>
-        </li>
-        <li class="iw-item" id="autopilot" data-i="3">
-          <picture class="iw-art-m"><source media="(max-width: 699px)" srcset="/home/art/p5-beach-sm.webp"><img src="/home/art/p5-beach.webp" alt="The chrome horse on a misty beach at dawn, pulled on ropes by a line of soldiers" width="2800" height="1563" loading="lazy"></picture>
-          <p class="tag">IV <i></i> Sentry Autopilot</p>
-          <h3 class="iw-t">Your rules, <em>around the clock</em></h3>
-          <p class="lead">Give the agent your rules, like "launches that pass the Gate above 1 ETH raised, 0.01 ETH each, take profit at 2x, stop at -30%". Start in practice with play money at real prices, go live from your Agent Wallet when you are ready. The best results show on a leaderboard you can copy from.</p>
-          <a class="ulink" href="/agent#/agent/sentry">Try it in practice</a>
-        </li>
-      </ol>
-      <div class="iw-stage" aria-hidden="true">
-        <div class="iw-frame">
-          <img class="on" src="/home/art/p5-gate.webp" alt="" width="2800" height="1563" loading="lazy">
-          <img data-src="/home/art/p5-telegram.webp" alt="" width="2800" height="1563" decoding="async">
-          <img data-src="/home/art/p5-storm.webp" alt="" width="2800" height="1192" decoding="async">
-          <img data-src="/home/art/p5-beach.webp" alt="" width="2800" height="1563" decoding="async">
-        </div>
-        <div class="iw-dots"><button type="button" class="on" data-go="0" tabindex="-1"><b>I</b>Gate</button><button type="button" data-go="1" tabindex="-1"><b>II</b>Telegram</button><button type="button" data-go="2" tabindex="-1"><b>III</b>Sentry</button><button type="button" data-go="3" tabindex="-1"><b>IV</b>Autopilot</button></div>
-      </div>
-    </div>
-
-    <div class="iw-more" id="desk">
-      <div class="iw-more-h">
-        <p class="tag">Also in the desk</p>
-        <h3 class="iw-t">Everything else, <em>one click in</em></h3>
-      </div>
-      <div class="iw-grid">
-        <article class="iw-card rv"><h4>Ask and quote</h4><p>Point at a token, a pool or a perp and ask. Live numbers (price, depth, funding, your balances) plus a contract risk read, in whatever language you typed. The chat remembers the conversation, and New chat keeps old ones in an archive you can reopen.</p><a class="ulink" href="/agent#/agent">Ask Troya</a></article>
-        <article class="iw-card rv"><h4>Swaps</h4><p>Coins and tokenized stocks route through Pons curves and Uniswap v3 and v4 pools, and coins from the other Robinhood Chain launchpads (Long.xyz, Bankr, Frontier.fun, Abyss, Virtuals and more) through KyberSwap. Thin, new or misbehaving pools are skipped, and the quote is refreshed once more before your wallet opens.</p><a class="ulink" href="/agent#/swap">Swap</a></article>
-        <article class="iw-card rv"><h4>More chains</h4><p>The same Swap page also trades on Base and Arbitrum (routes from KyberSwap) and on Solana (routes from Jupiter, with Phantom, Solflare or Backpack). Pick the network, and the Gate runs on that chain before anything is signed: route, depth, fees, a simulation and a test sell.</p><a class="ulink" href="/agent#/swap">Pick a network</a></article>
-        <article class="iw-card rv"><h4>Perps ticket</h4><p>Any Hyperliquid perp, either side, with leverage, take-profit and stop-loss in the same ticket. Funding takes one transaction: ETH on Robinhood Chain becomes USDC on your own Hyperliquid account.</p><a class="ulink" href="/agent#/perps">Perps</a></article>
-        <article class="iw-card rv"><h4>Spot on Hyperliquid</h4><p>Buy and sell HYPE, UBTC, UETH and the other Hyperliquid spot coins from your own Hyperliquid account, with the same trade-only key as Perps. A Spot Gate reads the live book first, and orders never fill more than 1% from the price.</p><a class="ulink" href="/agent#/spot">Spot</a></article>
-        <article class="iw-card rv"><h4>Launch a coin</h4><p>Post <code>@Troyaagent launch Name $TICKER</code> on X, or use Create coin on troya.codes. Open to everyone: one launch from X a day (three a day in all across X, Telegram and troya.codes). Holders of 1,000,000 $TROYA have no daily limit and keep 100% of the creator fee. Creator tax from 0 to 4%.</p><div class="links"><a class="ulink" href="/agent#/create">Create coin</a><a class="ulink" href="/launch-on-x">Read the guide</a><a class="ulink" href="/agent#/troya-launches">Troya Launches</a></div></article>
-        <article class="iw-card rv"><h4>Agent Wallet</h4><p>A small wallet Troya can act from without a popup every time, never past the daily caps you set. Withdrawals only go back to your own wallet. It is custodial, so fund it like pocket money.</p><a class="ulink" href="/agent#/agent/wallet">Agent Wallet</a></article>
-        <article class="iw-card rv"><h4>Autopilot and playbooks</h4><p>Write a playbook once (a stop-loss guard, a take-profit ladder, a weekly DCA) and the server checks it every 20 seconds, tab open or not. Without the Agent Wallet it leaves you a ticket to approve.</p><a class="ulink" href="/agent#/agent/playbooks">Playbooks</a></article>
-        <article class="iw-card rv"><h4>Daily AI brief</h4><p>Every morning: your positions, PnL, liquidation distance, funding, the nearest stop, the market and the day's Sentry, with a two-line summary. Smart alerts when a stop is close.</p><a class="ulink" href="/agent#/?show=brief">See today's brief</a></article>
-        <article class="iw-card rv"><h4>Gate badge</h4><p>Pons devs can show a live Gate result on their own site: paste the contract, copy one line. Checked again at most every 10 minutes, a snapshot and never a "safe" stamp.</p><a class="ulink" href="/badge">Get a badge</a></article>
-        <article class="iw-card rv"><h4>$TROYA holder perks</h4><p>A wallet holding at least 1,000,000 $TROYA (with its Agent Wallet) gets 200 assistant messages a day, 100 active playbooks, every coin Sentry posts by private message, no daily launch limit and 100% of the creator fee on coins you launch.</p><a class="ulink" href="/agent#/treasury">Connect a wallet</a></article>
-        <article class="iw-card rv"><h4>API, MCP and CLI</h4><p>Wire Troya into Claude Desktop, Cursor or Claude Code with one command, run it in your terminal with <code>npx @troyaagent/cli</code>, or call the REST API. The same tools, caps and journal sit behind every door.</p><button class="iw-cmd" type="button" data-copy="npx -y @troyaagent/mcp"><span>$</span>npx -y @troyaagent/mcp<b>Copy</b></button></article>
-        <article class="iw-card rv"><h4>Check it yourself</h4><p>Each feature opened only after a test with real money. The Verify page lists those transactions, the contracts and who signed, with links to the explorers, so anyone can check them. Proof puts the burn, the Gate and every agent trade on one page.</p><div class="links"><a class="ulink" href="/proof">Proof</a><a class="ulink" href="/verify">Verify</a></div></article>
-      </div>
-      <div class="iw-rules">
-        <p class="iw-rules-h"><b>High walls.</b> <em>Your rules at the gate.</em></p>
-        <div><h4>Real markets</h4><p>Mainnet only: Robinhood Chain, Base, Arbitrum, Solana and Hyperliquid. Each action passes a check before it runs, an operator kill switch can freeze everything, and MCP execution ships in dry-run.</p></div>
-        <div><h4>Risk first</h4><p>Order size, leverage, a market allowlist and a daily USD ceiling are tested before every action. Pause freezes the Agent Wallet on the spot.</p></div>
-        <div><h4>Full audit trail</h4><p>Every move is logged with the reasoning behind it, and the whole journal is readable inside the app.</p></div>
-      </div>
-    </div>
-  </section>
-
-  <!-- V · WHAT BURNS (paper finale) -->
-  <section class="burn" id="proof" aria-labelledby="c5">
-    <div class="burn-stage">
-      <figure class="burn-art rv"><picture><source media="(max-width: 899px)" srcset="/home/art/p5-burn-sm.webp"><img src="/home/art/p5-burn.webp" alt="Marble Greek warriors with torches and shields emerging from torn paper" width="2800" height="1563" loading="lazy"></picture></figure>
-      <div class="burn-in">
-        <p class="tag"><i></i>V · What burns<i></i></p>
-        <h2 id="c5" class="big rv-blur">What burns, <em>stays burned</em></h2>
-        <p class="credits"><span class="nw"><span data-burn-total data-live="burn.total">–</span> $TROYA burned ·</span> <span class="nw"><span data-burn-pct data-live="burn.pct">–</span>% of the 1B minted</span><br><span class="nw">Uniswap v4 LP ·</span> <span class="nw">NFT #4293939 ·</span> <span class="nw">dead address</span><br><span class="nw">block 115,074,999 ·</span> <span class="nw">15 Nov 2026</span><br><span class="nw">no presale ·</span> <span class="nw">no pre-minted team allocation ·</span> <span class="nw">no owner</span></p>
-        <p class="burn-how">Burned with the token's own burn(), so the supply itself goes down and nothing sits at a dead address: check totalSupply on the explorer. <span data-live="burn.who">Each burn is listed with the wallet that signed it.</span></p>
-        <div class="links"><a class="ulink" href="https://robinhoodchain.blockscout.com/tx/0xfe7f12591df9b9f53a0366a31cf36d1cf00b8200b6ae05fb8eeb7989afc24ea0" target="_blank" rel="noopener">The LP burn</a><a class="ulink" href="https://robinhoodchain.blockscout.com/token/0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074" target="_blank" rel="noopener">totalSupply on Blockscout</a><a class="ulink" href="/proof#burn">Every burn</a><a class="ulink" href="/proof">Proof</a></div>
-        <div class="acts"><a class="oval" href="/agent">Open the app</a><a class="ulink" href="https://t.me/troyaagent" target="_blank" rel="noopener">Join Telegram</a></div>
-      </div>
-    </div>
-  </section>
+<main class="hero">
+  <div class="top">
+    <h1>The AI trading agent<br>built on Robinhood Chain</h1>
+    <p class="sub"><b>Trades on Robinhood Chain, Base, Arbitrum, Solana and Hyperliquid,</b> with Elysium coming soon.<br>Every coin checked before you sign.</p>
+  </div>
+  <div class="bottom">
+    <form class="ask" data-ask autocomplete="off">
+      <label class="sr" for="ask-in">Ask Troya or paste a coin contract</label>
+      <svg class="ask-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8 4.5 6v5.6c0 4.5 3.1 8.2 7.5 9.6 4.4-1.4 7.5-5.1 7.5-9.6V6z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="m8.8 12.1 2.3 2.3 4.3-4.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <input id="ask-in" name="q" type="text" spellcheck="false" placeholder="Ask anything, or paste a coin contract" data-ask-in>
+      <button class="send" type="submit" aria-label="Ask Troya"><span data-ask-verb>Ask</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    </form>
+    <nav class="chips" aria-label="Start here"><a href="/check">Check a coin</a><a href="/agent#/swap">Swap</a><a href="/agent#/launch/create">Launch a coin</a></nav>
+  </div>
 </main>
 
-<footer class="foot">
-  <nav class="foot-pages" aria-label="Pages" data-nav-groups></nav>
-  <div class="foot-l"><a href="https://t.me/troyaagent" target="_blank" rel="noopener">Telegram</a><a href="https://x.com/Troyaagent" target="_blank" rel="noopener">X</a><a href="https://github.com/troyaagent/troya-agent" target="_blank" rel="noopener">GitHub</a></div>
-  <button class="ca" type="button" data-ca><b>CA</b><span data-ca-full>0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074</span></button>
-  <div class="foot-r"><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Use</a></div>
-  <p class="foot-proof">Every number on this site is read from the chain or from Troya's own records: <a href="/proof">see the proof</a>.</p>
-  <p class="foot-hey"><a href="https://heyresearch.xyz/project/troya-agent?utm_source=badge&amp;utm_medium=html" target="_blank" rel="noopener"><img src="https://heyresearch.xyz/api/badge/troya-agent?theme=dark&amp;style=pill" alt="Troya Agent on HEY Research Lab" height="36" loading="lazy" decoding="async"></a><a class="foot-bs" href="https://www.blog.blockscout.com/how-troya-uses-the-blockscout-api-to-check-robinhood-chain-tokens-before-you-buy/" target="_blank" rel="noopener"><img src="/img/logos/blockscout-mark.png" alt="" width="18" height="18" loading="lazy" decoding="async"><b>Featured</b><span>Built on Blockscout</span></a></p>
-  <p class="foot-legal" data-foot-legal></p>
-  <div class="foot-bar" data-foot-bar><span>© 2026 Troya Agent</span><span>Mainnet beta</span><span>All rights reserved</span></div>
+<footer class="base">
+  <div class="seen">
+    <a class="bs" href="https://www.blog.blockscout.com/how-troya-uses-the-blockscout-api-to-check-robinhood-chain-tokens-before-you-buy/" target="_blank" rel="noopener"><img src="/img/logos/blockscout-mark.png" alt="" width="15" height="15"><span>Featured on Blockscout</span></a>
+    <a class="hey" href="https://heyresearch.xyz/project/troya-agent?utm_source=badge&amp;utm_medium=html" target="_blank" rel="noopener"><img src="https://heyresearch.xyz/api/badge/troya-agent?theme=dark&amp;style=pill" alt="Troya Agent on HEY Research Lab" height="24" loading="lazy" decoding="async"></a>
+  </div>
+  <nav class="fsoc" aria-label="Troya elsewhere">
+    <a href="https://x.com/Troyaagent" target="_blank" rel="noopener" aria-label="Troya on X"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.66l-5.21-6.82-5.97 6.82H1.67l7.73-8.84L1.25 2.25h6.83l4.71 6.23 5.45-6.23Zm-1.16 17.52h1.83L7.08 4.13H5.12l11.96 15.64Z"/></svg></a>
+    <a href="https://t.me/troyaagent" target="_blank" rel="noopener" aria-label="Troya on Telegram"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.78 15.33 9.6 19.4c.42 0 .6-.18.82-.4l1.97-1.88 4.08 2.99c.75.41 1.28.2 1.48-.69l2.68-12.57c.24-1.1-.4-1.54-1.13-1.27L3.7 11.66c-1.07.42-1.05 1.02-.18 1.29l4.04 1.26 9.38-5.92c.44-.29.84-.13.51.16"/></svg></a>
+    <a href="https://github.com/troyaagent/troya-agent" target="_blank" rel="noopener" aria-label="Troya on GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.56-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.39-5.25 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg></a>
+  </nav>
+  <nav class="flinks" aria-label="Legal"><span class="copy">© 2026 Troya Agent</span><a href="/proof">Proof</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><button class="risk-btn" type="button" data-risk aria-expanded="false" aria-controls="risk">Risk</button></nav>
+  <p class="risk" id="risk" data-foot-legal hidden></p>
 </footer>
 
-<div class="modal" data-modal hidden>
-  <button class="modal-x" type="button" data-close aria-label="Close">Close</button>
-  <video data-video playsinline controls preload="none" data-poster="/home/art/p5-final-sm.webp"><source media="(max-width: 899px)" src="/home/art/film-v6-720.mp4" type="video/mp4"><source src="/home/art/film-v6.mp4" type="video/mp4"></video>
-</div>
-
 <div class="toast" role="status" aria-live="polite" data-toast></div>
-<style>/* the shared site groups (rendered from NAV in /home/pages.js): small type, not the menu's giant numbered links */
-.menu [data-nav-groups] li a, .foot [data-nav-groups] li a { display: inline; padding: 0; font: 600 12px/1.3 var(--sans); letter-spacing: .1em; text-transform: uppercase; }
-.menu [data-nav-groups] li a:hover { padding-left: 0; }
-.foot [data-nav-groups] { display: block; }
-.foot-proof { grid-column: 1 / -1; margin: 8px 0 0; font: 400 12px/1.6 var(--sans); letter-spacing: 0; text-transform: none; opacity: .8; }
-.foot-proof a { text-decoration: underline; text-underline-offset: 3px; }
-/* HEY Research Lab's Verified Builder badge (owner, 4 Dec 2026): the live pill HEY serves, linked to Troya's page there */
-.foot-hey { grid-column: 1 / -1; margin: 10px 0 0; }
-.foot-hey a { display: inline-block; }
-.foot-hey { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.foot-hey img { display: block; height: 36px; width: auto; max-width: 100%; }
-/* Blockscout's "Built on Blockscout" article on Troya (3 Dec 2026), in the same dark pill as HEY's: a feature, not a partnership */
-.foot-hey .foot-bs { display: inline-flex; align-items: center; gap: 9px; height: 36px; padding: 0 16px 0 12px; border-radius: 999px; background: #0b111a; border: 1px solid rgba(255, 255, 255, .16); color: #fff; font: 600 13px/1 var(--sans); letter-spacing: 0; text-transform: none; text-decoration: none; }
-.foot-hey .foot-bs img { width: 18px; height: 18px; }
-.foot-hey .foot-bs span { font-weight: 500; opacity: .85; }
-.foot-hey .foot-bs b::after { content: "·"; margin-left: 9px; opacity: .5; }
-.burn-how { margin: 14px auto 0; max-width: 34em; font: 400 13px/1.6 var(--sans); opacity: .75; }
-.fact span a { text-decoration: underline; text-underline-offset: 3px; }
-.foot-legal { grid-column: 1 / -1; margin: 8px 0 0; font: 400 11px/1.6 var(--sans); letter-spacing: 0; text-transform: none; opacity: .6; }
-.foot-bar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 18px; font: 400 10.5px/1.4 var(--sans); letter-spacing: .04em; text-transform: none; opacity: .6; }
-</style>
+
+<!-- the Troya mark, traced from the 3D horse; drawn white in the loader and the header -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="troya-mark" viewBox="0 0 512 512"><path fill="currentColor" d="M 325.3 16.0 L 323.8 16.0 L 320.1 20.4 L 318.7 20.8 L 318.3 22.6 L 315.7 24.8 L 301.3 25.6 L 294.7 27.1 L 281.1 31.9 L 272.6 36.6 L 258.9 46.6 L 245.3 63.2 L 242.0 68.4 L 235.4 84.2 L 229.5 106.3 L 228.0 122.9 L 228.4 162.7 L 225.4 176.4 L 224.7 187.1 L 223.2 193.7 L 218.8 202.5 L 218.8 204.0 L 217.7 204.8 L 209.9 218.0 L 204.8 223.2 L 204.0 225.0 L 191.1 237.9 L 178.9 247.9 L 153.9 261.2 L 142.5 271.1 L 126.6 291.4 L 122.5 299.5 L 120.0 309.5 L 112.6 312.4 L 97.8 321.6 L 88.3 330.5 L 85.7 334.2 L 81.6 344.1 L 79.4 354.1 L 79.0 365.9 L 79.8 373.2 L 82.4 385.8 L 86.4 398.3 L 103.4 435.5 L 104.8 442.9 L 104.8 450.3 L 103.0 456.6 L 96.7 467.6 L 93.8 471.7 L 86.0 479.4 L 78.7 485.3 L 80.1 485.3 L 80.5 487.2 L 85.7 487.5 L 86.0 488.6 L 89.7 489.0 L 108.2 488.6 L 111.9 489.4 L 116.3 487.9 L 126.6 487.9 L 128.1 486.4 L 137.3 486.4 L 138.4 484.9 L 139.5 484.9 L 145.0 476.8 L 151.3 461.3 L 153.5 446.6 L 153.1 431.5 L 159.8 431.1 L 160.1 432.6 L 173.4 445.9 L 184.8 459.5 L 191.1 468.7 L 191.1 474.6 L 158.7 475.0 L 193.7 475.0 L 196.6 480.1 L 198.9 482.4 L 200.7 483.1 L 205.1 483.1 L 208.4 485.3 L 209.5 486.8 L 209.5 493.1 L 210.3 494.5 L 223.9 495.6 L 235.4 494.2 L 235.7 493.4 L 233.5 490.1 L 233.9 483.8 L 247.9 483.5 L 250.8 482.7 L 251.2 481.6 L 243.5 470.6 L 233.9 463.9 L 230.6 460.6 L 226.1 454.0 L 221.7 450.3 L 211.4 439.2 L 205.9 431.5 L 200.3 420.1 L 200.3 409.0 L 201.1 406.4 L 205.5 399.0 L 215.1 388.7 L 225.0 368.8 L 225.4 365.9 L 229.5 354.8 L 229.1 336.7 L 248.6 328.6 L 260.4 322.7 L 273.0 315.0 L 281.4 308.7 L 283.6 306.1 L 285.1 305.8 L 293.2 298.4 L 308.7 281.4 L 313.5 274.8 L 319.8 268.9 L 326.8 258.9 L 327.5 256.7 L 329.7 254.5 L 332.7 253.4 L 340.1 253.1 L 341.5 251.6 L 344.1 251.2 L 344.5 250.5 L 350.4 249.7 L 352.6 248.3 L 358.9 247.2 L 360.7 245.7 L 363.3 245.7 L 367.7 243.8 L 368.4 242.7 L 371.8 242.4 L 375.8 240.1 L 383.9 240.1 L 385.0 242.4 L 385.0 256.0 L 383.6 266.0 L 381.0 274.4 L 381.3 282.9 L 376.6 283.3 L 371.8 285.9 L 368.4 286.6 L 367.0 288.8 L 368.1 308.4 L 369.2 310.2 L 370.7 310.6 L 381.7 302.5 L 383.2 302.1 L 389.8 292.5 L 398.7 283.3 L 400.1 278.9 L 399.8 256.0 L 401.6 241.6 L 403.5 234.6 L 403.5 230.6 L 409.7 230.2 L 418.2 242.4 L 420.1 243.5 L 421.9 242.7 L 427.1 229.5 L 429.3 226.5 L 430.4 214.0 L 432.6 207.3 L 432.6 198.5 L 431.9 196.3 L 428.5 192.2 L 416.0 180.4 L 407.9 171.2 L 399.4 158.7 L 396.1 157.2 L 387.6 155.7 L 383.2 156.5 L 378.8 160.5 L 363.3 179.7 L 351.1 192.2 L 345.2 192.2 L 344.1 188.2 L 338.9 179.3 L 329.0 167.2 L 319.8 148.4 L 319.8 146.5 L 317.6 141.3 L 315.7 139.1 L 315.4 136.2 L 312.8 130.3 L 311.7 129.5 L 311.7 127.7 L 308.7 121.1 L 307.6 120.0 L 308.0 106.7 L 308.7 105.6 L 317.9 106.0 L 338.2 118.5 L 341.2 121.4 L 343.4 128.4 L 346.0 130.7 L 348.9 131.8 L 356.3 132.1 L 358.1 129.9 L 361.8 129.5 L 365.5 125.1 L 369.2 116.3 L 368.8 108.9 L 363.3 96.7 L 340.1 59.1 L 328.6 45.1 L 329.0 36.3 L 328.3 34.8 L 328.3 28.5 L 330.1 21.9 L 325.3 21.2 Z"/></symbol></defs></svg>
+
 <script type="module">
-import { renderGroups, LEGAL, BAR } from "/home/pages.js";
-document.querySelectorAll("[data-nav-groups]").forEach((el) => (el.innerHTML = renderGroups("site-groups")));
-const legal = document.querySelector("[data-foot-legal]"); if (legal) legal.textContent = LEGAL;
-const bar = document.querySelector("[data-foot-bar]"); if (bar) bar.innerHTML = BAR();
+import { LEGAL } from "/home/pages.js";
+const legal = document.querySelector("[data-foot-legal]"); if (legal && LEGAL) legal.textContent = LEGAL;
+const rb = document.querySelector("[data-risk]"), rp = document.getElementById("risk");
+rb?.addEventListener("click", () => { const open = rp.hidden; rp.hidden = !open; rb.setAttribute("aria-expanded", String(open)); });
 </script>
-<script src="/home/home.js" defer></script>
 <script src="/js/buybar.js" defer></script>
-<script>document.querySelector("[data-gas-open]")?.addEventListener("click", () => document.querySelector("[data-gas-dlg]")?.showModal());
-document.querySelector("[data-gas-dlg]")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });</script>
-<script>/* burned $TROYA = 1,000,000,000 − totalSupply(), read on chain by /api/proof/burn (the server also writes it into this page) */
-(() => { const run = async () => { try {
-  const r = await fetch("/api/proof/burn", { cache: "no-store" }); if (!r.ok) return;
-  const b = await r.json(); if (!(b.burnedWhole > 0)) return;
-  const n = Math.floor(b.burnedWhole), t = n.toLocaleString("en-US");
-  document.querySelectorAll("[data-burn-total]").forEach((x) => { x.textContent = t; });
-  document.querySelectorAll("[data-burn-pct]").forEach((x) => { x.textContent = (+b.pctOfMinted).toFixed(2); });
-  document.querySelectorAll("[data-burn-num]").forEach((x) => { x.dataset.num = n; if (x.closest(".in")) { x.textContent = t; setTimeout(() => { x.textContent = t; }, 1700); } });
-} catch {} }; run(); setInterval(run, 120000); })();</script>
-<script src="/home/rain.js" defer></script>
-<script src="/home/inside.js" defer></script>
-<script type="module" src="/home/horse.js"></script>
+<script src="/home2/l2.js" defer></script>
 </body>
 </html>

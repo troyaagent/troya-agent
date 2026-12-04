@@ -60,7 +60,7 @@
 
   /* ---------- which dictionaries a page needs ---------- */
   var path = location.pathname.replace(/\/index\.html$/, "/").replace(/\.html$/, "").replace(/(.)\/$/, "$1");
-  var PACKS = { "/": "home", "/roadmap": "roadmap", "/safety": "safety", "/agent": "app" };
+  var PACKS = { "/": "home", "/_landing2": "home", "/roadmap": "roadmap", "/safety": "safety", "/agent": "app" };
   var packs = ["common"].concat(PACKS[path] ? [PACKS[path]] : []);
 
   var DICT = Object.create(null);

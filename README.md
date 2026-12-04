@@ -2,6 +2,8 @@
 
 # Troya Agent
 
+[![Troya Agent on HEY Research Lab](https://heyresearch.xyz/api/badge/troya-agent)](https://heyresearch.xyz/project/troya-agent?utm_source=badge&utm_medium=readme)
+
 An AI trading desk for **Robinhood Chain** (chain 4663), with swaps on **Base**, **Arbitrum** and **Solana** and **Hyperliquid** perps and spot.
 Ask in plain words, read what Troya Gate found, then sign. Live at **[troya.codes](https://troya.codes)**.
 

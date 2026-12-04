@@ -306,6 +306,7 @@ async function forward(chain, payload, { noRetry = false, timeoutMs = Number(pro
   }
   throw new HttpError(502, `Could not reach ${CHAINS[chain].name}: ${lastErr?.message || "no upstream answered"}`);
 }
+let wideRestUntil = 0;   // the named wide RPC answered 429: skip the whole-range try until then
 /** rpc(chain, method, params) → result; throws RpcError on a JSON-RPC error (e.g. a revert). */
 export async function rpc(chain, method, params = [], opts = {}) {
   // Our paid node first (owner, 20 Nov 2026). A log read that named the free official RPC for its wide ranges goes to
@@ -319,11 +320,13 @@ export async function rpc(chain, method, params = [], opts = {}) {
       const { only, ...rest } = opts;
       // background reads (Chainstack saver): the named wide RPC first, whole range in one call as before 20 Nov; the
       // 9,000-block pieces below only when it fails, and those ask the free nodes before Chainstack
-      if (csSave(opts)) {
+      // ...but not while it is refusing: after a 429 the whole-range try rests for a minute and reads go straight to the
+      // pieces (4 Dec 2026: devlinks met ~150 refusals an hour, each one pausing the background lane and alerting the owner)
+      if (csSave(opts) && Date.now() >= wideRestUntil) {
         try {
           const r = await forward(chain, { jsonrpc: "2.0", id: 1, method, params }, opts);
           if (!r?.error) return r?.result;
-        } catch { /* the pieces below */ }
+        } catch (e) { if (/429/.test(String(e?.message || "")) || e?.status === 429) wideRestUntil = Date.now() + 60_000; }
       }
       try {
         const out = [];

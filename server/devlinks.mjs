@@ -19,7 +19,7 @@
 //   GET /api/devlinks/:token    ?deep=0 for the fast read · cached 30 s (first 10 minutes), 90 s (first hour), 3 min (first
 //                               day), 15 min (3 days), 1 h after
 import { getAddress, isAddress, zeroPadValue } from "ethers";
-import { rpc, ADDR, CHAINS, ponsState } from "./robinhood.mjs";
+import { rpc, ADDR, CHAINS, ponsState, iface } from "./robinhood.mjs";
 import { requestLane } from "./api.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -233,13 +233,24 @@ async function codeOf(addrs) {
   }
   while (codes.size > 30_000) codes.delete(codes.keys().next().value);
 }
+// balances in one Multicall3 read per 100 wallets (4 Dec 2026: 150 single eth_calls per coin kept the official RPC at 429);
+// a batch the node refuses falls back to single reads, 15 at a time, as before
 async function balancesOf(token, ws) {
   const out = new Map();
-  for (let i = 0; i < ws.length; i += 15) {
-    await Promise.all(ws.slice(i, i + 15).map(async (w) => {
-      const r = await rpc("robinhood", "eth_call", [{ to: token, data: "0x70a08231" + w.slice(2).padStart(64, "0") }, "latest"], { timeoutMs: 10_000 }).catch(() => null);
-      if (r) out.set(w, big(r));
-    }));
+  const one = async (w) => {
+    const r = await rpc("robinhood", "eth_call", [{ to: token, data: "0x70a08231" + w.slice(2).padStart(64, "0") }, "latest"], { timeoutMs: 10_000 }).catch(() => null);
+    if (r) out.set(w, big(r));
+  };
+  for (let i = 0; i < ws.length; i += 100) {
+    const part = ws.slice(i, i + 100);
+    try {
+      const data = iface.mc.encodeFunctionData("aggregate3", [part.map((w) => ({ target: token, allowFailure: true, callData: "0x70a08231" + w.slice(2).padStart(64, "0") }))]);
+      const raw = await rpc("robinhood", "eth_call", [{ to: ADDR.multicall3, data }, "latest"], { timeoutMs: 15_000 });
+      const [res] = iface.mc.decodeFunctionResult("aggregate3", raw);
+      res.forEach((r, k) => { if (r.success && r.returnData && r.returnData !== "0x") out.set(part[k], big(r.returnData)); });
+    } catch {
+      for (let j = 0; j < part.length; j += 15) await Promise.all(part.slice(j, j + 15).map(one));
+    }
   }
   return out;
 }
@@ -529,14 +540,22 @@ async function facts(token, { deep = true, toBlock = null } = {}) {
   const devSet = new Set([...(F.devs || []), ...(F.devWallets || [])].map(lc));
   const devTx = [...new Set(F.transfers.filter((x) => devSet.has(x.from) && x.from !== x.to).map((x) => x.tx))].slice(0, 60);
   F.lpTxs = [];
+  // a mined transaction's recipient never changes: kept, so a coin read again every few minutes does not ask the node again
   for (let i = 0; i < devTx.length; i += 6) {
     await Promise.all(devTx.slice(i, i + 6).map(async (h) => {
-      const tx = await rpc("robinhood", "eth_getTransactionByHash", [h], { timeoutMs: 10_000 }).catch(() => null);
-      if (tx && LP_MANAGERS.has(lc(tx.to))) F.lpTxs.push(h);
+      let to = txTo.get(h);
+      if (to === undefined) {
+        const tx = await rpc("robinhood", "eth_getTransactionByHash", [h], { timeoutMs: 10_000 }).catch(() => null);
+        if (!tx || !tx.blockNumber) return;
+        to = lc(tx.to || ""); txTo.set(h, to);
+        while (txTo.size > 40_000) txTo.delete(txTo.keys().next().value);
+      }
+      if (LP_MANAGERS.has(to)) F.lpTxs.push(h);
     }));
   }
   return F;
 }
+const txTo = new Map();   // tx hash → the contract it was sent to
 const LP_MANAGERS = new Set(["0x73991a25c818bf1f1128deaab1492d45638de0d3", "0x58daec3116aae6d93017baaea7749052e8a04fa7"]);   // Uniswap v3 NPM, v4 PositionManager
 
 /* ---------- the analysis, at any block (a backtest replays it at the moment of a buy) ---------- */

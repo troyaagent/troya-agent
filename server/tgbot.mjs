@@ -208,6 +208,38 @@ async function raidPick() {
   const st = gStore ? await gStore.readJson(RAID_FILE, {}).catch(() => ({})) : {};
   return st?.pick && st.pick.until > Date.now() ? st.pick : null;
 }
+// posts about Troya that members share in the group (lynx_evo, 4 Dec 2026: "anyone who makes a post on x about troya, please
+// share it here, and the community here will re-share the post"). A shared X link is read once from fxtwitter (free) and
+// kept only when the post talks about Troya, is not Troya's own (those are on the board already) and shows no contract
+// other than $TROYA's; the newest one joins the /raid board as "Shared by the group" for 24 hours. Nothing is posted or
+// started by this: it only changes what the board lists.
+const SHARED_TTL = 24 * 3600_000, TROYA_CA_LC = "0x1fa81ddaaac83240803b3f2d20595e40edc1a074";
+async function noteShared(m) {
+  if (!gStore || m.from?.is_bot) return;
+  const mm = X_STATUS.exec(String(m.text || m.caption || ""));
+  if (!mm) return;
+  const id = mm[2];
+  let handle = mm[1], body = "", postedAt = null;
+  try {
+    const r = await fetch(`https://api.fxtwitter.com/${handle}/status/${id}`, { headers: { "user-agent": "troya-agent-bot" }, signal: AbortSignal.timeout(6000) });
+    const j = await r.json();
+    if (!j?.tweet) return;
+    body = String(j.tweet.text || ""); handle = String(j.tweet.author?.screen_name || handle);
+    postedAt = j.tweet.created_timestamp ? j.tweet.created_timestamp * 1000 : null;
+  } catch { return; }
+  if (!/^[A-Za-z0-9_]{1,15}$/.test(handle) || handle.toLowerCase() === "troyaagent" || !/troya/i.test(body)) return;
+  if ((body.match(/0x[a-fA-F0-9]{40}/g) || []).some((a) => a.toLowerCase() !== TROYA_CA_LC)) return;
+  if (postedAt && Date.now() - postedAt > 3 * 86400_000) return;   // an old post is not worth a raid
+  await gStore.update(RAID_FILE, {}, (s) => {
+    const list = (s.shared || []).filter((x) => x.id !== id && x.at > Date.now() - SHARED_TTL);
+    list.unshift({ id, handle, text: body.slice(0, 400), postedAt, by: m.from?.id || null, at: Date.now() });
+    return { ...s, shared: list.slice(0, 10) };
+  });
+}
+async function raidShared() {
+  const st = gStore ? await gStore.readJson(RAID_FILE, {}).catch(() => ({})) : {};
+  return (st?.shared || []).find((x) => x.at > Date.now() - SHARED_TTL) || null;
+}
 // who may pick the raid post: an admin of this group, or (in a private chat) an admin of the community group or the
 // team's linked reports chat
 async function raidAdmin(m, tg) {
@@ -222,6 +254,8 @@ async function raidPosts() {
   const add = (p, tag) => { if (!p?.id || seen.has(String(p.id)) || out.length >= 3) return; seen.add(String(p.id)); out.push({ ...p, tag }); };
   const pick = await raidPick();
   if (pick) add({ id: pick.id, handle: pick.handle, text: pick.text, at: pick.postedAt || null, likes: null }, "pick");
+  const shared = await raidShared();
+  if (shared) add({ id: shared.id, handle: shared.handle, text: shared.text, at: shared.postedAt || shared.at, likes: null }, "shared");
   const [pin, latest, logged] = await Promise.all([
     xs.pinnedPost({ maxAgeMs: RAID_MEMO }).catch(() => null),
     xs.latestPosts(3, { maxAgeMs: RAID_MEMO }).catch(() => []),
@@ -243,7 +277,7 @@ Nothing is paid or promised for raiding; it helps more people find Troya.`;
 async function raidBoard() {
   const posts = await raidPosts();
   if (!posts.length) return { text: `Could not read Troya's X posts right now. Open <a href="https://x.com/Troyaagent">x.com/Troyaagent</a>, then like, repost and reply to the pinned post.`, markup: { inline_keyboard: [[{ text: "Open Troya on X", url: "https://x.com/Troyaagent" }]] } };
-  const label = { pick: "Picked by the admins", pinned: "Pinned post", new: "Newest post" };
+  const label = { pick: "Picked by the admins", shared: "Shared by the group", pinned: "Pinned post", new: "Newest post" };
   const rows = posts.map((p, i) => {
     const by = p.handle && p.handle.toLowerCase() !== "troyaagent" ? ` · a post by @${esc(p.handle)}` : "";
     const when = p.at ? ` · ${ago(p.at)}` : "";
@@ -1163,6 +1197,7 @@ export async function handleBotMessage(m, tg, me) {
   if (home && m.from && pendingFor(chatId, m.from.id)) { await tg("deleteMessage", { chat_id: chatId, message_id: m.message_id }).catch(() => {}); return }
   // moderation: promo for other coins, call ads, forwarded ads and /report (warn first, ban on the second or plain spam)
   if (home && (await import("./tgmod.mjs").then((x) => x.screen(m, tg, me)).catch((e) => { console.warn("[mod]", e.message); return false; }))) return;
+  if (home) noteShared(m).catch((e) => console.warn("[raid shared]", e.message));   // a post about Troya shared here joins the /raid board
   import("./tgmedia.mjs").then((x) => x.remember(m)).catch(() => {});   // the member's last picture or file, for their next words
 
   // feedback for the team inbox (Desk → Social → Reports); never forwarded to anyone's personal chat

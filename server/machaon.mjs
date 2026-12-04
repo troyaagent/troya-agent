@@ -235,7 +235,8 @@ export async function diagnose(wallet, { days = 7 } = {}) {
   const has = (h) => real.some((x) => x.how === h);
   const verdict = !real.length ? "none" : has("key") ? "key" : has("approval") ? "approval" : has("permit2") || has("signature") ? "signature" : "sent";
   const VERDICT = {
-    none: "No coin left this wallet without something coming back in the window read. If the loss is older, read a longer window (up to 30 days).",
+    // Xivor70's wording notes (4 Dec): a plain healthy verdict, and no "longer window" step once the longest is read
+    none: d >= 30 ? "No loss pattern found in the last 30 days, the longest window Machaon reads." : `No loss pattern found in the last ${d} day${d === 1 ? "" : "s"}. If the loss is older, read a longer window (up to 30 days).`,
     // look-alike traps alone are named in the timeline below, with their own warning
     key: "First: did you make these transfers yourself? If they went to your own new wallet or to an exchange, nothing was stolen. If not: the coins were moved by transactions signed with this wallet's own key, several coins swept to one plain wallet in a short time. That is the pattern of a leaked private key or seed phrase. Treat the wallet as lost: move what is left to a brand-new wallet made on a clean device, and never type the old seed phrase anywhere.",
     approval: "The coins were taken by a contract or wallet that this wallet had approved earlier. Revoke that approval now (and any other open one) so it cannot take more; the key itself was not used.",
@@ -243,7 +244,7 @@ export async function diagnose(wallet, { days = 7 } = {}) {
     sent: "The coins were sent by a transaction this wallet signed, with nothing coming back. If you meant to send them, nothing is wrong. If you never signed it yourself, treat the key as leaked: a sweeper that takes a single coin looks exactly like this, so move what is left to a brand-new wallet made on a clean device. If you signed it on a site that tricked you, check the transaction below.",
   };
   const NEXT = {
-    none: ["Read a longer window if the loss is older.", "Check what can still move your coins below, and revoke what you do not use."],
+    none: [...(d >= 30 ? [] : ["Read a longer window if the loss is older."]), "Check what can still move your coins below, and revoke what you do not use."],
     key: ["Make a new wallet on a clean device; do not import the old seed phrase into it.", "Move what is left from the old wallet to the new one, the most valuable first; the sweeper may be watching, so be quick.", "Revoke the open approvals below as you go.", "Seal this report and hand it to the exchange where the coins went and to the police."],
     approval: ["Revoke the approval named below, then every other open allowance you do not use.", "Seal this report and hand it to the exchange where the coins went and to the police.", "Your key was not used, so the wallet can stay in use once the permissions are closed."],
     signature: ["Revoke the open allowances below, Permit2 ones included.", "Do not sign messages on the site you signed on.", "Seal this report and hand it to the exchange where the coins went and to the police."],
@@ -316,7 +317,7 @@ const SEAL_TEXT = "Seal the Machaon report for this wallet. This signature only 
 async function sealReport(body = {}) {
   if (!isAddress(String(body.wallet || ""))) throw new HttpError(400, "Paste the wallet that lost coins first.");
   const v = await diagnose(body.wallet, { days: body.days });
-  if (v.verdict === "none") throw new HttpError(400, "Nothing left this wallet without a return in that window, so there is nothing to seal. Try a longer window.");
+  if (v.verdict === "none") throw new HttpError(400, "No loss pattern found in that window, so there is nothing to seal.");
   if (v.ask && body.notMine !== true) throw new HttpError(400, "Answer the question first: did you make these transfers yourself? If you did, nothing was stolen and there is nothing to seal.");
   // only the wallet's owner seals its report (and so feeds Trident): one free signature, checked like a sign-in
   const { consumeChallenge } = await import("./auth.mjs");

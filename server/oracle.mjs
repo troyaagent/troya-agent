@@ -120,6 +120,8 @@ async function grade() {
     try {
       const p = await priceOf(n);
       if (!p) { if (now - n.at > HORIZON + 6 * H) { n.status = "no-price"; changed = true; } continue; }
+      // a price read over 1000x the note's price is a broken read, not a grade (5 Dec 2026: HOOKR read 5.7e41 USD), as in the registry
+      if (!(p / n.price > 0) || p / n.price > 1000) { n.status = "no-price"; n.priceAfter = Number.isFinite(p) ? p : null; n.voidReason = "The price read at grading was not believable, so this note is not graded."; changed = true; continue; }
       const move = (p / n.price - 1) * 100;
       n.priceAfter = p; n.move = +move.toFixed(2); n.gradedAt = now; n.status = "graded";
       n.result = n.call === "up" ? (move >= 0.5 ? "win" : "miss") : n.call === "down" ? (move <= -0.5 ? "win" : "miss") : (Math.abs(move) < 3 ? "win" : "miss");

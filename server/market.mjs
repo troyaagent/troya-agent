@@ -2285,8 +2285,12 @@ export async function register(r) {
     return { count: g.count, top10: g.top10, holders: [], source: "GeckoTerminal", note: "The list of top wallets is unavailable right now; the holder count and the top-10 share are live." };
   }, { weight: 2, perMin: 60 });
   // ?gated=1 (the Busiest cards): the same rows without the coins Troya's Gate blocks (gateBlocks above)
+  // a provider's 24h move above 10,000% on a coin older than 3 days is a broken reference price, not a move (5 Dec 2026:
+  // CHONK, 59 days old, showed +220,791% on the app's home because its pool was created that day): shown as unknown
+  const doubtfulMove = (t) => t?.change24h != null && Math.abs(t.change24h) > 10000 && Date.now() - (t.bornAt || Date.now()) > 3 * 86400_000;
+  const tidyMoves = (out) => (out?.tokens?.length ? { ...out, tokens: out.tokens.map((t) => (doubtfulMove(t) ? { ...t, change24h: null, change24hNote: "The provider's 24h figure is not believable for a coin this old (a new pool), so it is not shown." } : t)) } : out);
   r.get("/api/market/robinhood", async ({ query }) => {
-    const out = await getRobinhoodTokens(query);
+    const out = tidyMoves(await getRobinhoodTokens(query));
     if (String(query?.gated) !== "1" || !out?.tokens?.length) return out;
     return { ...out, tokens: await gatedFirst(out.tokens.slice(0, 12), 12) };
   }, { weight: 1 });

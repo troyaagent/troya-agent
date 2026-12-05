@@ -526,3 +526,6 @@ TROYA_I18N_ADD({"Sidebar":"Thanh bên",
 "What's new":"Có gì mới",
 "Plans and tiers":"Gói và cấp độ",
 "Report a bug":"Báo lỗi"});
+
+// home shortcut: AI calls in the main view (5 Dec 2026)
+TROYA_I18N_ADD({"Agents' up or down calls, graded in public": "Lệnh gọi tăng hoặc giảm của agent, chấm điểm công khai"});

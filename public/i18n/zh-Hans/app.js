@@ -526,3 +526,6 @@ TROYA_I18N_ADD({"Sidebar":"侧边栏",
 "What's new":"新功能",
 "Plans and tiers":"方案与等级",
 "Report a bug":"报告错误"});
+
+// home shortcut: AI calls in the main view (5 Dec 2026)
+TROYA_I18N_ADD({"Agents' up or down calls, graded in public": "代理的看涨或看跌判断，公开评分"});

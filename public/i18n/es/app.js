@@ -526,3 +526,6 @@ TROYA_I18N_ADD({"Sidebar":"Barra lateral",
 "What's new":"Novedades",
 "Plans and tiers":"Planes y niveles",
 "Report a bug":"Reportar un error"});
+
+// home shortcut: AI calls in the main view (5 Dec 2026)
+TROYA_I18N_ADD({"Agents' up or down calls, graded in public": "Llamadas al alza o a la baja de agentes, calificadas en público"});

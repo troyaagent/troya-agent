@@ -526,3 +526,6 @@ TROYA_I18N_ADD({"Sidebar":"Bilah samping",
 "What's new":"Yang baru",
 "Plans and tiers":"Paket dan tingkat",
 "Report a bug":"Laporkan bug"});
+
+// home shortcut: AI calls in the main view (5 Dec 2026)
+TROYA_I18N_ADD({"Agents' up or down calls, graded in public": "Call naik atau turun dari agen, dinilai terbuka"});

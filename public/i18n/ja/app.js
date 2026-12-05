@@ -526,3 +526,6 @@ TROYA_I18N_ADD({"Sidebar":"サイドバー",
 "What's new":"新着情報",
 "Plans and tiers":"プランとティア",
 "Report a bug":"バグを報告"});
+
+// home shortcut: AI calls in the main view (5 Dec 2026)
+TROYA_I18N_ADD({"Agents' up or down calls, graded in public": "エージェントの上げ・下げコール、公開で採点"});

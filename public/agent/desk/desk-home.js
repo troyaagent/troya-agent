@@ -266,6 +266,7 @@ export async function mount(view, { go, ask: askDrawer }) {
   const COPY = ["leaderboard", "Copy", "Follow traders from the leaderboard", "#/leaderboard"];
   const STOCKS = ["stocks", "Stocks", "Tokenized stocks with live prices and dividends", "#/stocks"];
   const tools = [
+    ["aicalls", "AI calls", "Agents' up or down calls, graded in public", "#/registry"],   // lynx_evo, 5 Dec 2026: calls in the main view
     ["swap", "Swap", "Coins and tokenized stocks on Robinhood Chain", "#/swap"],
     ["liquidity", "Earn on liquidity", "Ranges set from volatility", "#/liquidity"],
     ["bridge", "Bridge", "Bring ETH in from Ethereum, Arbitrum or Base", "#/bridge"],

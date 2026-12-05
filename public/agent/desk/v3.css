@@ -171,3 +171,16 @@ html[data-theme="light"] .d-group h5 button i { color: #123 !important; border-c
 /* AI calls in the top bar, beside the community chat (lynx_evo, 5 Dec 2026): a link styled like the icon buttons */
 .d-right a.icon-btn.d-calls-top { display: inline-grid; place-items: center; color: inherit; text-decoration: none; }
 .d-right a.icon-btn.d-calls-top svg { width: 20px; height: 20px; }
+
+/* Market header: ten Troya tools in the box that was only a title (lynx_evo, 5 Dec 2026) */
+.mk-head .mk-feats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 16px; min-width: 0; }
+.mk-feat { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 9px 11px; border-radius: 12px; border: 1px solid var(--line-2, rgba(255,255,255,.12)); background: var(--glass, rgba(255,255,255,.03)); color: inherit; text-decoration: none; font-size: 13px; line-height: 1.2; transition: border-color .2s, background .2s; }
+.mk-feat svg { width: 18px; height: 18px; flex: none; }
+.mk-feat span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-feat:hover { border-color: rgba(142, 223, 245, .55); background: rgba(142, 223, 245, .06); }
+@media (max-width: 1100px) { .mk-head .mk-feats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) {
+  .mk-head .mk-feats { display: flex; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; margin-top: 12px; padding-bottom: 2px; }
+  .mk-head .mk-feats::-webkit-scrollbar { display: none; }
+  .mk-feat { flex: none; padding: 8px 10px; }
+}

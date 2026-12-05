@@ -1,6 +1,7 @@
 // Market (#/market): Robinhood Chain board (default), tokenized stocks, Hyperliquid perps and spot.
 import { h, clear, useCss, pageHead, seg, table, sparkline, pctEl, usd, tiny, compact, every, debounce, emptyState, tokenIcon, coinIcon, padLogo, chainLogo, infoTip, ago } from "../ui.js";
 import { api, cached } from "../api.js";
+import { chromeIcon } from "../../desk/chrome-icons.js";
 import { LAUNCHPADS, padName, tokenCell, priceCell, ethAmount, usdCell, mcapCell, ageText, agePill, updatedText, fmtFunding, fmtApr, perpPrice, perpTicker, perpName, perpSub, perpCategory, PERP_CATS, BUY_ETH, buyHref } from "../marketlib.js";
 // phones: price on top, market cap under it (instead of the ETH price), so the board stays three columns wide
 // token age (community request, 20 Nov 2026): when the coin was born, from its creation block (/api/token-age). The board's
@@ -58,6 +59,14 @@ export async function mount(view, { go, query }) {
   head.classList.add("mk-head");
   const sub = h("p", { class: "mk-desc" });   // phones hide it: the header took 40% of the first screen there
   head.append(sub);
+  // the header's spare room carries ten of Troya's tools, one tap each (lynx_evo, 5 Dec 2026: "instead of just a display
+  // without function"); the same names and icons as the menu, so they translate with it
+  const FEATS = [["check", "Troya Check", "/check"], ["gate", "Gate a coin", "#/gate"], ["aicalls", "AI calls", "#/registry"],
+    ["trident", "Check before signing", "#/trident"], ["heel", "Find the weak spot", "#/heel"], ["warroom", "War Room", "#/warroom"],
+    ["hippodrome", "Troya Launches", "#/troya-launches"], ["proteus", "One stock, many seas", "#/proteus"], ["sirens", "Real depth", "#/sirens"],
+    ["chiron", "Trader habits", "#/chiron"]];
+  head.append(h("nav", { class: "mk-feats", "aria-label": "Troya tools" },
+    FEATS.map(([ic, t, href]) => h("a", { class: "mk-feat", href }, chromeIcon(ic) || "", h("span", {}, t)))));
   // the other networks, right beside the Market tabs (community request, lynx_evo 26–27 Nov 2026: "many people don't know
   // about cross chain"; the app home's Chains panel was not where he looked). Each opens Swap already on that network.
   const OTHER = [["base", "Base", "#/swap?chain=base", "Swap on Base, or buy a Robinhood Chain coin with Base ETH in one step"],

@@ -939,9 +939,25 @@ function aiQueue(m, tg, me, { start }) {
   aiPending.set(who, n);
   return true;
 }
+// a new member's empty hype gets no automatic reply (Xivor70, 5 Dec 2026: a bait account posted "Pump it LFG" in every topic and
+// each reply gave it more reach). New = first seen in the group log under 3 days ago, its join included; a question or
+// anything with real words is still answered, and long-time members still get their gm back
+const EMPTY_HYPE = /^(?:[\s\p{P}\p{S}\p{M}\p{Extended_Pictographic}]|pump(?: it)?|lfg|moon(?:ing)?|wagmi|gm|gn|hey(?: y.?all)?|hello|hi|send it|let.?s go|to the moon|bullish)+$/iu;
+let firstSeen = null;
+async function seenSince(uid) {
+  if (!firstSeen) {
+    firstSeen = new Map();
+    const rows = gStore ? await gStore.tail("telegram-log.jsonl", 3000).catch(() => []) : [];
+    for (const e of rows || []) { const t = Date.parse(e?.t); if (e?.uid && t) firstSeen.set(e.uid, Math.min(firstSeen.get(e.uid) ?? Infinity, t)); }   // tail() is newest first
+  }
+  if (uid && !firstSeen.has(uid)) firstSeen.set(uid, Date.now());
+  return firstSeen.get(uid) || Date.now();
+}
 async function aiAnswer(m, tg, me) {
   const llm = await import("./llm.mjs");
   if (!llm.llmOn() || !(await llm.underCap())) return false;
+  const raw = String(m.text || m.caption || "").trim();
+  if (m.chat.type !== "private" && raw && EMPTY_HYPE.test(raw) && Date.now() - (await seenSince(m.from?.id)) < 3 * 86400_000) return false;
   const chatId = m.chat.id, who = `${chatId}:${m.from?.id}`;
   if (Date.now() - (aiLast.get(who) || 0) < 8000) return false;
   const win = (aiWindow.get(chatId) || []).filter((t) => Date.now() - t < 600_000);

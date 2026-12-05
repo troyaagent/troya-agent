@@ -595,7 +595,22 @@ const quietFor = new Map();  // "chat:user" → until when the bot stays quiet t
 // asked for the dev): the bot does not answer for the dev; the owner gets it on Telegram (once per member every 3 hours)
 const DEV_CALL = /^\s*(?:(?:hey|hi|yo|ok|pls|please|bro)\s+)?@?(?:dev|devs|developer|team)\b(?!\s*(?:wallet|sold|dumped|left|is\s+(?:selling|dumping)))/i;
 const devAlerted = new Map();
+// the quiet ends once a person has answered them (5 Dec 2026: ndicholah wrote "Dev is gone" at 18:34, the team answered him
+// at 18:36 and twice more, and at 22:10 his plain "How many Troya token has been burnt so far" still got no reply): a team
+// answer to them in data/team-answers.json, or the dev's own reply, after the quiet began
+const devReplied = new Map();   // "chat:user" → when the dev (anonymous group admin) last replied to them
+function personAnswered(qk, username, since) {
+  if ((devReplied.get(qk) || 0) > since) return true;
+  if (!username) return false;
+  try {
+    const rows = JSON.parse(readFileSync(process.env.DATA_DIR ? `${process.env.DATA_DIR}/team-answers.json` : new URL("../data/team-answers.json", import.meta.url), "utf8"));
+    const u = String(username).toLowerCase();
+    return Array.isArray(rows) && rows.some((r) => r && r.at > since && String(r.to || "").replace(/^@/, "").toLowerCase() === u);
+  } catch { return false; }
+}
 function wantsAnswer(m, me) {
+  // the dev writes as the anonymous group admin: his reply to a member counts as a person answering them
+  if (m.reply_to_message?.from?.id && (m.from?.username === "GroupAnonymousBot" || (m.sender_chat && m.sender_chat.id === m.chat.id))) devReplied.set(`${m.chat.id}:${m.reply_to_message.from.id}`, Date.now());
   if (m.from?.is_bot) return false;
   // a screenshot posted alone in the Ideas & Bugs topic (1 Dec 2026: TSUdefi's went unanswered and unfiled): the AI looks at it
   if (m.is_topic_message && m.message_thread_id === ideasThread() && (m.photo || m.document) && !String(m.text || m.caption || "").trim()) return true;
@@ -616,7 +631,11 @@ function wantsAnswer(m, me) {
     }
     return false;
   }
-  if ((quietFor.get(qk) || 0) > Date.now() && !mention) return false;
+  const quietUntil = quietFor.get(qk) || 0;
+  if (quietUntil > Date.now() && !mention) {
+    if (!personAnswered(qk, m.from?.username, quietUntil - 12 * 3600_000)) return false;
+    quietFor.delete(qk);
+  }
   // a reply to the dev's own post (the owner writes as the anonymous group admin, 2 Dec 2026) is a conversation with the dev:
   // the bot never answers it for him, the owner gets it on Telegram
   const toDev = m.reply_to_message && (m.reply_to_message.from?.username === "GroupAnonymousBot" || (m.reply_to_message.sender_chat && m.reply_to_message.sender_chat.id === m.chat.id));

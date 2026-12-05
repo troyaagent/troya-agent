@@ -82,6 +82,7 @@ const pubCall = (c) => ({ id: c.id, agent: c.agent, token: c.token, symbol: c.sy
 async function data() { return store.readJson(FILE, { agents: {}, calls: [] }); }
 
 /* ---------- grading ---------- */
+const MAX_RATIO = 1000;     // a coin more than 1000x up within at most 168 h is read as a broken price, not graded
 async function grade() {
   if (busy) return; busy = true;
   try {
@@ -92,7 +93,14 @@ async function grade() {
       try {
         const p = await priceNow(c.token);
         if (!p) { if (now - (c.at + c.horizonHours * H) > 6 * H) results.set(c.id, { status: "void", gradedAt: now }); continue; }
-        const move = +(((p.usd / c.price) - 1) * 100).toFixed(2);
+        // a price read that is not believable is not a grade (5 Dec 2026: HOOKR read 5.7e41 USD against 0.0092 at the call and
+        // was graded "right" at +6e45%): more than 1000x up within the horizon voids the call, with the reason on record
+        const ratio = p.usd / c.price;
+        if (!Number.isFinite(ratio) || ratio <= 0 || ratio > MAX_RATIO) {
+          results.set(c.id, { status: "void", voidReason: `The price read at grading (${Number.isFinite(ratio) ? `${ratio.toExponential(1)}x` : "unreadable"} the call price) was not believable, so this call is not graded.`, priceAfter: Number.isFinite(p.usd) ? p.usd : null, gradedAt: now });
+          continue;
+        }
+        const move = +((ratio - 1) * 100).toFixed(2);
         const right = c.side === "up" ? move >= WIN_PCT : move <= -WIN_PCT;
         results.set(c.id, { status: "graded", priceAfter: p.usd, move, result: right ? "right" : "wrong", gradedAt: now });
       } catch {}

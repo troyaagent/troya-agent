@@ -6,7 +6,7 @@ import { wallet, onWallet, openConnect, signIn } from "/agent/js/wallet.js";
 import { coinSuggest } from "/agent/js/coinsearch.js";
 
 const lc = (s) => String(s || "").toLowerCase();
-const pct = (x, dp = 1) => (x == null ? "–" : `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(dp)}%`);
+const pct = (x, dp = 1) => (x == null || !Number.isFinite(+x) || Math.abs(x) > 1e6 ? "–" : `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(dp)}%`);   // an impossible figure shows a dash
 const HOURS = [["1", "1 h"], ["6", "6 h"], ["24", "24 h"], ["72", "3 d"], ["168", "7 d"]];
 const VERDICT = { passed: "Gate passed", caution: "Gate caution", failed: "Gate failed", untested: "Not tested" };
 const left = (t) => { const m = Math.max(0, Math.round((t - Date.now()) / 60000)); return m < 60 ? `${m} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`; };

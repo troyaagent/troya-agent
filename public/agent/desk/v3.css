@@ -167,3 +167,7 @@ html[data-theme="light"] .d-group h5 button i { color: #123 !important; border-c
   .d-top { grid-template-columns: auto minmax(0, 1fr) auto !important; }
   .d-top > .d-search { justify-self: center; width: min(560px, 100%); }
 }
+
+/* AI calls in the top bar, beside the community chat (lynx_evo, 5 Dec 2026): a link styled like the icon buttons */
+.d-right a.icon-btn.d-calls-top { display: inline-grid; place-items: center; color: inherit; text-decoration: none; }
+.d-right a.icon-btn.d-calls-top svg { width: 20px; height: 20px; }

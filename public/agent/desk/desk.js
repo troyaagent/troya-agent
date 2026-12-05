@@ -365,6 +365,9 @@ scrim.addEventListener("click", closeSide);
 const chatBadge = h("span", { class: "badge", hidden: true });
 const chatTop = h("button", { type: "button", class: "icon-btn d-chat-top", "aria-label": "Community chat", title: "Community chat", "aria-pressed": "false",
   onclick: () => dispatchEvent(new CustomEvent("troya:chat-open")) }, si("chat"), chatBadge);
+// AI calls one tap away on every page, beside the community chat (lynx_evo, 5 Dec 2026: "put the call feature at the top
+// next to the social chat")
+const callsTop = h("a", { class: "icon-btn d-calls-top", href: "#/registry", "aria-label": "AI calls", title: "AI calls" }, si("aicalls"));
 addEventListener("troya:chat-state", (e) => {
   const { open = false, unread = 0 } = e.detail || {};
   chatTop.setAttribute("aria-pressed", String(!!open));
@@ -454,7 +457,7 @@ function renderRight() {
   const mode = h("button", { class: "icon-btn d-mode", type: "button", "aria-label": light ? "Dark mode" : "Light mode", title: light ? "Dark mode" : "Light mode", onclick: () => setTheme(light ? "dark" : "light") }, si(light ? "moon" : "sun"));
   // the site language (public/js/i18n.js): English, 中文, 日本語 … ; it also sets the assistant's reply language
   const langPick = window.TroyaI18n?.picker({ compact: true, cls: "d-lang" }) || null;
-  clear(right, chip, langPick, chatTop, bell, mode, gear, wbtn);
+  clear(right, chip, langPick, callsTop, chatTop, bell, mode, gear, wbtn);
   for (const el of document.querySelectorAll("[data-inbox]")) { el.textContent = inboxCount ? (inboxCount > 9 ? "9+" : inboxCount) : ""; el.hidden = !inboxCount; }
 }
 function walletMenu() {

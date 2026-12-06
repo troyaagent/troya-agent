@@ -3,6 +3,7 @@ import { h, clear, useCss, pageHead, seg, table, sparkline, pctEl, usd, tiny, co
 import { api, cached } from "../api.js";
 import { chromeIcon } from "../../desk/chrome-icons.js";
 import { LAUNCHPADS, padName, tokenCell, priceCell, ethAmount, usdCell, mcapCell, ageText, agePill, updatedText, fmtFunding, fmtApr, perpPrice, perpTicker, perpName, perpSub, perpCategory, PERP_CATS, BUY_ETH, buyHref } from "../marketlib.js";
+const TROYA_CA = window.SITE?.ca || "0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074";   // pinned on the board
 // phones: price on top, market cap under it (instead of the ETH price), so the board stays three columns wide
 // token age (community request, 20 Nov 2026): when the coin was born, from its creation block (/api/token-age). The board's
 // createdAt is the main pool's date, so a coin that graduated to Uniswap looked as old as its graduation; it stays the
@@ -120,6 +121,14 @@ function robinhoodTab(box, go, query) {
   let reqId = 0;
   const search = h("input", { class: "input search", type: "search", placeholder: "Search symbol, name or address", value: state.q, "aria-label": "Search tokens" });
   const chips = h("div", { class: "chips" });
+  let pinnedOn = false, pinCache = null;
+  const troyaRow = async () => {
+    if (pinCache && Date.now() - pinCache.at < 60_000) return pinCache.row;
+    const d = await api.get(`market/robinhood?${new URLSearchParams({ q: TROYA_CA, limit: "1", tradable: "0", cat: "all" })}`);
+    const row = (d.tokens || []).find((t) => String(t.address).toLowerCase() === TROYA_CA.toLowerCase()) || null;
+    pinCache = { at: Date.now(), row };
+    return row;
+  };
   // the network switch sits on the board (lynx_evo, 6 Dec 2026, on a phone screenshot: the Base / Arbitrum / Solana buttons took
   // a block at the top; "move it here … when clicked it will switch chains"). Robinhood Chain is Troya's own board; Base,
   // Arbitrum and Solana list what is trending there, and a tap opens Swap on that network, where the Gate runs before a buy.
@@ -188,10 +197,10 @@ function robinhoodTab(box, go, query) {
     href: (t) => `#/token/${t.address}`,
     emptyText: "No token matches.",
     cols: [
-      { key: "rank", label: "#", render: (t, i) => h("span", { class: "rank" }, state.offset + i + 1), cls: "rank", hide: NARROW },
+      { key: "rank", label: "#", render: (t, i) => (t._pinned ? h("span", { class: "rank mk-pin-rank", title: "Pinned: Troya's own coin, not a ranking" }, "•") : h("span", { class: "rank" }, state.offset + i + 1 - (pinnedOn ? 1 : 0))), cls: "rank", hide: NARROW },
       // the age rides beside the name on phones (desktop has its own Age column next to the coin); a pick's reasons stay on
       // one line, the full list in the tooltip, so a pick row is as tall as any other
-      { key: "token", label: "Token", align: "l", render: (t) => { const cell = tokenCell(t, { flagUntradable: true, age: NARROW ? bornOf(t) : null }); return state.cat === "picks" && t.pick?.why?.length ? h("div", { class: "mk2-pick" }, cell, h("p", { class: "mk2-why", title: t.pick.why.join(" · ") }, t.pick.why.join(" · "))) : cell; } },
+      { key: "token", label: "Token", align: "l", render: (t) => { const cell = tokenCell(t, { flagUntradable: true, age: NARROW ? bornOf(t) : null }); if (t._pinned) return h("div", { class: "mk2-pick" }, cell, h("p", { class: "mk-pin-tag", title: "Pinned on every tab: Troya's own coin. Not a ranking and not a Troya pick." }, "Pinned · Troya's coin")); return state.cat === "picks" && t.pick?.why?.length ? h("div", { class: "mk2-pick" }, cell, h("p", { class: "mk2-why", title: t.pick.why.join(" · ") }, t.pick.why.join(" · "))) : cell; } },
       { key: "newest", label: "Age", sort: true, cls: "mk-age-c", render: (t) => agePill(bornOf(t)) || h("span", { class: "muted" }, "–"), hide: NARROW },
       { key: "price", label: NARROW ? "Price · MC" : "Price", sort: true, render: (t) => { if (NARROW) return priceMcCell(t); const c = priceCell(t.priceEth, t.priceUsd), n = staleNote(t); if (n) c.append(n); return c; } },
       { key: "chart", label: NARROW ? "24h" : "24h chart", render: (t) => (NARROW ? h("div", { class: "mk-spark-c" }, sparkline(t.spark, { w: 56, h: 22 }), pctEl(t.change24h)) : sparkline(t.spark, { w: 84, h: 30 })), cls: "mk-spark" },
@@ -323,11 +332,21 @@ function robinhoodTab(box, go, query) {
         rows = [...first, ...rows.filter((t) => !seen.has(String(t.address).toLowerCase()))];
         d.total = Math.max(d.total || 0, rows.length);
       }
+      // $TROYA pinned on top of every category (lynx_evo, 6 Dec 2026: "always displayed at the top … even if I click on bonding,
+      // new, trending … the platform token must have a special place"): its own row, marked as pinned, with no rank, so no
+      // list pretends it ranked there; it leaves its natural place on the page so it is not shown twice
+      pinnedOn = false;
+      if (!state.q && state.offset === 0 && state.launchpad === "all") {
+        const pin = await troyaRow().catch(() => null);
+        if (id !== reqId) return;
+        if (pin) { rows = [{ ...pin, _pinned: true }, ...rows.filter((t) => String(t.address).toLowerCase() !== TROYA_CA.toLowerCase())]; pinnedOn = true; }
+      }
       const paintRows = () => {
         tbl.setRows(rows);
         // rows whose price is over 15 minutes old are dimmed (the price cell says how old); the table helper has no row class
         tbl.querySelectorAll("tbody > tr").forEach((tr, i) => {
-          const t = rows[i], old = t && ageOf(t) > STALE_MS;
+          const t = rows[i], old = t && !t._pinned && ageOf(t) > STALE_MS;
+          tr.classList.toggle("mk-pinrow", !!t?._pinned);
           tr.style.opacity = old ? ".55" : "";
           tr.title = old ? `This price is ${ageWords(ageOf(t))} old: no source has refreshed this coin since.` : "";
         });

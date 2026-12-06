@@ -115,6 +115,14 @@ html[data-theme="light"] .mk-buy { color: var(--blue-3); border-color: rgba(10, 
 .tk-an-in { display: grid; grid-template-columns: minmax(0, 1fr); }
 .tk-an-chart { min-width: 0; display: flex; flex-direction: column; }
 .tk-an-cm { min-width: 0; display: flex; flex-direction: column; padding: 12px 14px 14px; border-top: 1px solid var(--line); }
+/* $TROYA pinned on top of the board (lynx_evo, 6 Dec 2026) */
+.mk-pinrow > td { background: rgba(142, 223, 245, .06); }
+.mk-pinrow > td:first-child { box-shadow: inset 3px 0 0 #8edff5; }
+.mk-pin-tag { margin: 3px 0 0; max-width: 150px; font-size: 11px; font-weight: 600; letter-spacing: .02em; line-height: 1.3; color: var(--c3, #8edff5); white-space: normal; }
+.mk-pin-rank { color: var(--c3, #8edff5); font-weight: 700; }
+html[data-theme="light"] .mk-pinrow > td { background: rgba(10, 111, 140, .06); }
+html[data-theme="light"] .mk-pinrow > td:first-child { box-shadow: inset 3px 0 0 #0a6f8c; }
+html[data-theme="light"] .mk-pin-tag, html[data-theme="light"] .mk-pin-rank { color: #0a6f8c; }
 /* Dev DNA under the Cluster map (lynx_evo, 6 Dec 2026) */
 .dna { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); min-width: 0; }
 .dna-h { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
@@ -170,7 +178,7 @@ html[data-theme="light"] .dna-p.ok { color: #1c7a47; } html[data-theme="light"] 
   .mk-filters .chip { flex: none; }
   .mk-panel .tok small { max-width: 110px; }
   /* the four columns fit a 390 px phone with a long name too (TOGI "S&P500" pushed Buy off the right edge) */
-  .mk-panel .tbl td:not(.mk-spark), .mk-panel .tbl th:not(.mk-spark) { padding-left: 5px; padding-right: 5px; }
+  .mk-panel .tbl td:not(.mk-spark), .mk-panel .tbl th:not(.mk-spark) { padding-left: 3px; padding-right: 3px; }   /* 6 Dec 2026: 5 px overflowed by a few px in New */
   .mk-panel .tok small, .mk-panel .tok b { max-width: 92px; }
   .mk-panel .tok .tok-ico { width: 30px; height: 30px; }
   .mk-panel .tbl { font-size: 12.5px; }

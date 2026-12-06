@@ -67,16 +67,8 @@ export async function mount(view, { go, query }) {
     ["chiron", "Trader habits", "#/chiron"]];
   head.append(h("nav", { class: "mk-feats", "aria-label": "Troya tools" },
     FEATS.map(([ic, t, href]) => h("a", { class: "mk-feat", href }, chromeIcon(ic) || "", h("span", {}, t)))));
-  // the other networks, right beside the Market tabs (community request, lynx_evo 26–27 Nov 2026: "many people don't know
-  // about cross chain"; the app home's Chains panel was not where he looked). Each opens Swap already on that network.
-  const OTHER = [["base", "Base", "#/swap?chain=base", "Swap on Base, or buy a Robinhood Chain coin with Base ETH in one step"],
-    ["arbitrum", "Arbitrum", "#/swap?chain=arbitrum", "Swap on Arbitrum, or buy a Robinhood Chain coin with Arbitrum ETH in one step"],
-    ["solana", "Solana", "#/swap?chain=solana", "Swap any Solana coin, Gate checked"]];
-  const chainsRow = h("div", { class: "mk-chains" },
-    h("span", { class: "mk-chains-t" }, "Also on", infoTip("Troya trades on five networks. Robinhood Chain coins and stocks are listed here; Perps and Spot are Hyperliquid. On Base and Arbitrum a cross-chain buy pays with ETH there and lands the Robinhood Chain coin in your wallet in one step, through bridges that pass Troya's safety bar.")),
-    OTHER.map(([k, t, href, title]) => h("a", { class: "mk-chain", href, title }, chainLogo(k, 14), t)),
-    h("a", { class: "mk-chain mk-chain-x", href: "#/swap?chain=base", title: "Pay with ETH on Base, receive the coin on Robinhood Chain" }, "Cross-chain buy →"));
-  clear(view, head, h("div", { class: "mk-top" }, tabSeg, chainsRow), body);
+  // the other networks moved from beside these tabs to the board's own Network row (robinhoodTab), lynx_evo, 6 Dec 2026
+  clear(view, head, h("div", { class: "mk-top" }, tabSeg), body);
 
   function show() {
     try { stopTab?.(); } catch {}
@@ -128,6 +120,62 @@ function robinhoodTab(box, go, query) {
   let reqId = 0;
   const search = h("input", { class: "input search", type: "search", placeholder: "Search symbol, name or address", value: state.q, "aria-label": "Search tokens" });
   const chips = h("div", { class: "chips" });
+  // the network switch sits on the board (lynx_evo, 6 Dec 2026, on a phone screenshot: the Base / Arbitrum / Solana buttons took
+  // a block at the top; "move it here … when clicked it will switch chains"). Robinhood Chain is Troya's own board; Base,
+  // Arbitrum and Solana list what is trending there, and a tap opens Swap on that network, where the Gate runs before a buy.
+  // (26–27 Nov 2026 the same member asked for the other networks to be visible on the Market: they still are, one row lower.)
+  const NETS = [["robinhood", "Robinhood"], ["base", "Base"], ["arbitrum", "Arbitrum"], ["solana", "Solana"]];
+  const netName = (k) => (NETS.find(([x]) => x === k) || [k, k])[1];
+  state.net = NETS.some(([k]) => k === query.net) ? query.net : "robinhood";
+  const netRow = h("div", { class: "chips mk-net", role: "group", "aria-label": "Network" });
+  const paintNet = () => clear(netRow,
+    h("span", { class: "mk-chips-l" }, "Network", infoTip("Robinhood Chain is Troya's own board: every coin with a real pool, checked by Troya Gate. Base, Arbitrum and Solana show the coins trending there right now; tap one to open Swap on that network, where Troya Gate checks it before you sign. Cross-chain buy pays with ETH on Base or Arbitrum and lands a Robinhood Chain coin in your wallet in one step.")),
+    NETS.map(([k, label]) => h("button", { class: "chip", type: "button", "aria-pressed": String(state.net === k), onclick: () => {
+      if (state.net === k) return;
+      state.net = k; reqId++;                     // a board read still on its way does not paint over the network list
+      history.replaceState(null, "", k === "robinhood" ? `#/market${state.cat === "picks" ? "" : state.cat === "graduated" ? "?tab=graduated" : `?cat=${state.cat}`}` : `#/market?net=${k}`);
+      paintNet();
+      load();
+    } }, chainLogo(k, 14), label)),
+    h("a", { class: "chip mk-net-x", href: "#/swap?chain=base", title: "Pay with ETH on Base, receive the Robinhood Chain coin in your wallet in one step" }, "Cross-chain buy →"));
+  paintNet();
+  const netHref = (t) => `#/swap?chain=${t.chain}&out=${encodeURIComponent(t.address)}`;
+  const netTbl = table({
+    onRow: (t) => go(netHref(t)),
+    href: (t) => netHref(t),
+    emptyText: "Nothing trending to show on this network right now. Try again in a few minutes.",
+    cols: [
+      { key: "rank", label: "#", render: (t, i) => h("span", { class: "rank" }, i + 1), cls: "rank", hide: NARROW },
+      { key: "token", label: "Token", align: "l", render: (t) => tokenCell({ ...t, tradable: true }) },
+      { key: "price", label: NARROW ? "Price · MC" : "Price", render: (t) => (NARROW ? priceMcCell(t) : priceCell(null, t.priceUsd)) },
+      { key: "change", label: "24h", render: (t) => (t.change24h != null ? pctEl(t.change24h) : h("span", { class: "muted" }, "–")) },
+      { key: "volume", label: "24h volume", render: (t) => usdCell(t.volume24hUsd, null), hide: NARROW },
+      { key: "liquidity", label: "Pool", render: (t) => h("div", { class: "pcell", title: "The pool's total value, both sides" }, h("span", {}, t.liquidityUsd != null ? usd(t.liquidityUsd, { compact: true }) : "–")), hide: NARROW },
+      { key: "mcap", label: "Mkt cap", render: (t) => (t.mcapUsd > 0 ? h("div", { class: "pcell" }, h("span", {}, usd(t.mcapUsd, { compact: true }))) : h("span", { class: "muted" }, "–")), hide: NARROW },
+      { key: "swap", label: "", cls: "mk-buy-c", render: (t) => h("a", { class: "mk-buy", href: netHref(t), title: `Open Swap on ${netName(t.chain)} for ${t.symbol || "this coin"}; the Gate checks it before you sign`, onclick: (e) => e.stopPropagation() }, "Swap") },
+    ],
+  });
+  const netPanel = h("div", { class: "panel mk-panel mk-netp" }, netTbl);
+  const netFoot = h("div", { class: "mk-foot" });
+  let netReq = 0;
+  async function loadNet() {
+    const id = ++netReq, chain = state.net;
+    netTbl.setLoading(8);
+    clear(netFoot, h("p", {}, `Reading what is trending on ${netName(chain)}…`));
+    try {
+      const d = await api.get(`market/trending-net?chain=${chain}`);
+      if (id !== netReq || state.net !== chain) return;
+      const rows = (d.coins || []).filter((t) => t.address && t.symbol);
+      netTbl.setRows(rows);
+      clear(netFoot,
+        h("p", {}, d.warming && !rows.length ? `The ${netName(chain)} list is still loading after a restart; it fills within a minute.` : `${rows.length} coin${rows.length === 1 ? "" : "s"} trending on ${netName(chain)} · ${updatedText(d.at)}.`),
+        h("p", {}, `${d.source || ""} Many coins copy popular names: check the address before you swap.`));
+    } catch (e) {
+      if (id !== netReq) return;
+      netTbl.setRows([]);
+      clear(netFoot, h("p", {}, `Could not load ${netName(chain)}: ${e.message}`));
+    }
+  }
   const untradable = h("button", { class: "link fine", type: "button" });
   const foot = h("div", { class: "mk-foot" });
   const pager = h("div", { class: "pager" });
@@ -169,7 +217,7 @@ function robinhoodTab(box, go, query) {
   const trendHref = (t) => (t.chain === "robinhood" ? `#/token/${t.address}` : `#/swap?chain=${t.chain}&out=${encodeURIComponent(t.address)}`);
   const paintTrend = (d) => {
     const coins = (d?.coins || []).filter((t) => t.address && t.symbol);
-    if (coins.length < 6 || state.q || state.offset !== 0 || state.launchpad !== "all") return;
+    if (coins.length < 6 || state.q || state.offset !== 0 || state.launchpad !== "all" || state.net !== "robinhood") return;
     trendPainted = true; topPainted = true;
     clear(topTitle, "Trending on Troya's networks");
     clear(topSub, "Robinhood Chain, Base, Arbitrum and Solana, mixed. Swipe for more; tap a coin to open it.");
@@ -220,16 +268,18 @@ function robinhoodTab(box, go, query) {
   const gradNotice = h("div");
   const gradFoot = h("div", { class: "mk-foot" });
   const gradPanel = h("div", { class: "panel mk-panel mk-grad" }, gradTbl);
-  const filters = h("div", { class: "mk-filters" }, search, chips);
+  const filters = h("div", { class: "mk-filters" }, netRow, search, chips);
   const boardPanel = h("div", { class: "panel mk-panel" }, tbl);
   const sub2 = h("div", { class: "mk-sub" }, untradable);
-  clear(box, topHead, topBox, catBar, catNote, filters, notice, gradNotice, boardPanel, gradPanel, pager, sub2, foot, gradFoot);
+  clear(box, topHead, topBox, catBar, catNote, filters, notice, gradNotice, boardPanel, gradPanel, netPanel, pager, sub2, foot, gradFoot, netFoot);
   // one view at a time: the board (its cards, launchpad chips, pager) or the Graduated list
   const applyMode = () => {
-    const g = state.cat === "graduated";
-    for (const el of [boardPanel, pager, sub2, foot, notice, chips]) el.hidden = g;
+    const n = state.net !== "robinhood", g = !n && state.cat === "graduated";
+    for (const el of [boardPanel, pager, sub2, foot, notice, chips]) el.hidden = g || n;
     for (const el of [gradPanel, gradFoot, gradNotice]) el.hidden = !g;
-    topBox.hidden = g || !!state.q; topHead.hidden = topBox.hidden;
+    for (const el of [catBar, catNote, search]) el.hidden = n;
+    for (const el of [netPanel, netFoot]) el.hidden = !n;
+    topBox.hidden = g || n || !!state.q; topHead.hidden = topBox.hidden;
     search.placeholder = g ? "Search graduated coins" : "Search symbol, name or address";
   };
   applyMode();
@@ -252,6 +302,7 @@ function robinhoodTab(box, go, query) {
   renderChips();
   async function load() {
     applyMode();
+    if (state.net !== "robinhood") return loadNet();
     if (state.cat === "graduated") return loadGrad();
     const id = ++reqId;
     tbl.setLoading(10);

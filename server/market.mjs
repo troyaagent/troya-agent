@@ -1085,7 +1085,7 @@ async function bornOf(addrs) {
 const TREND_NETS = [["base", "base"], ["arbitrum", "arbitrum"], ["solana", "solana"]];   // [GeckoTerminal id, our chain key]
 const QUOTE_SYM = /^(w?eth|w?sol|usdc(\.e)?|usdt|usdg|dai|cbbtc|wbtc|weeth|steth|wsteth|cbeth)$/i;
 const xUrl = (v) => { const s = String(v || "").trim(); if (!s) return null; if (/^https?:\/\/(www\.)?(x|twitter)\.com\/[A-Za-z0-9_]{1,15}\/?$/i.test(s)) return s; const m = /^@?([A-Za-z0-9_]{1,15})$/.exec(s); return m ? `https://x.com/${m[1]}` : null; };
-async function trendingOn(gtNet, chain) {
+async function trendingOn(gtNet, chain, max = 7) {
   const j = await gecko(`@${gtNet}/trending_pools?include=base_token&page=1`).catch(() => null);
   const toks = new Map((j?.included || []).filter((x) => x.type === "token").map((x) => [x.id, x.attributes || {}]));
   const out = [];
@@ -1099,7 +1099,7 @@ async function trendingOn(gtNet, chain) {
       image: bt.image_url && /^https:/.test(bt.image_url) ? bt.image_url : null, priceUsd: num(a.base_token_price_usd),
       change24h: num(a.price_change_percentage?.h24), volume24hUsd: num(a.volume_usd?.h24), mcapUsd: num(a.market_cap_usd) ?? num(a.fdv_usd),
       liquidityUsd: num(a.reserve_in_usd), x: null });
-    if (out.length >= 7) break;
+    if (out.length >= max) break;
   }
   if (out.length) {
     const ds = await memo(`ds:info:${chain}:${out.map((x) => x.address).join(",")}`, 30 * 60_000, () => getJson(`https://api.dexscreener.com/tokens/v1/${chain}/${out.map((x) => x.address).join(",")}`, { timeout: 8000 })).catch(() => []);
@@ -1112,6 +1112,19 @@ async function trendingOn(gtNet, chain) {
     }
   }
   return out;
+}
+// one list per network, kept 10 minutes: the cross-network strip takes its first 7, and the Market board shows it whole when a
+// visitor switches the board to that network (lynx_evo, 6 Dec 2026: the network buttons took a block at the top of the phone
+// screen; they now sit on the board and switch it)
+const netList = (chain) => {
+  const n = TREND_NETS.find(([, c]) => c === chain);
+  if (!n) return Promise.resolve([]);
+  return memo(`trend:net:${chain}`, 10 * 60_000, () => trendingOn(n[0], chain, 20), { swr: 3 });
+};
+export async function trendingNet(chain) {
+  if (!TREND_NETS.some(([, c]) => c === chain)) throw httpErr(400, "chain must be base, arbitrum or solana");
+  const coins = await Promise.race([netList(chain), new Promise((r) => setTimeout(() => r(null), 8000))]).catch(() => null);
+  return { chain, at: Date.now(), coins: coins || [], warming: !coins, source: "GeckoTerminal trending pools on this network (base coin of each pool, stablecoins and wrapped ETH or SOL left out), refreshed every 10 minutes; X accounts from DexScreener. Troya Gate runs when you swap." };
 }
 // never holds a visitor: the last list is served at once and refreshed behind it; before the first list exists (a restart),
 // the answer waits at most 8 s and is otherwise empty, so the page keeps its Busiest cards (29 Nov 2026: a cold read behind
@@ -1176,7 +1189,7 @@ async function buildTrendingMix() {
     const lists = [(await gatedFirst((rh?.tokens || []).filter((t) => !t.washVolume), 8)).map((t) => ({ chain: "robinhood", address: t.address, symbol: t.symbol, name: t.name, image: t.image || null,
       priceUsd: t.priceUsd ?? null, change24h: t.change24h ?? null, volume24hUsd: t.volume24hUsd ?? null, mcapUsd: t.mcapUsd ?? null,
       liquidityUsd: t.realLiquidityUsd ?? t.liquidityUsd ?? null, x: xUrl(t.socials?.x) }))];
-    for (const [g, c] of TREND_NETS) lists.push(await trendingOn(g, c).catch(() => []));
+    for (const [, c] of TREND_NETS) lists.push(((await netList(c).catch(() => [])) || []).slice(0, 7));
     const coins = [];
     for (let i = 0; coins.length < 20 && lists.some((l) => l[i]); i++) for (const l of lists) if (l[i] && coins.length < 20) coins.push(l[i]);
     return { at: Date.now(), coins, networks: ["robinhood", ...TREND_NETS.map(([, c]) => c)], source: "Robinhood Chain: Troya's board (busiest, tradable). Base, Arbitrum, Solana: GeckoTerminal trending pools; X accounts from DexScreener." };
@@ -2302,6 +2315,7 @@ export async function register(r) {
     return { ...out, tokens: await gatedFirst(out.tokens.slice(0, 12), 12) };
   }, { weight: 1 });
   r.get("/api/market/trending-mix", () => trendingMix(), { weight: 1 });
+  r.get("/api/market/trending-net", ({ query }) => trendingNet(String(query?.chain || "")), { weight: 1 });
   // warm the cross-network strip a minute after a start, so the first visitor already gets it
   setTimeout(() => trendingMix().catch(() => {}), 60_000).unref?.();
   // now: the server's clock, so a page can say how old a price is even when the viewer's clock is off

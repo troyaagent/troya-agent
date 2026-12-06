@@ -20,11 +20,13 @@ html:not([data-theme="light"]) {
 html:not([data-theme="light"]) body.desk { font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: -.005em; }
 
 /* ---------- raised secondary buttons: chips, icon buttons, token pickers, the search and chain chips ---------- */
-html:not([data-theme="light"]) :is(.btn:not(.primary):not(.blue):not(.ghost):not(.danger), .chip, .icon-btn, .chain-chip, .d-search, .d-ask-side, .d-ca, .sw-tok:not(.empty), .seg) {
+/* a picked chip is left to the ice-blue rule below: this list weighs five classes (the .btn:not()… entry), which beat that rule,
+   so every picked chip in the app looked like the others (6 Dec 2026, the Market network row) */
+html:not([data-theme="light"]) :is(.btn:not(.primary):not(.blue):not(.ghost):not(.danger), .chip:not([aria-pressed="true"]), .icon-btn, .chain-chip, .d-search, .d-ask-side, .d-ca, .sw-tok:not(.empty), .seg) {
   background: var(--v3-glass); border: 1px solid var(--v3-edge); box-shadow: var(--v3-raise); color: var(--fg);
   transition: transform .18s cubic-bezier(.2, .8, .2, 1), box-shadow .18s, border-color .18s, background .18s, color .18s;
 }
-html:not([data-theme="light"]) :is(.btn:not(.primary):not(.blue):not(.ghost):not(.danger), .chip, .icon-btn, .chain-chip, .d-search, .d-ask-side, .d-ca, .sw-tok:not(.empty)):hover {
+html:not([data-theme="light"]) :is(.btn:not(.primary):not(.blue):not(.ghost):not(.danger), .chip:not([aria-pressed="true"]), .icon-btn, .chain-chip, .d-search, .d-ask-side, .d-ca, .sw-tok:not(.empty)):hover {
   background: var(--v3-glass-hi); border-color: rgba(142, 223, 245, .55); box-shadow: var(--v3-raise-hi); transform: translateY(-1px); color: #fff;
 }
 html:not([data-theme="light"]) :is(.btn:not(.primary):not(.blue):not(.ghost):not(.danger), .chip, .icon-btn, .chain-chip, .sw-tok):active { transform: translateY(1px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0 1px 0 rgba(0, 0, 0, .55); }

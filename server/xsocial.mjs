@@ -304,7 +304,8 @@ async function handleMention(t, { users, media, bot, m, L }) {
     // as t.co, so the mention's own expanded links are used; the parent's t.co links are followed by the safe fetcher
     let hints = (t.entities?.urls || []).map((x) => x.unwound_url || x.expanded_url || x.url).filter(Boolean);
     // "check x.com/account": X writes the link as t.co, so the profile comes from the mention's own expanded links
-    if (C && !req && C.mentionsCheck(ctext)) {
+    // only when the post asks for a check: a post that merely holds the word and a link is not a request (6 Dec 2026)
+    if (C && !req && C.mentionsCheck(ctext) && (C.asksCheck ? C.asksCheck(ctext) : true)) {
       const prof = hints.map((u) => /^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/?(?:\?.*)?$/i.exec(u)?.[1]).find((h) => h && !/^(?:home|i|search|explore|intent|share|hashtag|settings)$/i.test(h));
       if (prof) req = { handle: prof };
       // "check https://project.xyz": a project people know by its website (the mention's own links, before any parent's)

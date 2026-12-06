@@ -1165,15 +1165,21 @@ const OWN_X = new Set(["agentsentry"]);   // "check @Troyaagent" is allowed: it 
 const NOT_A_CHECK = /\b(?:check|cek|scan)\s+(?:your|my|our|the)\s+(?:dms?|inbox|profile|bio|page|website|site|link|pinned|post|tweet)\b/i;
 export const mentionsCheck = (text) => (CHECK_WORD.test(String(text || "")) || SAFE_Q.test(String(text || ""))) && !NOT_A_CHECK.test(String(text || ""));
 /** "@Troyaagent check 0x…" → { address } · "check $TICKER" → { ticker } · "check" under a post with a CA → { address, fromParent }. */
+// a request, not a sentence that happens to hold the word (a review saying "let Troya check the route… $TROYA" got a
+// score reply, 27 Nov 2026): "check" opens the post after its @mentions, follows @Troyaagent, or sits right before the coin.
+// Exported for the link path in xsocial.mjs (6 Dec 2026: "Let's use @Troyaagent cluster map to check the top 50 holders"
+// with a troya.codes link was read as "check this website" and got a confused reply).
+export function asksCheck(text) {
+  const t = String(text || "").replace(/https?:\/\/\S+/g, " ");
+  if (!mentionsCheck(t)) return false;
+  const lead = t.replace(/^(?:\s*@\w+)+/, "").trim();
+  return /^(?:re-?check|check|cek|scan)\b/i.test(lead) || /@troyaagent\s+(?:re-?check|check|cek|scan)\b/i.test(t) || /\b(?:check|cek|scan)\s+(?:this\s+|out\s+|on\s+)?(?:\$[A-Za-z]|0x[0-9a-fA-F]{40}|@[A-Za-z0-9_]|https?:|[a-z0-9-]+\.[a-z]{2,})/i.test(String(text || ""))
+    || /\b(?:(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+|pls\s+)?|please\s+|pls\s+|plz\s+)(?:check|cek|scan)\b/i.test(t) || SAFE_Q.test(t);
+}
 export function parseCheckRequest(text, parent = null) {
   const t = String(text || "").replace(/https?:\/\/\S+/g, " ");
   if (!mentionsCheck(t)) return null;
-  // a request, not a sentence that happens to hold the word (a review saying "let Troya check the route… $TROYA" got a
-  // score reply, 27 Nov 2026): "check" opens the post after its @mentions, follows @Troyaagent, or sits right before the coin
-  const lead = t.replace(/^(?:\s*@\w+)+/, "").trim();
-  const asked = /^(?:re-?check|check|cek|scan)\b/i.test(lead) || /@troyaagent\s+(?:re-?check|check|cek|scan)\b/i.test(t) || /\b(?:check|cek|scan)\s+(?:this\s+|out\s+|on\s+)?(?:\$[A-Za-z]|0x[0-9a-fA-F]{40}|@[A-Za-z0-9_])/i.test(t)
-    || /\b(?:(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+|pls\s+)?|please\s+|pls\s+|plz\s+)(?:check|cek|scan)\b/i.test(t) || SAFE_Q.test(t);
-  if (!asked) return null;
+  if (!asksCheck(text)) return null;
   const a = ADDR_RE.exec(t)?.[0];
   if (a) return { address: getAddress(a.toLowerCase()) };
   const tk = TICKER_RE.exec(t)?.[1];
@@ -1277,7 +1283,7 @@ export function siteOf(raw) {
   const v = String(raw || "").trim().replace(/[)\].,;!?'"]+$/, "");
   if (!v || /^0x[0-9a-fA-F]{40}$/.test(v) || /^@/.test(v)) return null;
   if (!/^https?:\/\//i.test(v) && !/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,24}(\/\S*)?$/i.test(v)) return null;
-  try { const u = new URL(/^https?:/i.test(v) ? v : `https://${v}`); const host = u.hostname.toLowerCase().replace(/^www\./, ""); if (!host.includes(".") || SOCIAL_HOST.test(host)) return null; return { url: u.href, host }; } catch { return null; }
+  try { const u = new URL(/^https?:/i.test(v) ? v : `https://${v}`); const host = u.hostname.toLowerCase().replace(/^www\./, ""); if (!host.includes(".") || SOCIAL_HOST.test(host) || host === "troya.codes") return null; return { url: u.href, host }; } catch { return null; }
 }
 /** A website → its coin on Robinhood Chain: the contracts the page itself shows first, then the coins whose listing names
  * the site, then the X account the site links to. → the same shapes as resolveHandle, with where "website" | "site listing". */

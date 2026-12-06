@@ -208,7 +208,7 @@ export async function mount(view, ctx) {
         h("span", { class: "hp-vol", title: "Volume, last 24 hours" }, h("small", {}, lbl("V", "Vol 24h")), h("span", {}, usd(c.volume24hUsd, { compact: true }))),
         h("span", { class: "hp-mc", title: "Market cap" }, h("small", {}, lbl("MC", "Mcap")), h("b", {}, usd(c.mcapUsd, { compact: true })))),
       h("div", { class: "hp-foot" },
-        lane === "migrated" ? h("div", { class: "hp-grad" }, h("span", {}, "Graduated"), h("small", {}, c.liquidityUsd != null ? `Pool ${usd(c.liquidityUsd, { compact: true })}` : "Uniswap v4"))
+        lane === "migrated" ? h("div", { class: "hp-grad", title: `Graduated to its own Uniswap v4 pool${c.liquidityUsd != null ? `, pool ${usd(c.liquidityUsd, { compact: true })}` : ""}` }, h("span", {}, "Graduated"), h("small", {}, c.liquidityUsd != null ? `Pool ${usd(c.liquidityUsd, { compact: true })}` : "Uniswap v4"))
           // a Pons v3 coin never had a curve: it was born in its own Uniswap v4 pool, so it shows no bonding bar
           : c.instant ? h("div", { class: "hp-grad", title: "Pons v3: launched straight into a Uniswap v4 pool with locked liquidity, no bonding curve" }, h("span", {}, "Pons v3 pool"), h("small", {}, c.liquidityUsd != null ? `Pool ${usd(c.liquidityUsd, { compact: true })}` : "Uniswap v4"))
           : h("div", { class: "hp-bar", title: `${pct.toFixed(1)}% of the curve filled` }, h("i", { style: { width: `${pct}%` } }), h("span", {}, pct < 0.05 ? "Just started" : `${pct.toFixed(pct < 10 ? 1 : 0)}% bonded`, c.raisedEth != null && c.raisedEth >= 0.0005 ? ` · ${c.raisedEth.toFixed(c.raisedEth < 1 ? 3 : 2)} ETH` : "")),

@@ -38,6 +38,15 @@ html:not([data-theme="light"]) :is(.chip[aria-pressed="true"], .sw-quick .chip[a
   color: #04161d; border-color: transparent; background: linear-gradient(180deg, #d4f6ff, #8edff5 60%, #6fd0ec);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8), inset 0 -2px 0 rgba(20, 90, 120, .25), 0 2px 0 rgba(0, 0, 0, .5), 0 8px 20px rgba(110, 205, 240, .3);
 }
+/* a picked tab in a pill row reads like a picked chip (lynx_evo, 6 Dec 2026: Troya picks / Trending / New looked plain next to
+   the lit network and launchpad chips): the Market categories, the Portfolio and Launch tabs, the Home tabs */
+html:not([data-theme="light"]) :is(.mk2-cats button[aria-selected="true"], .pf2-tabs .tabs [aria-selected="true"], .lp-tabs .tabs [aria-selected="true"], .hp-tab[aria-selected="true"]) {
+  color: #04161d; border-color: transparent; background: linear-gradient(180deg, #d4f6ff, #8edff5 60%, #6fd0ec);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8), inset 0 -2px 0 rgba(20, 90, 120, .25), 0 2px 0 rgba(0, 0, 0, .5), 0 8px 20px rgba(110, 205, 240, .3);
+}
+html:not([data-theme="light"]) :is(.mk2-cats button[aria-selected="true"], .pf2-tabs .tabs [aria-selected="true"], .lp-tabs .tabs [aria-selected="true"], .hp-tab[aria-selected="true"]) :is(.ct, .count, small) { color: #0a4f63; }
+/* the count inside a lit chip ("All 1.2K") was light blue on ice blue */
+html:not([data-theme="light"]) .chip[aria-pressed="true"] .ct { color: #0a4f63; }
 html:not([data-theme="light"]) .seg { padding: 4px; border-radius: 12px; box-shadow: inset 0 2px 6px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .05); background: var(--v3-well); }
 html:not([data-theme="light"]) .seg button { border-radius: 9px; font-weight: 600; }
 html:not([data-theme="light"]) .seg button[aria-pressed="true"] { background: var(--v3-chrome); color: #061219; box-shadow: inset 0 1px 0 #fff, 0 2px 0 rgba(0, 0, 0, .45), 0 6px 14px rgba(0, 0, 0, .35); }

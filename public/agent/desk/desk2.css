@@ -1150,7 +1150,9 @@ html[data-theme="light"] .hp-pagetop h1 { background: linear-gradient(180deg, #1
 .hp-foot { grid-area: foot; display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; padding-top: 4px; }
 /* the curve takes the rest of the row, or a row of its own when the lane is narrow */
 .hp-foot > .hp-bar { flex: 1 1 80px; min-width: 0; }
-.hp-foot > .hp-grad { flex: 1 1 110px; min-width: 0; white-space: nowrap; }
+/* 6 Dec 2026: "Pool $…" ran under the Buy button in a narrow lane: the status line takes its own row, Buy and the links below it */
+.hp-foot:has(> .hp-grad) { flex-wrap: wrap; row-gap: 6px; }
+.hp-foot > .hp-grad { flex: 1 1 100%; min-width: 0; white-space: nowrap; overflow: hidden; }
 .hp-foot > .hp-act { margin-left: auto; }
 .hp-bar span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hp-tags { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -1206,7 +1208,8 @@ html[data-theme="light"] .hp-horse-ic { background: #3d9fd6; }
 .hp-bar span { position: relative; display: block; padding: 0 9px; font: 600 10px/16px var(--mono, monospace); color: var(--fg); text-shadow: 0 1px 2px rgba(0,0,0,.6); }
 .hp-grad { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .hp-grad span { color: #6fd39a; font-weight: 600; }
-.hp-grad small { color: var(--muted); }
+.hp-grad small { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hp-grad span { flex: none; }
 .hp-act { display: flex; align-items: center; gap: 6px; flex: none; }
 .hp-buy { height: 28px; padding: 0 11px 0 8px; font-size: 12px; gap: 6px; display: inline-flex; align-items: center; }
 .hp-buy img { width: 16px; height: 16px; object-fit: contain; filter: drop-shadow(0 0 2px rgba(142, 223, 245, .5)); }

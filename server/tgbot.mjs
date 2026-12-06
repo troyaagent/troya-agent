@@ -1244,6 +1244,19 @@ export async function handleBotMessage(m, tg, me) {
     const kind = k === "bug" ? "bug" : k === "report" ? "scam" : "idea";
     const photo = Array.isArray(m.photo) && m.photo.length ? m.photo[m.photo.length - 1] : null;
     const reply = (text) => tg("sendMessage", { chat_id: chatId, text, parse_mode: "HTML", link_preview_options: { is_disabled: true }, reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true } }).catch(() => {});
+    // /report sent as a reply to a message (Telegram's usual way to flag one to the admins; 6 Dec 2026, Xivor70 on a heated
+    // exchange) is a report of that message: it is filed with the message and its author, and the owner hears at once
+    const target = k === "report" && isGroup && m.reply_to_message && !m.reply_to_message.from?.is_bot ? m.reply_to_message : null;
+    if (target && words.length < 8 && !photo) {
+      const esc = (x) => String(x || "").replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]));
+      const name = (u) => (u?.username ? `@${u.username}` : u?.first_name || "a member");
+      const said = String(target.text || target.caption || (target.photo ? "[photo]" : target.sticker ? "[sticker]" : "[message]")).slice(0, 600);
+      const r = await import("./community.mjs").then((c) => c.addFromTelegram({ kind: "other", text: `Reported message #${target.message_id} from ${name(target.from)}: "${said}"`, from: m.from, chat: m.chat, photo: null, tg })).catch(() => null);
+      if (r?.limited) { await reply("That is a lot of reports in an hour. Try again later."); return; }
+      import("./infrawatch.mjs").then((x) => x.tellOwner(`A member reported a message in the group.\n\n${esc(name(m.from))} reported ${esc(name(target.from))} (message #${target.message_id}): "${esc(said.slice(0, 300))}"${r?.id ? `\n\nFiled as #${r.id}.` : ""}`)).catch(() => {});
+      await reply(r?.id ? `Thanks, reported to the team as <b>#${r.id}</b>. An admin will look at it.` : "Could not log that right now. Try troya.codes/community.");
+      return;
+    }
     if (words.length < 8 && !photo) {
       await reply(`Tell us what happened in a sentence after the command, for example:\n<code>/${k} the Swap page shows no price for NVDA</code>\nYou can also send a screenshot with that caption, or use troya.codes/community.`);
       return;

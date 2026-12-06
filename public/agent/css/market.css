@@ -115,6 +115,24 @@ html[data-theme="light"] .mk-buy { color: var(--blue-3); border-color: rgba(10, 
 .tk-an-in { display: grid; grid-template-columns: minmax(0, 1fr); }
 .tk-an-chart { min-width: 0; display: flex; flex-direction: column; }
 .tk-an-cm { min-width: 0; display: flex; flex-direction: column; padding: 12px 14px 14px; border-top: 1px solid var(--line); }
+/* Dev DNA under the Cluster map (lynx_evo, 6 Dec 2026) */
+.dna { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); min-width: 0; }
+.dna-h { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.dna-h b { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--fg-2); }
+.dna-line { margin: 0 0 8px; font-size: 13px; line-height: 1.45; color: var(--fg); }
+.dna-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.dna-c { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 4px 8px 4px 4px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--fg); text-decoration: none; font-size: 12px; }
+.dna-c:hover, .dna-c:focus-visible { border-color: rgba(142, 223, 245, .5); }
+.dna-c.on { border-color: rgba(142, 223, 245, .6); background: rgba(142, 223, 245, .07); }
+.dna-c b { font-weight: 600; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dna-c .tok-ico, .dna-c img { width: 18px; height: 18px; flex: none; }
+.dna-p { font-size: 10.5px; padding: 1px 6px; border-radius: 999px; white-space: nowrap; color: var(--muted); background: rgba(255, 255, 255, .05); }
+.dna-p.ok { color: #6fd39a; background: rgba(111, 211, 154, .1); }
+.dna-p.bad { color: #ff8a8a; background: rgba(255, 107, 125, .12); }
+.dna-p.self { color: var(--c3, #8edff5); background: rgba(142, 223, 245, .1); }
+.dna-f { margin: 8px 0 0; }
+.dna-c .tok-net, .dna-c .tok-troya { display: none; }
+html[data-theme="light"] .dna-p.ok { color: #1c7a47; } html[data-theme="light"] .dna-p.bad { color: #b3263a; }
 .tk-an .tk-chart { overflow: hidden; }
 @container (min-width: 640px) {
   .tk-an-in { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }

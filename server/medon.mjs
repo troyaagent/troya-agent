@@ -245,7 +245,8 @@ export async function register(r, ctx) {
     if (!isAddress(String(params.wallet || ""))) throw new HttpError(400, "Send a wallet or coin address (0x + 40 hex characters).");
     const d = await devOf(getAddress(lc(params.wallet)));
     const [ls, acts] = await Promise.all([launches(d.wallet), actionsOf(d.wallet).catch(() => null)]);
-    return { wallet: d.wallet, coin: d.coin, via: d.via, ponsLaunches: ls == null ? null : ls.length, launches: (ls || []).slice(-20).map((x) => ({ token: getAddress(x.token), tx: x.tx, block: x.block })),
+    const coins = await dnaOf(ls).catch(() => null);
+    return { wallet: d.wallet, coin: d.coin, via: d.via, ponsLaunches: ls == null ? null : ls.length, launches: (ls || []).slice(-20).map((x) => ({ token: getAddress(x.token), tx: x.tx, block: x.block })), coins,
       recent: (acts || []).slice(0, 20).map((a) => ({ ...a, line: a.line.replace(/<[^>]+>/g, "") })), followers: followersOf(d.wallet).length,
       follow: `https://t.me/${BOT}?start=dev_${d.wallet}`,
       note: "Read from Blockscout: sells (to a pool, curve or router, 0.05% of supply or more), burns, liquidity added or pulled on Uniswap v3/v4, Pons launches, and moves of 1% or more to another wallet. Reads only." };
@@ -253,6 +254,24 @@ export async function register(r, ctx) {
   if (process.env.MEDON === "0") return;
   setTimeout(() => tick().catch((e) => console.warn("[medon]", e.message)), 70_000).unref?.();
   setInterval(() => tick().catch((e) => console.warn("[medon]", e.message)), TICK_MS).unref?.();
+}
+
+// Dev DNA (idea by lynx_evo, 6 Dec 2026, under the Cluster map of a coin page): every coin the dev launched on Pons, newest
+// first, with what it became: Troya's board row (market cap, the money side of its pools, 24h move) when it still trades,
+// its own symbol from the chain when it no longer does, and what the Gate said when Sentry checked it at launch.
+async function dnaOf(ls) {
+  if (!ls?.length) return ls ? [] : null;
+  const [M, R, F] = await Promise.all([import("./market.mjs").catch(() => null), import("./robinhood.mjs").catch(() => null), import("./fates.mjs").catch(() => null)]);
+  const list = ls.slice(-30).reverse();
+  const verdicts = F ? await F.launchVerdicts(list.map((x) => x.token)).catch(() => ({})) : {};
+  let reads = 0;
+  return Promise.all(list.map(async (x) => {
+    const a = getAddress(lc(x.token)), row = M?.indexRow?.(a) || null;
+    let symbol = row?.symbol || null, name = row?.name || null;
+    if (!symbol && R && reads++ < 15) { const m = await R.tokenMeta(a).catch(() => null); symbol = m?.symbol || null; name = m?.name || null; }
+    return { address: a, symbol, name, block: x.block, tx: x.tx || null, listed: !!row, mcapUsd: row?.mcapUsd ?? null,
+      liquidityUsd: row?.realLiquidityUsd ?? null, change24h: row?.change24h ?? null, launchVerdict: verdicts[lc(a)]?.v || null };
+  }));
 }
 
 export const _test = { actionsOf, devOf, setStore: (s) => { store = s; }, state: () => st };

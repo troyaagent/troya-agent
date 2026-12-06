@@ -187,7 +187,7 @@ export async function mount(view, { parts, ask }) {
   const clusterCard = stockish ? null : clusterSection(address, { compact: true });
   const chartPanel = h("section", { class: `panel tk-an${clusterCard ? "" : " tk-an-solo"}` }, h("div", { class: "tk-an-in" },
     h("div", { class: "tk-an-chart" }, h("div", { class: "tk-chart-bar", style: { flexWrap: "wrap" } }, h("div", { class: "tk-chart-segs", style: { display: "flex", flexWrap: "wrap", gap: "8px" } }, unitSeg, ivSeg), chartSrc), chartBox, quietLine),
-    clusterCard ? h("div", { class: "tk-an-cm" }, clusterCard) : null));
+    clusterCard ? h("div", { class: "tk-an-cm" }, clusterCard, devDna(address)) : null));
   const spanText = (hrs) => (hrs >= 48 ? `${Math.round(hrs / 24)} days` : `${Math.round(hrs)} h`);
   // tradesInWindow comes with on-chain candles; GeckoTerminal's are quiet when no bar carries volume
   const isQuiet = (c, list) => (c.tradesInWindow != null ? c.tradesInWindow === 0 : list.length > 1 && list.every((x) => !(x.volume > 0)));
@@ -657,4 +657,38 @@ function dexName(id) {
 
 function safeUrl(u) {
   try { const x = new URL(u); return x.protocol === "https:" || x.protocol === "http:" ? x.href : "#"; } catch { return "#"; }
+}
+
+// Dev DNA (idea by lynx_evo, 6 Dec 2026: "how many projects the dev has launched … displayed below the cluster icon … automatic,
+// without having to click"): every coin this coin's Pons deployer launched, with what each became. Read from the chain by
+// /api/medon (the same reading as "Follow the dev"); a coin that is not a Pons launch shows nothing here.
+function devDna(address) {
+  const body = h("div", { class: "dna-b" }, h("p", { class: "fine muted", style: { margin: 0 } }, "Reading every coin this dev launched…"));
+  const el = h("section", { class: "dna" }, h("div", { class: "dna-h" }, h("b", {}, "Dev DNA"), h("span", { class: "fine muted" }, "every coin this dev launched on Pons")), body);
+  const usdS = (v) => (v > 0 ? usd(v, { compact: true }) : null);
+  api.get(`/api/medon/${address}`).then((d) => {
+    if (!el.isConnected && !document.body.contains(el)) { /* drawn later */ }
+    if (d.via !== "Pons deployer" || !Array.isArray(d.coins)) { el.hidden = true; return; }
+    const coins = d.coins, self = lc(address);
+    const others = coins.filter((c) => lc(c.address) !== self);
+    const trading = others.filter((c) => c.listed && (c.liquidityUsd == null || c.liquidityUsd >= 500)).length;
+    const blocked = others.filter((c) => c.launchVerdict === "blocked").length;
+    const head = d.ponsLaunches === 1 || !others.length
+      ? "This is the only coin this dev has launched on Pons."
+      : `This dev launched ${d.ponsLaunches} coins on Pons. Of the ${others.length} other${others.length === 1 ? "" : "s"}, ${trading === 0 ? (others.length === 1 ? "it no longer trades" : "none still trades") : `${trading} still trade${trading === 1 ? "s" : ""}`}${blocked ? `, and Troya Gate blocked ${blocked} at launch` : ""}.`;
+    const pill = (c) => (lc(c.address) === self ? h("span", { class: "dna-p self" }, "this coin")
+      : c.launchVerdict === "blocked" ? h("span", { class: "dna-p bad", title: "Troya Gate blocked it when Sentry checked it at launch" }, "blocked at launch")
+      : c.listed ? h("span", { class: "dna-p ok" }, usdS(c.mcapUsd) ? `MC ${usdS(c.mcapUsd)}` : "trading")
+      : h("span", { class: "dna-p quiet", title: "No pool with real money on Troya's board" }, "no trading"));
+    clear(body,
+      h("p", { class: "dna-line" }, head),
+      others.length ? h("div", { class: "dna-list" }, coins.slice(0, 12).map((c) => h("a", { class: `dna-c${lc(c.address) === self ? " on" : ""}`, href: `#/token/${c.address}`, title: `${c.name || c.symbol || c.address}${c.change24h != null ? ` · 24h ${c.change24h.toFixed(1)}%` : ""}` },
+        tokenIcon({ address: c.address, symbol: c.symbol || "?", chain: "robinhood" }, "xs"), h("b", {}, c.symbol || short(c.address)), pill(c)))) : null,
+      h("p", { class: "dna-f fine muted" },
+        h("a", { class: "link", href: `https://robinhoodchain.blockscout.com/address/${d.wallet}`, target: "_blank", rel: "noopener" }, `Dev ${short(d.wallet)}`),
+        " · ", h("a", { class: "link", href: d.follow, target: "_blank", rel: "noopener" }, "Follow the dev on Telegram"),
+        coins.length > 12 ? ` · newest 12 of ${coins.length}` : "",
+        " · read from the chain, not a verdict on this coin"));
+  }).catch(() => { el.hidden = true; });
+  return el;
 }

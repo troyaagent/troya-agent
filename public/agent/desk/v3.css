@@ -47,6 +47,14 @@ html:not([data-theme="light"]) :is(.mk2-cats button[aria-selected="true"], .pf2-
 html:not([data-theme="light"]) :is(.mk2-cats button[aria-selected="true"], .pf2-tabs .tabs [aria-selected="true"], .lp-tabs .tabs [aria-selected="true"], .hp-tab[aria-selected="true"]) :is(.ct, .count, small) { color: #0a4f63; }
 /* the count inside a lit chip ("All 1.2K") was light blue on ice blue */
 html:not([data-theme="light"]) .chip[aria-pressed="true"] .ct { color: #0a4f63; }
+/* search boxes read at a glance (lynx_evo, 6 Dec 2026: "make this column clearer … a border … my eyes are a bit blurry"):
+   an ice-blue edge, a magnifier and a brighter hint, on every search box (Market tabs, Launch) */
+.input.search:not(.no-ring) { border: 1.5px solid rgba(142, 223, 245, .75); padding-left: 42px;
+  background: rgba(142, 223, 245, .05) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238edff5' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.6-3.6'/%3E%3C/svg%3E") no-repeat 15px 50% / 17px 17px; }
+.input.search:not(.no-ring)::placeholder { color: rgba(222, 242, 248, .72); }
+.input.search:not(.no-ring):focus { border-color: #8edff5; box-shadow: 0 0 0 4px rgba(142, 223, 245, .14); }
+html[data-theme="light"] .input.search:not(.no-ring) { border-color: rgba(10, 111, 140, .55); background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230a6f8c' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.6-3.6'/%3E%3C/svg%3E") no-repeat 15px 50% / 17px 17px; }
+html[data-theme="light"] .input.search:not(.no-ring)::placeholder { color: #55676f; }
 html:not([data-theme="light"]) .seg { padding: 4px; border-radius: 12px; box-shadow: inset 0 2px 6px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .05); background: var(--v3-well); }
 html:not([data-theme="light"]) .seg button { border-radius: 9px; font-weight: 600; }
 html:not([data-theme="light"]) .seg button[aria-pressed="true"] { background: var(--v3-chrome); color: #061219; box-shadow: inset 0 1px 0 #fff, 0 2px 0 rgba(0, 0, 0, .45), 0 6px 14px rgba(0, 0, 0, .35); }

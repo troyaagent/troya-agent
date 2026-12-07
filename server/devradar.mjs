@@ -72,6 +72,8 @@ async function load() {
   // the end-block bug (fixed 7 Dec 2026): funders it marked unknown are read again, and the radar reads its last 6 hours again
   st.preds = st.preds.filter((p) => !(p.kind === "fresh" && p.status === "open" && p.eth < 0.002));
   // misses recorded before 7 Dec 2026 05:30 UTC: a miss that fulfilled an open call is proven; a mid-burst coin is no miss
+  // the backtest before 7 Dec 2026 06:00 UTC could count a dev's own swap proceeds as a top-up: run it again
+  if (st.btV !== 2) { delete st.backtest; delete st.backtestTry; st.btV = 2; }
   if (st.missV !== 1) {
     const keep = [];
     for (const u of st.unpredicted) {
@@ -309,6 +311,17 @@ function watchList() {
   for (const [k, g] of groups()) if (g.coins.length >= 2 && ![...g.wallets].every(isTool)) out.push({ key: k, n: g.coins.length, last: Math.max(...g.coins.map((t) => st.launches[t].block)), addrs: [k, ...[...g.wallets].filter((w) => w !== k)].slice(0, 2) });
   return out.sort((a, b) => b.last - a.last).slice(0, Number(process.env.DEVRADAR_WATCH) || 300);
 }
+// who sent a transaction (Blockscout, cached): ETH that reached a dev inside a contract call it sent itself (a swap's
+// proceeds, a fee claim) is its own money coming back, not a top-up, even when the dev's own list was cut at a page
+const parentCache = new Map();
+async function parentFrom(hash) {
+  if (parentCache.has(hash)) return parentCache.get(hash);
+  const key = process.env.BLOCKSCOUT_API_KEY;
+  const j = key ? await fetch(`https://api.blockscout.com/4663/api/v2/transactions/${hash}?apikey=${key}`, { signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+  const f = j?.from?.hash ? lc(j.from.hash) : null;
+  if (f) { parentCache.set(hash, f); if (parentCache.size > 5000) parentCache.delete(parentCache.keys().next().value); }
+  return f;
+}
 // Two kinds of call, each graded on its own:
 //   · topup: a known dev's wallet receives ETH from another wallet (a transfer, a bridge fill, an exchange withdrawal; not
 //     ETH back from its own sale or fee claim) after 12 hours without a launch. Backtest, 7 Dec 2026, the 300 most active
@@ -319,7 +332,19 @@ const FRESH_MIN_WEI = 2n * 10n ** 15n;   // 0.002 ETH
 const TOPUP = { minWei: 5n * 10n ** 15n, idle: Math.round(12 * 3600 * BPS), ttl: 24 * 3600_000, conf: 50 };
 const BACKTEST = { at: "2026-12-07", window: "30 days", devs: 300, topups: 555, within6h: 41, within24h: 50, base6h: 3, base24h: 11,
   rule: "ETH of 0.005 or more from another wallet into a Pons dev wallet with 2+ coins, after 12 hours without a launch" };
+// top-up calls made before 7 Dec 2026 06:00 UTC were not checked for the dev's own swap: check them (10 a tick) and drop
+// any that was the dev's own money coming back; proven ones too, so the hit rate stays honest
+async function recheckTopups() {
+  const todo = st.preds.filter((p) => p.kind === "topup" && !p.ok).slice(0, 10);
+  for (const p of todo) {
+    const pf = await parentFrom(p.id);
+    if (!pf) continue;
+    if (pf === p.to) { p.void = "the dev's own transaction (a swap or claim)"; } else p.ok = 1;
+  }
+  if (todo.length) st.preds = st.preds.filter((p) => !p.void);
+}
 async function radarTick() {
+  await recheckTopups().catch(() => null);
   const list = watchList();
   if (!list.length) return;
   // busy deployers send hundreds of transfers: the radar spends at most RADAR_MS a tick and resumes where it stopped
@@ -340,15 +365,16 @@ async function radarTick() {
       let mark = Math.max(txs.length ? Number(txs[txs.length - 1].blockNumber) : 0, ints.length ? Number(ints[ints.length - 1].blockNumber) : 0) || st.lastBlock;
       // top-ups: ETH in from someone else
       const ins = [...txs.filter((t) => lc(t.to) === addr && lc(t.from) !== addr).map((t) => ({ hash: t.hash, from: lc(t.from), value: t.value, block: Number(t.blockNumber), ts: Number(t.timeStamp), err: t.isError })),
-        ...ints.filter((t) => lc(t.to) === addr && !own.has(t.transactionHash)).map((t) => ({ hash: t.transactionHash, from: lc(t.from), value: t.value, block: Number(t.blockNumber), ts: Number(t.timeStamp), err: t.isError }))]
+        ...ints.filter((t) => lc(t.to) === addr && !own.has(t.transactionHash)).map((t) => ({ hash: t.transactionHash, from: lc(t.from), value: t.value, block: Number(t.blockNumber), ts: Number(t.timeStamp), err: t.isError, internal: true }))]
         .filter((x) => x.err !== "1" && BigInt(x.value || "0") >= TOPUP.minWei).sort((a, b) => a.block - b.block);
       for (const x of ins) {
         if (st.preds.some((p) => p.id === x.hash || (p.kind === "topup" && p.status === "open" && p.group === w.key))) continue;
         const coins = (groups().get(w.key)?.coins || []).map((t) => st.launches[t].block).filter((b) => b <= x.block);
         const last = coins.length ? Math.max(...coins) : null;
         if (last != null && x.block - last < TOPUP.idle) continue;
+        if (x.internal) { const pf = await parentFrom(x.hash); if (!pf || pf === addr) continue; }
         const p = { id: x.hash, kind: "topup", group: w.key, from: x.from, to: addr, eth: +(Number(BigInt(x.value)) / 1e18).toFixed(5), block: x.block, at: x.ts * 1000,
-          idleH: last != null ? +((x.block - last) / BPS / 3600).toFixed(1) : null, conf: (st.backtest || BACKTEST).within24h ?? TOPUP.conf, ttl: TOPUP.ttl, status: "open" };
+          idleH: last != null ? +((x.block - last) / BPS / 3600).toFixed(1) : null, conf: (st.backtest || BACKTEST).within24h ?? TOPUP.conf, ttl: TOPUP.ttl, status: "open", ok: 1 };
         st.preds.push(p);
         if (Date.now() - p.at < NOTIFY_FRESH) notes.push(() => tellCall(p));
       }
@@ -472,12 +498,18 @@ async function backtest() {
       if (!txs || !ints) return;
       read++;
       const own = new Set(txs.filter((t) => lc(t.from) === dev).map((t) => t.hash));
-      const ins = [...txs.filter((t) => lc(t.to) === dev && lc(t.from) !== dev), ...ints.filter((t) => lc(t.to) === dev && !own.has(t.transactionHash))]
-        .filter((t) => t.isError !== "1" && BigInt(t.value || "0") >= TOPUP.minWei).map((t) => Number(t.blockNumber)).sort((a, b) => a - b);
-      for (const b of ins) {
-        const prev = blocks.filter((x) => x <= b).pop();
+      const ins = [...txs.filter((t) => lc(t.to) === dev && lc(t.from) !== dev).map((t) => ({ b: Number(t.blockNumber) })),
+        ...ints.filter((t) => lc(t.to) === dev && !own.has(t.transactionHash)).map((t) => ({ b: Number(t.blockNumber), hash: t.transactionHash, v: t.value, err: t.isError }))]
+        .filter((t) => t.err !== "1" && (t.v == null || BigInt(t.v || "0") >= TOPUP.minWei)).sort((a, b) => a.b - b.b);
+      // the plain transfers above still need the size check
+      const big = new Set(txs.filter((t) => lc(t.to) === dev && t.isError !== "1" && BigInt(t.value || "0") >= TOPUP.minWei).map((t) => Number(t.blockNumber)));
+      for (const x of ins) {
+        const b = x.b;
+        if (!x.hash && !big.has(b)) continue;
+        const prev = blocks.filter((y) => y <= b).pop();
         if (prev != null && b - prev < TOPUP.idle) continue;
         if (st.lastBlock - b < 24 * H) continue;   // too recent to grade
+        if (x.hash) { const pf = await parentFrom(x.hash); if (!pf || pf === dev) continue; }
         topups++;
         const next = blocks.find((x) => x > b);
         if (next != null) { const L = (next - b) / H; if (L <= 6) h6++; if (L <= 24) { h24++; leads.push(L); } }

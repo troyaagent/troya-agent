@@ -72,6 +72,8 @@ function css() {
 .dr-how { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; color: var(--muted); line-height: 1.5; }
 .dr-empty { font-size: 13px; color: var(--muted); padding: 8px 0; }
 .dr-folded .dr-more { display: none; }
+.dr-bt { font-size: 12.5px; color: var(--muted); line-height: 1.5; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg-2); padding: 10px 12px; margin: 8px 0 12px; }
+.dr-bt:empty { display: none; }
 .dr-act { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 4px 0 12px; }
 .dr-wallets { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
 @media (max-width: 900px) { .dr-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .dr-two { grid-template-columns: 1fr; } }
@@ -87,6 +89,7 @@ export async function mount(view, ctx = {}) {
   const kpis = h("div", { class: "dr-kpis" });
   const predBox = h("div"), provenBox = h("div"), buildBox = h("div"), dumpBox = h("div");
   const stamp = h("p", { class: "fine" });
+  const btBox = h("div", { class: "dr-bt" });
 
   const open = (a) => { input.value = a; run(a); window.scrollTo({ top: 0, behavior: "smooth" }); };
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") run(input.value); });
@@ -124,7 +127,8 @@ export async function mount(view, ctx = {}) {
           h("b", {}, addrLink(c.key, c.key)),
           h("div", {}, tag(L))),
         h("div", { class: "dr-sc" }, h("div", { class: "dr-score" }, c.score == null ? "–" : String(c.score)), h("span", { class: "fine" }, "track record, 0–100"))),
-      c.tool ? h("p", { class: "dr-note", style: { marginTop: 0 } }, "This deployer is a contract: a launch tool that other wallets call to create coins. It is not one person, so it gets no track record and stays off the boards and the radar.") : null,
+      c.tool ? h("p", { class: "dr-note", style: { marginTop: 0 } }, `This deployer is a contract${c.toolName ? ` (${c.toolName})` : ""}: a launch tool or agent vault that other wallets use to create coins. It is not one person, so it gets no track record and stays off the boards and the radar.`) : null,
+      !c.tool && c.smartWallet ? h("p", { class: "fine", style: { marginTop: 0 } }, "Smart wallet (EIP-7702): a person's own address with wallet code on it, counted as a person.") : null,
       h("div", { class: "dr-facts" },
         h("span", {}, h("b", {}, String(k.total || 0)), ` coin${k.total === 1 ? "" : "s"} launched`),
         h("span", {}, h("b", {}, String(k.grads || 0)), k.shown && k.shown < k.total ? ` graduated (counts from the newest ${k.shown})` : " graduated"),
@@ -147,17 +151,22 @@ export async function mount(view, ctx = {}) {
   }
 
   function predTable(rows, { group = true, proven = false } = {}) {
-    if (!rows.length) return h("p", { class: "dr-empty" }, proven ? "None proven yet. A call turns proven only when the fresh wallet launches a coin." : "No open calls right now. The radar watches known devs' funding wallets every few minutes.");
+    if (!rows.length) return h("p", { class: "dr-empty" }, proven ? "None proven yet. A call turns proven only when the dev actually launches a coin." : "No open calls right now. The radar reads known devs' wallets every few minutes.");
+    const KIND = { topup: ["Top-up", "dr-good"], fresh: ["Fresh wallet", "dr-mid"] };
     return h("div", { class: "dr-scroll" }, h("table", { class: "dr-table" },
-      h("thead", {}, h("tr", {}, group ? h("th", {}, "Known dev") : null, h("th", {}, "Sent"), h("th", {}, "To a fresh wallet"), h("th", {}, "When"),
-        h("th", { class: "r" }, proven ? "Launched after" : "Confidence"), h("th", {}, proven ? "Coin" : "Status"))),
-      h("tbody", {}, rows.map((p) => h("tr", group ? { class: "dr-click", onclick: (e) => { if (!e.target.closest("a")) open(p.group); } } : {},
-        group ? h("td", {}, h("a", { class: "link mono", href: `#/devradar/${p.group}`, onclick: (e) => { e.preventDefault(); open(p.group); } }, short(p.group))) : null,
-        h("td", {}, `${p.eth} ETH`),
-        h("td", {}, addrLink(p.to), " ", txLink(p.id, "tx")),
-        h("td", {}, `${ago(p.at)} ago`),
-        h("td", { class: "r" }, proven ? dur((p.provenAt || 0) - p.at) : `${p.conf}%`),
-        h("td", {}, proven && p.coin ? h("a", { class: "link", href: `#/token/${p.coin}` }, short(p.coin)) : tag(p.status === "proven" ? ["Proven", "dr-good"] : p.status === "expired" ? ["Expired", "dr-mid"] : ["Watching", "dr-mid"])))))));
+      h("thead", {}, h("tr", {}, group ? h("th", {}, "Known dev") : null, h("th", {}, "Signal"), h("th", {}, "ETH"), h("th", {}, "Wallet"), h("th", {}, "When"),
+        h("th", { class: "r" }, proven ? "Launched after" : "Odds"), h("th", {}, proven ? "Coin" : "Status"))),
+      h("tbody", {}, rows.map((p) => {
+        const top = p.kind === "topup";
+        return h("tr", group ? { class: "dr-click", onclick: (e) => { if (!e.target.closest("a")) open(p.group); } } : {},
+          group ? h("td", {}, h("a", { class: "link mono", href: `#/devradar/${p.group}`, onclick: (e) => { e.preventDefault(); open(p.group); } }, short(p.group))) : null,
+          h("td", {}, tag(KIND[top ? "topup" : "fresh"]), top && p.idleH != null ? h("div", { class: "fine" }, `after ${p.idleH} h idle`) : null),
+          h("td", {}, top ? `+${p.eth} in` : `${p.eth} out`),
+          h("td", {}, addrLink(p.to), " ", txLink(p.id, "tx")),
+          h("td", {}, `${ago(p.at)} ago`),
+          h("td", { class: "r" }, proven ? dur((p.provenAt || 0) - p.at) : top ? `${p.conf}% in 24 h` : `${p.conf}%`),
+          h("td", {}, proven && p.coin ? h("a", { class: "link", href: `#/token/${p.coin}` }, short(p.coin)) : tag(p.status === "proven" ? ["Proven", "dr-good"] : p.status === "expired" ? ["Expired", "dr-mid"] : ["Watching", "dr-mid"])));
+      }))));
   }
 
   function boardTable(rows, empty) {
@@ -182,13 +191,15 @@ export async function mount(view, ctx = {}) {
     clear(kpis,
       kpi("Launches read", (I.launches || 0).toLocaleString("en-US"), `last ${I.days || 30} days`),
       kpi("Repeat devs", (I.repeatDevs || 0).toLocaleString("en-US"), "2 or more coins"),
-      kpi("Watching now", String(A.open || 0), "fresh wallets funded"),
+      kpi("Watching now", String(A.open || 0), `open calls · top-up ${A.topup?.open ?? 0} · fresh ${A.fresh?.open ?? 0}`),
       kpi("Proven", String(A.proven || 0), "called, then launched"),
-      kpi("Hit rate", A.hitRate == null ? "–" : `${A.hitRate}%`, `${A.proven || 0} proven · ${A.expired || 0} expired`),
+      kpi("Hit rate", A.hitRate == null ? "–" : `${A.hitRate}%`, `top-up ${A.topup?.hitRate ?? "–"}% · fresh ${A.fresh?.hitRate ?? "–"}% · ${A.proven || 0} proven, ${A.expired || 0} expired`),
       kpi("Caught", A.caught == null ? "–" : `${A.caught}%`, `of known devs' new coins (${A.unseen || 0} missed)`));
+    const B = d.backtest;
+    if (B) clear(btBox, h("b", {}, `Backtest (${B.window} to ${B.at}, the ${B.devs} most active devs): `), `after ${B.topups} top-ups like this, a launch followed within 6 h ${B.within6h}% of the time and within 24 h ${B.within24h}%. At a random moment the same devs launched within 6 h ${B.base6h}% and within 24 h ${B.base24h}% of the time. Past patterns, not a promise.`);
     clear(predBox, predTable(d.predictions || []));
     clear(provenBox, predTable(d.proven || [], { proven: true }));
-    clear(buildBox, boardTable(d.builders || [], "Still reading. Devs appear here once 2 or more of their coins are read."));
+    clear(buildBox, boardTable(d.builders || [], "No dev has earned Builder yet in this window: it takes a track record of 70 or more and at least one coin that graduated or still trades at $10K or more."));
     clear(dumpBox, boardTable(d.dumpers || [], "Still reading. Devs appear here once 2 or more of their coins are read."));
     stamp.textContent = d.updatedAt ? `Radar last ran ${ago(d.updatedAt)} ago · this page refreshes every minute.` : "The radar is reading its first pass.";
   }
@@ -197,19 +208,20 @@ export async function mount(view, ctx = {}) {
     h("header", { class: "dk-pagehead" },
       h("p", { class: "dk-eyebrow" }, "Discover · Dev Radar"),
       h("h1", {}, "Know the dev ", h("em", {}, "before"), " the coin."),
-      h("p", { class: "dk-sub" }, "Every Pons launch on Robinhood Chain, grouped by the wallet that funds the deployer. See what each dev did with past coins, and watch known devs fund fresh wallets: when one of those wallets launches, the call is marked proven. The hit rate is shown as it is.")),
+      h("p", { class: "dk-sub" }, "Every Pons launch on Robinhood Chain, grouped by the wallet that funds the deployer. See what each dev did with past coins, and get a call when a known dev is topped up or funds a fresh wallet: when the dev launches, the call is marked proven. The hit rate is shown as it is.")),
     h("section", { class: "panel dr-box" }, h("div", { class: "dr-form" }, input, go), h("div", { style: { marginTop: "14px" } }, cardBox)),
     kpis,
-    h("section", { class: "panel dr-box" }, h("h3", {}, "Live calls: known devs funding fresh wallets"),
-      h("p", { class: "fine" }, "A dev with 2 or more coins sent ETH to a wallet that has never sent a transaction. Confidence grows with the dev's number of past launches. Expires after 72 hours."), predBox),
+    h("section", { class: "panel dr-box" }, h("h3", {}, "Live calls"),
+      h("p", { class: "fine" }, h("b", {}, "Top-up: "), "a dev with 2 or more coins receives ETH from another wallet after 12 hours without a launch (watched for 24 hours). ", h("b", {}, "Fresh wallet: "), "that dev sends ETH to a wallet that has never sent a transaction (watched for 72 hours)."),
+      btBox, predBox),
     h("section", { class: "panel dr-box" }, h("h3", {}, "Proven: called, then launched"), provenBox),
     h("div", { class: "dr-two" },
-      h("section", { class: "panel dr-box" }, h("h3", {}, "Builders"), h("p", { class: "fine" }, "Highest track record: coins that graduated, devs who held or burned."), buildBox),
+      h("section", { class: "panel dr-box" }, h("h3", {}, "Builders"), h("p", { class: "fine" }, "Highest track record: coins that graduated or still trade at $10K or more."), buildBox),
       h("section", { class: "panel dr-box" }, h("h3", {}, "Sold early"), h("p", { class: "fine" }, "Lowest track record: devs who sold their buy within the first hour or day."), dumpBox)),
     h("section", { class: "panel dr-box" }, h("h3", {}, "How Dev Radar reads"),
       h("ol", { class: "dr-how" },
         h("li", {}, "Proven layer: every launch on the Pons factory, the wallet that sent the deployer its first ETH, and what the deployer did with its own buy in the first day. Each fact links to its transaction."),
-        h("li", {}, "Prediction layer: the radar watches the funding wallets of devs with 2 or more coins. ETH sent to a brand-new wallet is a call; it turns proven when that wallet launches, or expires after 72 hours."),
+        h("li", {}, "Calls: the radar reads the wallets of devs with 2 or more coins every few minutes. ETH in from another wallet after 12 quiet hours is a top-up call (24 hours); ETH out to a brand-new wallet is a fresh-wallet call (72 hours). A call turns proven only when the dev launches; otherwise it expires. Each kind's hit rate is shown as it is."),
         h("li", {}, "Exchanges, bridges and other busy wallets (over 3,000 transactions) are never treated as a person, so their customers are never grouped together."),
         h("li", {}, "No names or personal details: only wallets and what they did on-chain.")),
       stamp)));

@@ -686,6 +686,7 @@ function devDna(address) {
         tokenIcon({ address: c.address, symbol: c.symbol || "?", chain: "robinhood" }, "xs"), h("b", {}, c.symbol || short(c.address)), pill(c)))) : null,
       h("p", { class: "dna-f fine muted" },
         h("a", { class: "link", href: `https://robinhoodchain.blockscout.com/address/${d.wallet}`, target: "_blank", rel: "noopener" }, `Dev ${short(d.wallet)}`),
+        " · ", h("a", { class: "link", href: `#/devradar/${address}`, title: "Dev Radar: this dev's track record, the wallets it uses and its live calls" }, "Full track record"),
         " · ", h("a", { class: "link", href: d.follow, target: "_blank", rel: "noopener" }, "Follow the dev on Telegram"),
         coins.length > 12 ? ` · newest 12 of ${coins.length}` : "",
         " · read from the chain, not a verdict on this coin"));

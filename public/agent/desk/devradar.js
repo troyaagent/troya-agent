@@ -13,9 +13,28 @@ const when = (ms) => (ms ? `${new Date(ms).toLocaleDateString("en-GB", { day: "n
 const dur = (ms) => { if (ms == null || ms < 0) return "–"; const m = Math.round(ms / 60000); return m < 90 ? `${m} min` : m < 48 * 60 ? `${(m / 60).toFixed(1)} h` : `${Math.round(m / 1440)} d`; };
 const addrLink = (a, label) => h("a", { class: "link mono", href: `${EXPLORER}/address/${a}`, target: "_blank", rel: "noopener", title: a }, label || short(a));
 const txLink = (t, label) => h("a", { class: "link", href: `${EXPLORER}/tx/${t}`, target: "_blank", rel: "noopener" }, label);
-const LABEL = { builder: ["Builder", "dr-good"], dumper: ["Dumper", "dr-bad"], mixed: ["Mixed", "dr-mid"], "one launch": ["One launch", "dr-mid"], new: ["Not read yet", "dr-mid"] };
+const LABEL = { "launch contract": ["Launch contract", "dr-mid"], builder: ["Builder", "dr-good"], dumper: ["Dumper", "dr-bad"], mixed: ["Mixed", "dr-mid"], "one launch": ["One launch", "dr-mid"], new: ["Not read yet", "dr-mid"] };
 const STATUS = { dumped: ["sold its buy within 1 h", "dr-bad"], "sold-day1": ["sold out on day one", "dr-bad"], held: ["held its buy", "dr-good"], burned: ["burned its buy", "dr-good"], "no-buy": ["did not buy", "dr-mid"] };
 const tag = (pair) => h("span", { class: `dr-tag ${pair[1]}` }, pair[0]);
+
+// a dev's coins: the newest 10, the rest one tap away (a 40-row table is a long scroll on a phone)
+function coinTable(coins) {
+  const FIRST = 10;
+  const row = (x, i) => h("tr", i >= FIRST ? { class: "dr-more" } : {},
+    h("td", {}, h("a", { class: "link", href: `#/token/${x.token}` }, x.symbol ? `$${x.symbol}` : short(x.token)), x.graduated ? h("span", { class: "dr-tag dr-good", style: { marginLeft: "6px" } }, "graduated") : x.v3 ? h("span", { class: "dr-tag dr-mid", style: { marginLeft: "6px" }, title: "Pons v3: opens straight in a pool, so there is no curve to graduate from" }, "instant pool") : null),
+    h("td", {}, when(x.at)),
+    h("td", {}, addrLink(x.dev)),
+    h("td", {}, x.status ? tag(STATUS[x.status] || [x.status, "dr-mid"]) : h("span", { class: "fine" }, x.young ? "under a day old" : "not read yet")),
+    h("td", { class: "r" }, x.mcapUsd != null ? usd(x.mcapUsd, { compact: true }) : "–"),
+    h("td", {}, h("div", { style: { display: "flex", gap: "10px" } }, addrLink(x.token, "contract"), x.outTx ? txLink(x.outTx, "dev's sale") : null, h("a", { class: "link", href: `#/gate/${x.token}` }, "Gate"))));
+  const wrap = h("div", { class: `dr-scroll${coins.length > FIRST ? " dr-folded" : ""}` }, h("table", { class: "dr-table" },
+    h("thead", {}, h("tr", {}, h("th", {}, "Coin"), h("th", {}, "Launched"), h("th", {}, "Deployer"), h("th", {}, "What the dev did"), h("th", { class: "r" }, "Mcap now"), h("th", {}, "Proof"))),
+    h("tbody", {}, coins.map(row))));
+  if (coins.length <= FIRST) return wrap;
+  const more = h("button", { class: "btn sm", type: "button" }, `Show all ${coins.length}`);
+  more.addEventListener("click", () => { const folded = wrap.classList.toggle("dr-folded"); more.textContent = folded ? `Show all ${coins.length}` : "Show fewer"; });
+  return h("div", {}, wrap, h("div", { style: { marginTop: "8px" } }, more));
+}
 
 function css() {
   if (document.querySelector("style[data-devradar]")) return;
@@ -52,6 +71,7 @@ function css() {
 .dr-note { font-size: 12.5px; color: var(--muted); line-height: 1.55; margin: 10px 0 0; }
 .dr-how { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; color: var(--muted); line-height: 1.5; }
 .dr-empty { font-size: 13px; color: var(--muted); padding: 8px 0; }
+.dr-folded .dr-more { display: none; }
 .dr-act { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 4px 0 12px; }
 .dr-wallets { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
 @media (max-width: 900px) { .dr-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .dr-two { grid-template-columns: 1fr; } }
@@ -104,32 +124,26 @@ export async function mount(view, ctx = {}) {
           h("b", {}, addrLink(c.key, c.key)),
           h("div", {}, tag(L))),
         h("div", { class: "dr-sc" }, h("div", { class: "dr-score" }, c.score == null ? "–" : String(c.score)), h("span", { class: "fine" }, "track record, 0–100"))),
+      c.tool ? h("p", { class: "dr-note", style: { marginTop: 0 } }, "This deployer is a contract: a launch tool that other wallets call to create coins. It is not one person, so it gets no track record and stays off the boards and the radar.") : null,
       h("div", { class: "dr-facts" },
         h("span", {}, h("b", {}, String(k.total || 0)), ` coin${k.total === 1 ? "" : "s"} launched`),
-        h("span", {}, h("b", {}, String(k.grads || 0)), " graduated"),
+        h("span", {}, h("b", {}, String(k.grads || 0)), k.shown && k.shown < k.total ? ` graduated (counts from the newest ${k.shown})` : " graduated"),
         h("span", {}, h("b", {}, String(k.dumped || 0)), " dev sold within 1 h"),
         h("span", {}, h("b", {}, String(k.sold || 0)), " dev sold on day one"),
+        k.alive ? h("span", {}, h("b", {}, String(k.alive)), " still trade at $10K+") : null,
         h("span", {}, h("b", {}, String(k.held || 0)), " dev held"),
         h("span", {}, h("b", {}, String(k.burned || 0)), " dev burned"),
-        coinsRead < (k.total || 0) ? h("span", {}, `${coinsRead} of ${k.total} read so far`) : null,
+        coinsRead < (k.shown || k.total || 0) ? h("span", {}, `${coinsRead} of ${k.shown || k.total} read so far`) : null,
         c.firstAt ? h("span", {}, `active ${when(c.firstAt).split(",")[0]} to ${when(c.lastAt).split(",")[0]}`) : null),
       h("div", { class: "dr-act" },
         h("a", { class: "btn sm primary", href: `https://t.me/TrojanTroya_bot?start=dev_${c.key}`, target: "_blank", rel: "noopener" }, "Follow on Telegram"),
         h("span", { class: "fine" }, "A private note from the Troya bot when this dev funds a fresh wallet, launches, sells, burns or moves liquidity.")),
       (c.wallets || []).length > 1 ? h("div", {}, h("p", { class: "fine", style: { margin: "0 0 4px" } }, `${c.wallets.length} deployer wallets funded by this wallet:`), h("div", { class: "dr-wallets" }, c.wallets.slice(0, 24).map((w) => addrLink(w)))) : null,
       c.hubFunding?.tx ? h("p", { class: "fine" }, "This wallet's own first ETH: ", c.hubFunding.funder ? addrLink(c.hubFunding.funder) : "a contract", " · ", txLink(c.hubFunding.tx, "transaction")) : null,
-      h("h3", { style: { marginTop: "14px" } }, "Every coin, newest first"),
-      h("div", { class: "dr-scroll" }, h("table", { class: "dr-table" },
-        h("thead", {}, h("tr", {}, h("th", {}, "Coin"), h("th", {}, "Launched"), h("th", {}, "Deployer"), h("th", {}, "What the dev did"), h("th", { class: "r" }, "Mcap now"), h("th", {}, "Proof"))),
-        h("tbody", {}, (c.coins || []).map((x) => h("tr", {},
-          h("td", {}, h("a", { class: "link", href: `#/token/${x.token}` }, x.symbol ? `$${x.symbol}` : short(x.token)), x.graduated ? h("span", { class: "dr-tag dr-good", style: { marginLeft: "6px" } }, "graduated") : null),
-          h("td", {}, when(x.at)),
-          h("td", {}, addrLink(x.dev)),
-          h("td", {}, x.status ? tag(STATUS[x.status] || [x.status, "dr-mid"]) : h("span", { class: "fine" }, x.young ? "under a day old" : "not read yet")),
-          h("td", { class: "r" }, x.mcapUsd != null ? usd(x.mcapUsd, { compact: true }) : "–"),
-          h("td", {}, h("div", { style: { display: "flex", gap: "10px" } }, addrLink(x.token, "contract"), x.outTx ? txLink(x.outTx, "dev's sale") : null, h("a", { class: "link", href: `#/gate/${x.token}` }, "Gate")))))))),
+      h("h3", { style: { marginTop: "14px" } }, k.shown && k.shown < k.total ? `The newest ${k.shown} of ${k.total} coins` : "Every coin, newest first"),
+      coinTable(c.coins || []),
       preds.length ? h("div", {}, h("h3", { style: { marginTop: "14px" } }, "Radar calls on this dev"), predTable(preds, { group: false })) : null,
-      h("p", { class: "dr-note" }, "Track record: 50 to start, more for coins that graduated, were held or burned, less for coins the dev sold early. A dev group is every deployer wallet funded by the same personal wallet; exchanges and bridges are never treated as a person. Read from Robinhood Chain, not advice.")));
+      h("p", { class: "dr-note" }, "Track record: 50 to start; most for coins that graduated (Pons v2 curve coins; v3 coins open in a pool, so no graduation credit) or still trade at $10K or more, a little for coins the dev held or burned, less for coins the dev sold early. Builder needs at least one coin that graduated or still trades. A dev group is every deployer wallet funded by the same personal wallet; exchanges and bridges are never treated as a person. Read from Robinhood Chain, not advice.")));
   }
 
   function predTable(rows, { group = true, proven = false } = {}) {

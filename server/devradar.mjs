@@ -47,6 +47,11 @@ async function rpc(method, params) {
     } catch (e) { if (i === 5) throw e; await new Promise((ok) => setTimeout(ok, (/too many/i.test(e.message) ? 4000 : 800) * (i + 1))); }
   }
 }
+// point reads (a nonce, a contract's code, one transaction) go through the server's shared RPC: the paid node first, then the
+// free ones. The official RPC above is kept for the wide eth_getLogs spans of the launch index, where it is the only one.
+const pr = async (method, params) => (await import("./robinhood.mjs")).rpc("robinhood", method, params, { timeoutMs: 12_000 });
+// one slow read must not hold up a whole tick: give up on it after `ms` (it may still finish and fill in later)
+const capped = (p, ms = 20_000) => Promise.race([p, new Promise((ok) => setTimeout(() => ok(null), ms))]);
 // Blockscout PRO answers a burst with "rate limit" (or an empty body): wait and ask again, a little longer each time
 const bs = async (q) => {
   const key = process.env.BLOCKSCOUT_API_KEY;
@@ -59,7 +64,13 @@ const bs = async (q) => {
   }
   return null;
 };
-async function load() { st ||= { ...blank(), ...(await store.readJson(FILE, blank())) }; return st; }
+async function load() {
+  if (st) return st;
+  st = { ...blank(), ...(await store.readJson(FILE, blank())) };
+  // stories read before 7 Dec 2026 credited v3 coins (open straight in a pool) as graduated: take that credit back
+  for (const [t, x] of Object.entries(st.stories)) if (st.launches[t]?.v3 && x.graduated) x.graduated = false;
+  return st;
+}
 function save() { saving ||= new Promise((ok) => setTimeout(async () => { saving = null; st.updatedAt = Date.now(); await store.writeJson(FILE, st).catch(() => {}); ok(); }, 1500)); return saving; }
 const atOf = (block) => Math.round(st.headAt - ((st.lastBlock - block) / BPS) * 1000);
 
@@ -91,10 +102,14 @@ async function indexLaunches() {
 }
 
 /* ---------------- who funded a deployer, and whether that funder is a person ---------------- */
+// how busy a wallet is: Blockscout's transaction count (sent and received, so never below the nonce); the RPC only if
+// Blockscout does not answer. Used for "is this funder a service?" (over SERVICE_NONCE) and "is this wallet fresh?" (≤ 3)
 async function nonceOf(a) {
   const k = lc(a);
   if (st.nonces[k]?.at > Date.now() - 7 * 86400_000) return st.nonces[k].n;
-  const n = Number(BigInt((await rpc("eth_getTransactionCount", [a, "latest"])) || 0));
+  const key = process.env.BLOCKSCOUT_API_KEY;
+  const c = key ? await fetch(`https://api.blockscout.com/4663/api/v2/addresses/${k}/counters?apikey=${key}`, { signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+  const n = c?.transactions_count != null ? Number(c.transactions_count) : Number(BigInt((await pr("eth_getTransactionCount", [a, "latest"])) || 0));
   st.nonces[k] = { n, at: Date.now() };
   return n;
 }
@@ -108,18 +123,39 @@ async function fastFund(dev) {
   const t = txs[0];
   const i = ints.find((x) => lc(x.to) === dev && x.isError !== "1" && BigInt(x.value || "0") > 0n);
   if (i && (!t || Number(i.blockNumber) <= Number(t.blockNumber))) {
-    const p = await rpc("eth_getTransactionByHash", [i.transactionHash]).catch(() => null);
+    const p = await pr("eth_getTransactionByHash", [i.transactionHash]).catch(() => null);
     return { block: Number(i.blockNumber), funder: null, via: lc(i.from), viaFrom: p?.from ? lc(p.from) : null, tx: i.transactionHash, how: "contract" };
   }
   if (t && lc(t.to) === dev && t.isError !== "1" && BigInt(t.value || "0") > 0n) return { block: Number(t.blockNumber), funder: lc(t.from), tx: t.hash, how: "direct" };
-  return null;
+  return { unclear: true };   // Blockscout answered, but the first ETH is not in its lists (a deposit from Ethereum, say)
 }
-async function fundDev(dev) {
+// the archive search is slow (a binary search over 100M+ blocks): it runs in the background, two at a time, and a dev
+// waiting on it is skipped by the queues until it answers, instead of being asked again every tick
+let slowRunning = 0;
+const slowSet = new Set();   // devs whose archive search is running now (kept out of the saved file)
+const stats = { fund: [0, 0], story: [0, 0], slow: 0 };
+async function fundDev(dev, { live = false } = {}) {
   const d = st.devs[dev] ||= {};
-  if (d.fund !== undefined) return d.fund;
-  const head = st.lastBlock;
-  let f = await fastFund(dev).catch(() => null);
-  if (!f) { const A = await import("./assay.mjs"); f = await A.fundingOf(dev, head).catch(() => null); }
+  if (d.fund !== undefined || slowSet.has(dev)) return d.fund;
+  const t0 = Date.now();
+  const f = await fastFund(dev).catch(() => null);
+  stats.fund[0]++; stats.fund[1] += Date.now() - t0;
+  if (!f) return undefined;                 // Blockscout did not answer: ask again next tick
+  if (!f.unclear) return settleFund(dev, f);
+  // the archive search costs ~50 reads on the free dRPC node that Heel and The Assay also use: only for a dev launching
+  // now, one at a time; a backfilled dev that Blockscout cannot explain is recorded as unknown (it groups as itself)
+  if (!live) return settleFund(dev, { how: "unknown", funder: null });
+  if (slowRunning >= 1) return undefined;
+  slowSet.add(dev); slowRunning++; stats.slow++;
+  (async () => {
+    const A = await import("./assay.mjs");
+    const g = await A.fundingOf(dev, st.lastBlock).catch(() => null);
+    await settleFund(dev, g);
+  })().catch(() => null).finally(() => { slowSet.delete(dev); slowRunning--; });
+  return undefined;
+}
+async function settleFund(dev, f) {
+  const d = st.devs[dev] ||= {};
   // the person behind it: a direct sender, or whoever called the contract that paid out (a disperse or batch sender);
   // a bridge solver, an exchange or any wallet past SERVICE_NONCE transactions is a service, never a person
   const who = f?.how === "direct" ? f.funder : f?.how === "contract" && f.viaFrom && f.viaFrom !== dev ? f.viaFrom : null;
@@ -141,42 +177,83 @@ function groups() {
 }
 
 /* ---------------- what the dev did with each coin (cached for good once a coin is a day old) ---------------- */
+// the same reading as devtrack.coinStory (what the dev did with its own buy in the coin's first day), from one Blockscout
+// call instead of two wide log reads on the official RPC, which refuses them when the server is busy
+const DEAD_TO = new Set(["0x0000000000000000000000000000000000000000", "0x000000000000000000000000000000000000dead"]);
+async function fastStory(token, dev, born, { HOUR, DAY }, v3 = false) {
+  const xs = await bs(`module=account&action=tokentx&contractaddress=${token}&address=${dev}&startblock=${born}&endblock=${born + DAY}&sort=asc&page=1&offset=1000`);
+  if (xs == null || xs.length >= 1000) return null;
+  let got = 0n, sent = 0n, burned = 0n, outBlock = null, outTx = null;
+  for (const x of xs) if (lc(x.to) === dev && lc(x.from) !== dev) got += BigInt(x.value || "0");
+  for (const x of xs) {
+    if (lc(x.from) !== dev || lc(x.to) === dev) continue;
+    const v = BigInt(x.value || "0");
+    if (DEAD_TO.has(lc(x.to))) { burned += v; continue; }
+    sent += v;
+    if (outBlock == null && got > 0n && sent * 10n >= got * 8n) { outBlock = Number(x.blockNumber); outTx = x.hash; }
+  }
+  const status = got === 0n ? "no-buy" : outBlock != null ? (outBlock - born <= HOUR ? "dumped" : "sold-day1") : burned * 2n >= got ? "burned" : "held";
+  return { status, graduated: await graduatedOf(token, v3), young: st.lastBlock - born < DAY, outTx };
+}
+// Graduated: a v2 coin whose curve filled and moved to a Uniswap v4 pool. A v3 coin opens straight in a pool ("instant"), so
+// graduation means nothing there and earns no credit (ponsState reports every v3 coin as graduated). For v2, a coin that never
+// sent tokens to the v4 PoolManager has not graduated (one Blockscout call); a coin that did is confirmed by its curve.
+const POOL_MANAGER = "0x8366a39cc670b4001a1121b8f6a443a643e40951";
+async function graduatedOf(token, v3) {
+  if (v3) return false;
+  const xs = await bs(`module=account&action=tokentx&contractaddress=${token}&address=${POOL_MANAGER}&sort=asc&page=1&offset=1`);
+  if (xs && !xs.length) return false;
+  const R = await import("./robinhood.mjs");
+  return !!(await R.ponsState(token).catch(() => null))?.graduated;
+}
 async function storyOf(token) {
   const l = st.launches[token];
   if (!l) return null;
   const s = st.stories[token];
   if (s && !s.young) return s;
   const T = await import("./devtrack.mjs");
-  const r = await T.coinStory(token, l.dev, l.block).catch(() => null);
-  if (r) st.stories[token] = { status: r.status, graduated: r.graduated, young: r.young, outTx: r.outTx || null };
+  const t0 = Date.now();
+  const r = (await fastStory(token, l.dev, l.block, T.BLOCKS, !!l.v3).catch(() => null)) || (await T.coinStory(token, l.dev, l.block).then((x) => x && (l.v3 ? { ...x, graduated: false } : x)).catch(() => null));
+  stats.story[0]++; stats.story[1] += Date.now() - t0;
+  if (r) st.stories[token] = { status: r.status, graduated: r.graduated, young: r.young, outTx: r.outTx || null, ...(r.young ? { readAt: Date.now() } : {}) };
   return st.stories[token] || null;
 }
+// what a dev did with its own coins: graduating or still trading (market cap $10K or more) counts most; holding or burning its
+// own buy a little (a dead coin held is not building); selling the buy in the first hour or day counts against
+const ALIVE_USD = 10_000;
 const SCORE = (c) => {
   const n = c.total;
   if (!n) return null;
-  const v = 50 + 12 * c.grads + 3 * c.burned + 4 * c.held - 18 * c.dumped - 9 * c.sold - (n >= 4 && !c.grads ? 6 : 0);
+  const v = 50 + 12 * c.grads + 6 * c.alive + 3 * c.burned + 2 * c.held - 18 * c.dumped - 9 * c.sold - (n >= 4 && !c.grads && !c.alive ? 6 : 0);
   return Math.max(0, Math.min(100, Math.round(v)));
 };
-const LABEL = (score, n) => (score == null ? "new" : n < 2 ? "one launch" : score >= 70 ? "builder" : score <= 30 ? "dumper" : "mixed");
+const LABEL = (score, n, c) => (score == null ? "new" : n < 2 ? "one launch" : score >= 70 && c.grads + c.alive >= 1 ? "builder" : score <= 30 ? "dumper" : "mixed");
 async function card(key, { deep = true, gmap = null } = {}) {
   const g = (gmap || groups()).get(key);
   if (!g) return null;
   const M = await import("./market.mjs").catch(() => null);
+  const R = deep ? await import("./robinhood.mjs").catch(() => null) : null;
+  const all = g.coins.sort((a, b) => st.launches[b].block - st.launches[a].block);
   const coins = [];
-  for (const token of g.coins.sort((a, b) => st.launches[b].block - st.launches[a].block).slice(0, 40)) {
+  let metaReads = 0;
+  for (const token of all.slice(0, 40)) {
     const l = st.launches[token];
     const s = deep ? await storyOf(token) : st.stories[token] || null;
     const row = M?.indexRow?.(token) || null;
-    coins.push({ token: getAddress(token), dev: getAddress(l.dev), at: l.at, v3: l.v3, symbol: row?.symbol || null, name: row?.name || null, mcapUsd: row?.mcapUsd ?? null,
+    // a coin that no longer trades is not on the board: read its symbol from the contract once and keep it
+    if (!row?.symbol && !l.sym && R && metaReads++ < 20) { const m = await R.tokenMeta(token).catch(() => null); if (m?.symbol && m.symbol !== "?") l.sym = String(m.symbol).slice(0, 24); }
+    coins.push({ token: getAddress(token), dev: getAddress(l.dev), at: l.at, v3: l.v3, symbol: row?.symbol || l.sym || null, name: row?.name || null, mcapUsd: row?.mcapUsd ?? null,
       status: s?.status || null, graduated: !!s?.graduated, young: s?.young ?? null, outTx: s?.outTx || null });
   }
-  const c = { total: coins.length, grads: coins.filter((x) => x.graduated).length, dumped: coins.filter((x) => x.status === "dumped").length, sold: coins.filter((x) => x.status === "sold-day1").length,
-    held: coins.filter((x) => x.status === "held").length, burned: coins.filter((x) => x.status === "burned").length, read: coins.filter((x) => x.status).length };
+  const c = { total: all.length, shown: coins.length, grads: coins.filter((x) => x.graduated).length, dumped: coins.filter((x) => x.status === "dumped").length, sold: coins.filter((x) => x.status === "sold-day1").length,
+    held: coins.filter((x) => x.status === "held").length, burned: coins.filter((x) => x.status === "burned").length, read: coins.filter((x) => x.status).length,
+    alive: coins.filter((x) => x.status && !x.graduated && x.mcapUsd >= ALIVE_USD).length };
   const score = c.read ? SCORE({ ...c, total: c.read }) : null;
   const hubFund = key && st.devs[key]?.fund ? st.devs[key].fund : null;
   const preds = st.preds.filter((p) => p.group === key).slice(-10).reverse();
-  return { key: getAddress(key), hub: [...g.wallets].some((w) => w !== key) ? getAddress(key) : null, wallets: [...g.wallets].map((w) => getAddress(w)), counts: c, score, label: LABEL(score, c.total),
-    coins, firstAt: Math.min(...coins.map((x) => x.at)), lastAt: Math.max(...coins.map((x) => x.at)), hubFunding: hubFund, predictions: preds };
+  const tool = [...g.wallets].every(isTool);
+  return { key: getAddress(key), hub: [...g.wallets].some((w) => w !== key) ? getAddress(key) : null, wallets: [...g.wallets].map((w) => getAddress(w)), counts: c, score: tool ? null : score, label: tool ? "launch contract" : LABEL(score, c.total, c), tool,
+    coins, firstAt: Math.min(...all.map((t) => st.launches[t].at)), lastAt: Math.max(...all.map((t) => st.launches[t].at)), hubFunding: hubFund, predictions: preds };
 }
 
 /* ---------------- Telegram: followers of a dev group hear its calls (through Medon's follow list) ---------------- */
@@ -203,7 +280,7 @@ async function tellProven(p) {
 /* ---------------- the radar: known devs funding fresh wallets ---------------- */
 function watchList() {
   const out = [];
-  for (const [k, g] of groups()) if (g.coins.length >= 2) out.push({ key: k, n: g.coins.length, last: Math.max(...g.coins.map((t) => st.launches[t].block)), addrs: [k, ...[...g.wallets].filter((w) => w !== k)].slice(0, 2) });
+  for (const [k, g] of groups()) if (g.coins.length >= 2 && ![...g.wallets].every(isTool)) out.push({ key: k, n: g.coins.length, last: Math.max(...g.coins.map((t) => st.launches[t].block)), addrs: [k, ...[...g.wallets].filter((w) => w !== k)].slice(0, 2) });
   return out.sort((a, b) => b.last - a.last).slice(0, Number(process.env.DEVRADAR_WATCH) || 120);
 }
 async function radarTick() {
@@ -227,7 +304,7 @@ async function radarTick() {
         if (st.launches[to] || st.preds.some((p) => p.to === to) || st.devs[to]?.fund) continue;
         const n = await nonceOf(to).catch(() => 99);   // cached for a week, so a wallet paid again costs nothing
         if (n > 3) continue;          // not a fresh wallet
-        const code = await rpc("eth_getCode", [to, "latest"]).catch(() => "0x");
+        const code = await pr("eth_getCode", [to, "latest"]).catch(() => "0x");
         if (code && code !== "0x") continue;
         const eth = Number(BigInt(t.value)) / 1e18;
         const conf = Math.min(88, 30 + 11 * Math.min(w.n, 5));
@@ -255,7 +332,7 @@ async function workQueues() {
   const t0 = Date.now(), until = t0 + WORK_MS, late = () => Date.now() > until, fundLate = () => Date.now() > t0 + WORK_MS / 2;
   // funding reads for new deployers, then: a known group's launch that the radar missed
   let n = 0;
-  for (const dev of queueFund) { queueFund.delete(dev); await fundDev(dev).catch(() => null); if (++n >= 12 || fundLate()) break; }
+  for (const dev of queueFund) { queueFund.delete(dev); await capped(fundDev(dev, { live: true }).catch(() => null)); if (++n >= 12 || fundLate()) break; }
   for (const token of pendingCheck) {
     const l = st.launches[token];
     if (!l || st.devs[l.dev]?.fund === undefined) continue;
@@ -267,17 +344,37 @@ async function workQueues() {
   // repeat deployers first, so the report cards fill in where they matter
   const repeat = new Map();
   for (const l of Object.values(st.launches)) repeat.set(l.dev, (repeat.get(l.dev) || 0) + 1);
-  for (const [dev, c] of [...repeat.entries()].filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1])) {
-    if (st.devs[dev]?.fund !== undefined) continue;
-    if (fundLate()) break;
-    await fundDev(dev).catch(() => null);
-    if (++n >= 120) break;
-  }
-  let m = 0;
-  for (const g of [...groups().values()].filter((x) => x.coins.length >= 2).sort((a, b) => b.coins.length - a.coins.length)) {
-    for (const token of g.coins) { const s = st.stories[token]; if (s && !s.young) continue; if (late()) return; await storyOf(token); if (++m >= 120) break; }
-    if (m >= 120) break;
-  }
+  const devs = [...repeat.entries()].filter(([d, c]) => c >= 2 && st.devs[d]?.fund === undefined && !slowSet.has(d)).sort((a, b) => b[1] - a[1]).slice(0, 200).map(([d]) => d);
+  // contract or person, for every repeat deployer (one Blockscout call each, read once)
+  const unknownKind = [...repeat.entries()].filter(([d, c]) => c >= 2 && st.devs[d]?.contract === undefined).sort((a, b) => b[1] - a[1]).slice(0, 150).map(([d]) => d);
+  await pool(unknownKind, READERS, (dev) => capped(kindOf(dev).catch(() => null), 15_000), fundLate);
+  await pool(devs, READERS, (dev) => capped(fundDev(dev).catch(() => null)), fundLate);
+  // the coins of repeat devs, biggest groups first; a coin under a day old is read again at most once an hour
+  // breadth first: the newest 3 coins of every dev (so every card and board row has something to show), then the rest;
+  // launch contracts are skipped (they get no track record)
+  const needs = (t) => { const x = st.stories[t]; return !x || (x.young && Date.now() - (x.readAt || 0) > 3600_000); };
+  const gs = [...groups().values()].filter((x) => x.coins.length >= 2 && ![...x.wallets].every(isTool)).sort((a, b) => b.coins.length - a.coins.length);
+  const newest = (g) => [...g.coins].sort((a, b) => st.launches[b].block - st.launches[a].block);
+  const due = [];
+  for (const g of gs) { for (const t of newest(g).slice(0, 3)) if (needs(t)) due.push(t); if (due.length >= 300) break; }
+  if (due.length < 300) for (const g of gs) { for (const t of newest(g).slice(3, 40)) if (needs(t)) due.push(t); if (due.length >= 300) break; }
+  await pool(due, READERS, (token) => capped(storyOf(token).catch(() => null)), late);
+}
+// a deployer that is a contract is a launch tool used by other people, not a dev: it stays out of the boards and the radar
+async function kindOf(dev) {
+  const d = st.devs[dev] ||= {};
+  if (d.contract !== undefined) return d.contract;
+  const key = process.env.BLOCKSCOUT_API_KEY;
+  const j = key ? await fetch(`https://api.blockscout.com/4663/api/v2/addresses/${dev}?apikey=${key}`, { signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+  if (j && typeof j.is_contract === "boolean") d.contract = j.is_contract;
+  return d.contract;
+}
+const isTool = (dev) => st.devs[lc(dev)]?.contract === true;
+// run fn over items, `k` at a time, until the list ends or stop() says time is up
+const READERS = 3;
+async function pool(items, k, fn, stop) {
+  let i = 0;
+  await Promise.all(Array.from({ length: k }, async () => { while (i < items.length && !stop()) await fn(items[i++]); }));
 }
 async function tick() {
   if (busy) return;
@@ -296,7 +393,8 @@ async function tick() {
     ticks++;
     if (ticks % 15 === 1 || t[3] - t[0] > 150_000) {
       const devs = Object.values(st.devs);
-      console.log(`[devradar] tick ${Math.round((t[3] - t[0]) / 1000)} s (index ${Math.round((t[1] - t[0]) / 1000)}, reads ${Math.round((t[2] - t[1]) / 1000)}, radar ${Math.round((t[3] - t[2]) / 1000)}): ${Object.keys(st.launches).length} launches, ${devs.filter((d) => d.fund !== undefined).length} funders read, ${Object.keys(st.stories).length} stories, ${st.preds.filter((p) => p.status === "open").length} open calls`);
+      console.log(`[devradar] tick ${Math.round((t[3] - t[0]) / 1000)} s (index ${Math.round((t[1] - t[0]) / 1000)}, reads ${Math.round((t[2] - t[1]) / 1000)}, radar ${Math.round((t[3] - t[2]) / 1000)}): ${Object.keys(st.launches).length} launches, ${devs.filter((d) => d.fund !== undefined).length} funders read, ${Object.keys(st.stories).length} stories, ${st.preds.filter((p) => p.status === "open").length} open calls; avg read: funder ${stats.fund[0] ? Math.round(stats.fund[1] / stats.fund[0]) : "–"} ms × ${stats.fund[0]}, story ${stats.story[0] ? Math.round(stats.story[1] / stats.story[0]) : "–"} ms × ${stats.story[0]}, ${stats.slow} sent to the archive search`);
+      stats.fund = [0, 0]; stats.story = [0, 0]; stats.slow = 0;
     }
   } catch (e) { console.warn("[devradar]", e.message); } finally { busy = false; }
 }
@@ -314,7 +412,7 @@ export async function register(r, ctx) {
   r.get("/api/devradar", async () => {
     await load();
     const gmap = groups(), gs = [...gmap.values()].filter((g) => g.coins.length >= 2);
-    const cards = (await Promise.all(gs.slice(0, 600).map((g) => card(g.key, { deep: false, gmap })))).filter((c) => c && c.score != null);
+    const cards = (await Promise.all(gs.map((g) => card(g.key, { deep: false, gmap })))).filter((c) => c && c.score != null);
     const byScore = cards.filter((c) => c.counts.read >= 2);
     return {
       updatedAt: st.updatedAt, indexed: { launches: Object.keys(st.launches).length, devs: Object.keys(st.devs).length, repeatDevs: gs.length, fromBlock: st.fromBlock, lastBlock: st.lastBlock, days: BACKFILL_DAYS },
@@ -322,7 +420,7 @@ export async function register(r, ctx) {
       predictions: st.preds.filter((p) => p.status === "open").slice(-40).reverse().map(pubPred),
       proven: st.preds.filter((p) => p.status === "proven").slice(-20).reverse().map(pubPred),
       expired: st.preds.filter((p) => p.status === "expired").slice(-10).reverse().map(pubPred),
-      builders: byScore.sort((a, b) => b.score - a.score || b.counts.grads - a.counts.grads).slice(0, 15).map(slim),
+      builders: byScore.filter((c) => c.label === "builder").sort((a, b) => b.score - a.score || b.counts.grads - a.counts.grads || b.counts.alive - a.counts.alive).slice(0, 15).map(slim),
       dumpers: byScore.filter((c) => c.score <= 40).sort((a, b) => a.score - b.score || b.counts.dumped - a.counts.dumped).slice(0, 15).map(slim),
       note: "Proven: launches and the wallets that funded them, read from Robinhood Chain. Predictions: a known dev's funding wallet sent ETH to a fresh wallet; graded when that wallet launches (proven) or after 72 hours (expired). Reads only, not advice.",
     };
@@ -341,7 +439,7 @@ export async function register(r, ctx) {
       if (ls.length) { st.devs[a] ||= {}; key = a; }
     }
     if (!key) return { found: false, address: getAddress(a), note: "No Pons launch found for this address in the radar's window." };
-    if (st.devs[key] && st.devs[key].fund === undefined) await fundDev(key).catch(() => null);
+    if (st.devs[key] && st.devs[key].fund === undefined) await capped(fundDev(key, { live: true }).catch(() => null));
     const c = await card(groupOf(key), { deep: true });
     save();
     return { found: !!c, ...c };
@@ -351,4 +449,4 @@ export async function register(r, ctx) {
   setInterval(() => tick(), TICK).unref?.();
 }
 const slim = (c) => ({ key: c.key, label: c.label, score: c.score, counts: c.counts, wallets: c.wallets.length, lastAt: c.lastAt, top: c.coins.slice(0, 3).map((x) => ({ token: x.token, symbol: x.symbol, status: x.status, graduated: x.graduated })) });
-export const _test = { load, groups, card, accuracy, setStore: (s) => { store = s; }, state: () => st };
+export const _test = { load, groups, card, accuracy, fastStory, setStore: (s) => { store = s; }, state: () => st };

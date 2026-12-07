@@ -297,7 +297,17 @@ const compact = (l) => ({ from: at(l.topics[1]), to: at(l.topics[2]), v: big(l.d
 // whole history since the launch again, about 200 refused official-RPC reads an hour at its peak). Kept in memory for the
 // coins read most recently; a history that reached the read cap (partial) is never kept, so it is read in full as before.
 const HIST_COINS = 300;
+// ...and at most HIST_ROWS transfers in all (7 Dec 2026: 300 coins of up to 20,000 transfers each could pass 2 GB, and the
+// server's heap grew by ~100 MB an hour as the memo filled); the coins read longest ago leave first
+const HIST_ROWS = Number(process.env.DEVLINKS_HIST_ROWS) || 250_000;
 const histMemo = new Map();   // token → { launch, to, out: compact transfers }
+let histRows = 0;
+function memoDel(t) { const o = histMemo.get(t); if (o) { histRows -= o.out.length; histMemo.delete(t); } }
+function memoPut(t, v) {
+  memoDel(t);
+  histMemo.set(t, v); histRows += v.out.length;
+  while ((histMemo.size > HIST_COINS || histRows > HIST_ROWS) && histMemo.size > 1) memoDel(histMemo.keys().next().value);
+}
 async function transfersOf(t, launchBlock, end, head) {
   const hit = histMemo.get(t);
   if (hit && hit.launch === launchBlock && hit.to <= end) {
@@ -305,17 +315,13 @@ async function transfersOf(t, launchBlock, end, head) {
     const inc = await logs({ address: t, topics: [T_TRANSFER] }, hit.to + 1, end, head).catch(() => null);
     if (inc && !inc.partial && hit.out.length + inc.out.length < MAX_TRANSFERS) {
       const out = hit.out.concat(inc.out.map(compact));
-      histMemo.delete(t); histMemo.set(t, { launch: launchBlock, to: end, out });
+      memoPut(t, { launch: launchBlock, to: end, out });
       return { out, partial: false, from: launchBlock, cached: true };
     }
   }
   const full = await logs({ address: t, topics: [T_TRANSFER] }, launchBlock, end, head);
   const out = full.out.map(compact);
-  histMemo.delete(t);
-  if (!full.partial) {
-    histMemo.set(t, { launch: launchBlock, to: end, out });
-    while (histMemo.size > HIST_COINS) histMemo.delete(histMemo.keys().next().value);
-  }
+  if (!full.partial) memoPut(t, { launch: launchBlock, to: end, out }); else memoDel(t);
   return { out, partial: full.partial, from: full.from };
 }
 

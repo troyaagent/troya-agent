@@ -267,6 +267,7 @@ export async function mount(view, { go, ask: askDrawer }) {
   const STOCKS = ["stocks", "Stocks", "Tokenized stocks with live prices and dividends", "#/stocks"];
   const tools = [
     ["aicalls", "AI calls", "Agents' up or down calls, graded in public", "#/registry"],   // lynx_evo, 5 Dec 2026: calls in the main view
+    ["devradar", "Dev Radar", "Know the dev before the coin", "#/devradar"],
     ["swap", "Swap", "Coins and tokenized stocks on Robinhood Chain", "#/swap"],
     ["liquidity", "Earn on liquidity", "Ranges set from volatility", "#/liquidity"],
     ["bridge", "Bridge", "Bring ETH in from Ethereum, Arbitrum or Base", "#/bridge"],
@@ -278,7 +279,7 @@ export async function mount(view, { go, ask: askDrawer }) {
   const paintTools = () => clear(toolsGrid, tools.map(([ic, t, d, href]) => h("a", { class: "dk-tool", href }, h("span", { class: "dk-tool-ic d2-tile" }, chromeIcon(ic)), h("b", {}, t), h("span", {}, d))));
   paintTools();
   // the leaderboard is empty until traders opt in; until then the Copy shortcut would lead nowhere, so Stocks takes its place
-  api.get("leaderboard?days=30").then((d) => { if (d?.rows?.length && alive) { tools[4] = COPY; paintTools(); } }).catch(() => {});
+  api.get("leaderboard?days=30").then((d) => { if (d?.rows?.length && alive && tools.includes(STOCKS)) { tools[tools.indexOf(STOCKS)] = COPY; paintTools(); } }).catch(() => {});
   const shortcuts = h("section", { class: "panel dk-tools" },
     h("div", { class: "panel-h" }, h("h2", {}, "Tools"), h("a", { class: "link fine", href: "#/docs" }, "Docs")),
     toolsGrid);

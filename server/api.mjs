@@ -80,6 +80,7 @@ const MODULES = [
   "./halitherses.mjs", // V11 F88 Halitherses: Troya Check graded against its own 24-hour results, in public (/api/proof/accuracy)
   "./themis.mjs",      // V11 F99 Themis (idea: Xivor70): one signed reply per coin from its Pons deployer or fee wallet (/api/themis)
   "./medon.mjs",       // V11 F100 Medon (idea: lynx_evo): follow a coin's dev wallet in Telegram (/dev), and /api/medon/:wallet
+  "./devradar.mjs",    // Dev Radar (owner idea, 7 Dec 2026): every Pons dev grouped by its funding wallet, report cards, and predictions graded in public (/api/devradar)
   "./alcinous.mjs",    // V11 F96 Alcinous (idea: TSUdefi): screen an airdrop list; the send goes from the holder's wallet through Permit2
   "./demodocus.mjs",   // V11 F95 Demodocus: Troya Today, one daily edition of Robinhood Chain written from data (/api/today)
   "./routerkeeper.mjs", // TroyaFeeRouter keeper: one poke() an hour from the gas sponsor so the router has its price reads (/api/fee-router)

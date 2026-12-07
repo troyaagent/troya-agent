@@ -1,0 +1,204 @@
+// Dev Radar (#/devradar and #/devradar/<address>): the devs behind Pons coins on Robinhood Chain, grouped by the wallet that
+// funds their deployer wallets. Layer 1 is proven (launches, funders, what the dev did with each coin, all read from the
+// chain). Layer 2 is a prediction: a known dev's funding wallet sends ETH to a fresh wallet, and the radar marks it PROVEN
+// when that wallet launches a coin, or expired after 72 hours. The hit rate is shown as it is, never edited.
+// Everything comes from GET /api/devradar and GET /api/devradar/:address (server/devradar.mjs). Reads only, not advice.
+import { h, clear, toast, ago, usd } from "/agent/js/ui.js";
+import { api } from "/agent/js/api.js";
+
+const ADDR = /0x[0-9a-fA-F]{40}/;
+const EXPLORER = "https://robinhoodchain.blockscout.com";
+const short = (a) => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "");
+const when = (ms) => (ms ? `${new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}, ${new Date(ms).toISOString().slice(11, 16)} UTC` : "–");
+const dur = (ms) => { if (ms == null || ms < 0) return "–"; const m = Math.round(ms / 60000); return m < 90 ? `${m} min` : m < 48 * 60 ? `${(m / 60).toFixed(1)} h` : `${Math.round(m / 1440)} d`; };
+const addrLink = (a, label) => h("a", { class: "link mono", href: `${EXPLORER}/address/${a}`, target: "_blank", rel: "noopener", title: a }, label || short(a));
+const txLink = (t, label) => h("a", { class: "link", href: `${EXPLORER}/tx/${t}`, target: "_blank", rel: "noopener" }, label);
+const LABEL = { builder: ["Builder", "dr-good"], dumper: ["Dumper", "dr-bad"], mixed: ["Mixed", "dr-mid"], "one launch": ["One launch", "dr-mid"], new: ["Not read yet", "dr-mid"] };
+const STATUS = { dumped: ["sold its buy within 1 h", "dr-bad"], "sold-day1": ["sold out on day one", "dr-bad"], held: ["held its buy", "dr-good"], burned: ["burned its buy", "dr-good"], "no-buy": ["did not buy", "dr-mid"] };
+const tag = (pair) => h("span", { class: `dr-tag ${pair[1]}` }, pair[0]);
+
+function css() {
+  if (document.querySelector("style[data-devradar]")) return;
+  document.head.append(h("style", { "data-devradar": "1" }, `
+.dr-page { display: grid; gap: 16px; }
+.dr-box { padding: 18px; min-width: 0; }
+.dr-box h3 { margin: 0 0 6px; font-size: 15px; }
+.dr-form { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.dr-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.dr-kpis div { border: 1px solid var(--line-2); border-radius: 10px; padding: 10px 12px; background: var(--bg-2); min-width: 0; }
+.dr-kpis small { display: block; font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+.dr-kpis b { display: block; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.dr-kpis span { display: block; font-size: 11.5px; color: var(--muted); }
+.dr-two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.dr-scroll { overflow-x: auto; }
+.dr-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.dr-table th { text-align: left; font-weight: 500; color: var(--faint); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; padding: 6px 8px; border-bottom: 1px solid var(--line-2); white-space: nowrap; }
+.dr-table td { padding: 7px 8px; border-bottom: 1px solid var(--line-2); vertical-align: top; white-space: nowrap; }
+.dr-table .r { text-align: right; }
+.dr-table tr.dr-click { cursor: pointer; }
+.dr-table tr.dr-click:hover td { background: var(--bg-2); }
+.dr-tag { display: inline-block; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; border: 1px solid var(--line-3); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.dr-good { color: var(--up); border-color: var(--up); } .dr-bad { color: var(--down); border-color: var(--down); } .dr-mid { color: var(--muted); }
+.dr-card { border-top: 1px solid var(--line-2); padding-top: 14px; min-width: 0; }
+.dr-sc { text-align: right; }
+.dr-score { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dr-head { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
+.dr-head .dr-who { display: grid; gap: 2px; }
+.dr-facts { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--muted); margin: 10px 0; }
+.dr-facts b { color: var(--fg); font-weight: 600; }
+.dr-wait { display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 13.5px; padding: 10px 0; }
+.dr-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line-3); border-top-color: var(--fg); animation: drspin 0.9s linear infinite; }
+@keyframes drspin { to { transform: rotate(360deg); } }
+.dr-note { font-size: 12.5px; color: var(--muted); line-height: 1.55; margin: 10px 0 0; }
+.dr-how { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.dr-empty { font-size: 13px; color: var(--muted); padding: 8px 0; }
+.dr-wallets { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
+@media (max-width: 900px) { .dr-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .dr-two { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .dr-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dr-form { grid-template-columns: 1fr; } .dr-box { padding: 14px; } .dr-sc { text-align: left; display: flex; gap: 8px; align-items: baseline; } }`));
+}
+
+export async function mount(view, ctx = {}) {
+  css();
+  let alive = true, seq = 0, timer = null;
+  const input = h("input", { class: "input", placeholder: "A coin, a deployer wallet or the wallet that funds them (0x…)", spellcheck: "false", autocomplete: "off" });
+  const go = h("button", { class: "btn primary", type: "button" }, "Read the dev");
+  const cardBox = h("div", { "aria-live": "polite" });
+  const kpis = h("div", { class: "dr-kpis" });
+  const predBox = h("div"), provenBox = h("div"), buildBox = h("div"), dumpBox = h("div");
+  const stamp = h("p", { class: "fine" });
+
+  const open = (a) => { input.value = a; run(a); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") run(input.value); });
+  input.addEventListener("paste", () => setTimeout(() => { if (ADDR.test(input.value)) run(input.value); }, 0));
+  go.addEventListener("click", () => run(input.value));
+
+  async function run(raw) {
+    const a = ADDR.exec(String(raw || "").trim())?.[0];
+    if (!a) { toast("Paste a coin or wallet address (0x + 40 characters).", "error"); input.focus(); return; }
+    const id = ++seq;
+    input.value = a;
+    if (location.hash !== `#/devradar/${a}`) history.replaceState(null, "", `#/devradar/${a}`);
+    clear(cardBox, h("div", { class: "dr-wait" }, h("span", { class: "dr-spin" }), h("span", {}, "Reading this dev's launches, the wallet that funded them and what the dev did with each coin…")));
+    go.disabled = true;
+    try {
+      const c = await api.get(`/api/devradar/${a}`);
+      if (!alive || id !== seq) return;
+      renderCard(c);
+    } catch (e) {
+      if (!alive || id !== seq) return;
+      clear(cardBox, h("div", { class: "dk-empty" }, h("b", {}, "Dev Radar could not read this address right now."), h("p", {}, e.message)));
+    } finally { go.disabled = false; }
+  }
+
+  function renderCard(c) {
+    if (!c.found) { clear(cardBox, h("div", { class: "dk-empty" }, h("b", {}, "No Pons launch found."), h("p", {}, c.note || "This address has not launched a Pons coin in the radar's window."))); return; }
+    const k = c.counts || {};
+    const coinsRead = k.read || 0;
+    const L = LABEL[c.label] || LABEL.new;
+    const preds = c.predictions || [];
+    clear(cardBox, h("div", { class: "dr-card" },
+      h("div", { class: "dr-head" },
+        h("div", { class: "dr-who" },
+          h("span", { class: "fine" }, c.hub ? "Dev group: the wallet that funds its deployers" : "Dev wallet"),
+          h("b", {}, addrLink(c.key, c.key)),
+          h("div", {}, tag(L))),
+        h("div", { class: "dr-sc" }, h("div", { class: "dr-score" }, c.score == null ? "–" : String(c.score)), h("span", { class: "fine" }, "track record, 0–100"))),
+      h("div", { class: "dr-facts" },
+        h("span", {}, h("b", {}, String(k.total || 0)), ` coin${k.total === 1 ? "" : "s"} launched`),
+        h("span", {}, h("b", {}, String(k.grads || 0)), " graduated"),
+        h("span", {}, h("b", {}, String(k.dumped || 0)), " dev sold within 1 h"),
+        h("span", {}, h("b", {}, String(k.sold || 0)), " dev sold on day one"),
+        h("span", {}, h("b", {}, String(k.held || 0)), " dev held"),
+        h("span", {}, h("b", {}, String(k.burned || 0)), " dev burned"),
+        coinsRead < (k.total || 0) ? h("span", {}, `${coinsRead} of ${k.total} read so far`) : null,
+        c.firstAt ? h("span", {}, `active ${when(c.firstAt).split(",")[0]} to ${when(c.lastAt).split(",")[0]}`) : null),
+      (c.wallets || []).length > 1 ? h("div", {}, h("p", { class: "fine", style: { margin: "0 0 4px" } }, `${c.wallets.length} deployer wallets funded by this wallet:`), h("div", { class: "dr-wallets" }, c.wallets.slice(0, 24).map((w) => addrLink(w)))) : null,
+      c.hubFunding?.tx ? h("p", { class: "fine" }, "This wallet's own first ETH: ", c.hubFunding.funder ? addrLink(c.hubFunding.funder) : "a contract", " · ", txLink(c.hubFunding.tx, "transaction")) : null,
+      h("h3", { style: { marginTop: "14px" } }, "Every coin, newest first"),
+      h("div", { class: "dr-scroll" }, h("table", { class: "dr-table" },
+        h("thead", {}, h("tr", {}, h("th", {}, "Coin"), h("th", {}, "Launched"), h("th", {}, "Deployer"), h("th", {}, "What the dev did"), h("th", { class: "r" }, "Mcap now"), h("th", {}, "Proof"))),
+        h("tbody", {}, (c.coins || []).map((x) => h("tr", {},
+          h("td", {}, h("a", { class: "link", href: `#/token/${x.token}` }, x.symbol ? `$${x.symbol}` : short(x.token)), x.graduated ? h("span", { class: "dr-tag dr-good", style: { marginLeft: "6px" } }, "graduated") : null),
+          h("td", {}, when(x.at)),
+          h("td", {}, addrLink(x.dev)),
+          h("td", {}, x.status ? tag(STATUS[x.status] || [x.status, "dr-mid"]) : h("span", { class: "fine" }, x.young ? "under a day old" : "not read yet")),
+          h("td", { class: "r" }, x.mcapUsd != null ? usd(x.mcapUsd, { compact: true }) : "–"),
+          h("td", {}, h("div", { style: { display: "flex", gap: "10px" } }, addrLink(x.token, "contract"), x.outTx ? txLink(x.outTx, "dev's sale") : null, h("a", { class: "link", href: `#/gate/${x.token}` }, "Gate")))))))),
+      preds.length ? h("div", {}, h("h3", { style: { marginTop: "14px" } }, "Radar calls on this dev"), predTable(preds, { group: false })) : null,
+      h("p", { class: "dr-note" }, "Track record: 50 to start, more for coins that graduated, were held or burned, less for coins the dev sold early. A dev group is every deployer wallet funded by the same personal wallet; exchanges and bridges are never treated as a person. Read from Robinhood Chain, not advice.")));
+  }
+
+  function predTable(rows, { group = true, proven = false } = {}) {
+    if (!rows.length) return h("p", { class: "dr-empty" }, proven ? "None proven yet. A call turns proven only when the fresh wallet launches a coin." : "No open calls right now. The radar watches known devs' funding wallets every few minutes.");
+    return h("div", { class: "dr-scroll" }, h("table", { class: "dr-table" },
+      h("thead", {}, h("tr", {}, group ? h("th", {}, "Known dev") : null, h("th", {}, "Sent"), h("th", {}, "To a fresh wallet"), h("th", {}, "When"),
+        h("th", { class: "r" }, proven ? "Launched after" : "Confidence"), h("th", {}, proven ? "Coin" : "Status"))),
+      h("tbody", {}, rows.map((p) => h("tr", group ? { class: "dr-click", onclick: (e) => { if (!e.target.closest("a")) open(p.group); } } : {},
+        group ? h("td", {}, h("a", { class: "link mono", href: `#/devradar/${p.group}`, onclick: (e) => { e.preventDefault(); open(p.group); } }, short(p.group))) : null,
+        h("td", {}, `${p.eth} ETH`),
+        h("td", {}, addrLink(p.to), " ", txLink(p.id, "tx")),
+        h("td", {}, `${ago(p.at)} ago`),
+        h("td", { class: "r" }, proven ? dur((p.provenAt || 0) - p.at) : `${p.conf}%`),
+        h("td", {}, proven && p.coin ? h("a", { class: "link", href: `#/token/${p.coin}` }, short(p.coin)) : tag(p.status === "proven" ? ["Proven", "dr-good"] : p.status === "expired" ? ["Expired", "dr-mid"] : ["Watching", "dr-mid"])))))));
+  }
+
+  function boardTable(rows, empty) {
+    if (!rows.length) return h("p", { class: "dr-empty" }, empty);
+    return h("div", { class: "dr-scroll" }, h("table", { class: "dr-table" },
+      h("thead", {}, h("tr", {}, h("th", {}, "Dev"), h("th", { class: "r" }, "Score"), h("th", { class: "r" }, "Coins"), h("th", { class: "r" }, "Grad."), h("th", { class: "r" }, "Sold early"), h("th", {}, "Last launch"))),
+      h("tbody", {}, rows.map((r) => h("tr", { class: "dr-click", onclick: () => open(r.key) },
+        h("td", {}, h("span", { class: "mono" }, short(r.key)), r.wallets > 1 ? h("span", { class: "fine" }, ` · ${r.wallets} wallets`) : null),
+        h("td", { class: "r" }, h("b", {}, String(r.score))),
+        h("td", { class: "r" }, String(r.counts.total)),
+        h("td", { class: "r" }, String(r.counts.grads)),
+        h("td", { class: "r" }, String(r.counts.dumped + r.counts.sold)),
+        h("td", {}, r.lastAt ? `${ago(r.lastAt)} ago` : "–"))))));
+  }
+
+  async function overview() {
+    let d;
+    try { d = await api.get("/api/devradar"); } catch (e) { if (alive) clear(kpis, h("p", { class: "fine" }, `The radar could not be read right now: ${e.message}`)); return; }
+    if (!alive) return;
+    const A = d.accuracy || {}, I = d.indexed || {};
+    const kpi = (label, value, sub) => h("div", {}, h("small", {}, label), h("b", {}, value), h("span", {}, sub));
+    clear(kpis,
+      kpi("Launches read", (I.launches || 0).toLocaleString("en-US"), `last ${I.days || 30} days`),
+      kpi("Repeat devs", (I.repeatDevs || 0).toLocaleString("en-US"), "2 or more coins"),
+      kpi("Watching now", String(A.open || 0), "fresh wallets funded"),
+      kpi("Proven", String(A.proven || 0), "called, then launched"),
+      kpi("Hit rate", A.hitRate == null ? "–" : `${A.hitRate}%`, `${A.proven || 0} proven · ${A.expired || 0} expired`),
+      kpi("Caught", A.caught == null ? "–" : `${A.caught}%`, `of known devs' new coins (${A.unseen || 0} missed)`));
+    clear(predBox, predTable(d.predictions || []));
+    clear(provenBox, predTable(d.proven || [], { proven: true }));
+    clear(buildBox, boardTable(d.builders || [], "Still reading. Devs appear here once 2 or more of their coins are read."));
+    clear(dumpBox, boardTable(d.dumpers || [], "Still reading. Devs appear here once 2 or more of their coins are read."));
+    stamp.textContent = d.updatedAt ? `Radar last ran ${ago(d.updatedAt)} ago · this page refreshes every minute.` : "The radar is reading its first pass.";
+  }
+
+  clear(view, h("div", { class: "dk dr-page" },
+    h("header", { class: "dk-pagehead" },
+      h("p", { class: "dk-eyebrow" }, "Discover · Dev Radar"),
+      h("h1", {}, "Know the dev ", h("em", {}, "before"), " the coin."),
+      h("p", { class: "dk-sub" }, "Every Pons launch on Robinhood Chain, grouped by the wallet that funds the deployer. See what each dev did with past coins, and watch known devs fund fresh wallets: when one of those wallets launches, the call is marked proven. The hit rate is shown as it is.")),
+    h("section", { class: "panel dr-box" }, h("div", { class: "dr-form" }, input, go), h("div", { style: { marginTop: "14px" } }, cardBox)),
+    kpis,
+    h("section", { class: "panel dr-box" }, h("h3", {}, "Live calls: known devs funding fresh wallets"),
+      h("p", { class: "fine" }, "A dev with 2 or more coins sent ETH to a wallet that has never sent a transaction. Confidence grows with the dev's number of past launches. Expires after 72 hours."), predBox),
+    h("section", { class: "panel dr-box" }, h("h3", {}, "Proven: called, then launched"), provenBox),
+    h("div", { class: "dr-two" },
+      h("section", { class: "panel dr-box" }, h("h3", {}, "Builders"), h("p", { class: "fine" }, "Highest track record: coins that graduated, devs who held or burned."), buildBox),
+      h("section", { class: "panel dr-box" }, h("h3", {}, "Sold early"), h("p", { class: "fine" }, "Lowest track record: devs who sold their buy within the first hour or day."), dumpBox)),
+    h("section", { class: "panel dr-box" }, h("h3", {}, "How Dev Radar reads"),
+      h("ol", { class: "dr-how" },
+        h("li", {}, "Proven layer: every launch on the Pons factory, the wallet that sent the deployer its first ETH, and what the deployer did with its own buy in the first day. Each fact links to its transaction."),
+        h("li", {}, "Prediction layer: the radar watches the funding wallets of devs with 2 or more coins. ETH sent to a brand-new wallet is a call; it turns proven when that wallet launches, or expires after 72 hours."),
+        h("li", {}, "Exchanges, bridges and other busy wallets (over 3,000 transactions) are never treated as a person, so their customers are never grouped together."),
+        h("li", {}, "No names or personal details: only wallets and what they did on-chain.")),
+      stamp)));
+
+  overview();
+  timer = setInterval(() => { if (alive && document.visibilityState === "visible") overview(); }, 60_000);
+  const start = ctx.parts?.[0] || ctx.query?.address || "";
+  if (ADDR.test(start)) run(start);
+  return () => { alive = false; clearInterval(timer); };
+}

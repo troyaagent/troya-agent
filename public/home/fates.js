@@ -33,6 +33,7 @@
       <tr><th>Troya blocked it</th><td class="rec-win">${c(t.blocked.wentBad)} <small>right</small></td><td class="rec-miss">${c(t.blocked.stillTradable)} <small>false alarm</small></td></tr>
       </tbody></table>
       <small>Base rate: ${share(t.baseRate)} of all graded coins went bad · passed and went bad: ${share(t.passedWentBadShare)} · blocked but still tradable: ${share(t.blockedStillTradableShare)}</small>
+      <small>What the base rate is for: how often any checked launch went bad, whatever the Gate said. Passed well under it and blocked well over it means the Gate tells them apart; both close to it would mean it does not.</small>
       <small>Second column, outside the rule: down 50% or more by then: passed ${c(t.passed.down50 ?? 0)} of ${c(t.passed.graded)} (${share(t.passedDown50Share)}) · blocked ${c(t.blocked.down50 ?? 0)} of ${c(t.blocked.graded)} (${share(t.blockedDown50Share)})</small></div>`;
   }
   function csv(list) {

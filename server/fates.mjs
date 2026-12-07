@@ -247,7 +247,9 @@ export function scorecardDraft(v, now = Date.now()) {
   const telegram = [
     `<b>${head}</b>`, "",
     "Every launch Sentry checks: passed or blocked by the Gate, graded on the same clock.",
-    hzLine(T["24h"], "24 hours"), hzLine(T["7d"], "7 days"), hzLine(T["30d"], "30 days"), "",
+    hzLine(T["24h"], "24 hours"), hzLine(T["7d"], "7 days"), hzLine(T["30d"], "30 days"),
+    // Xivor, 7 Dec 2026: "add a line under the table explaining what the base rate measures; new readers will ask"
+    "What the base rate is for: how often any checked launch went bad, whatever the Gate said. Passed well under it and blocked well over it means the Gate tells them apart; both close to it would mean it does not.", "",
     ...(ex.length ? ["Two examples, from the side that flatters the Gate least:", ...ex.map((e) => `• ${e}`), ""] : []),
     `Went bad: at most 10% of the price at the check, no price any more, or it cannot be sold (rule ${v.wentBadRule?.version || "v1"}, written down ${v.wentBadRule?.setAt || "27 Nov 2026"}, before the first 7-day grade).`,
     "Every coin, the full tables and the CSV: troya.codes/record#two-fates",

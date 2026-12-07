@@ -119,7 +119,7 @@ export function sniff(buf) {
 let sharpLib;      // undefined: not tried yet · null: could not load (image uploads answer 503, names and bios still work)
 async function getSharp() {
   if (sharpLib !== undefined) return sharpLib;
-  try { sharpLib = (await import("sharp")).default; sharpLib.cache(false); }
+  try { sharpLib = (await import("sharp")).default; sharpLib.cache(false); sharpLib.concurrency(1); }   // one libvips thread: each extra thread kept its own malloc arena (7 Dec 2026, ~400 MB of native memory)
   catch (e) { console.warn("[profile] sharp could not load, image uploads are off:", e.message); sharpLib = null; }
   return sharpLib;
 }

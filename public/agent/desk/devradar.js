@@ -52,6 +52,7 @@ function css() {
 .dr-note { font-size: 12.5px; color: var(--muted); line-height: 1.55; margin: 10px 0 0; }
 .dr-how { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; color: var(--muted); line-height: 1.5; }
 .dr-empty { font-size: 13px; color: var(--muted); padding: 8px 0; }
+.dr-act { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 4px 0 12px; }
 .dr-wallets { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
 @media (max-width: 900px) { .dr-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .dr-two { grid-template-columns: 1fr; } }
 @media (max-width: 560px) { .dr-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dr-form { grid-template-columns: 1fr; } .dr-box { padding: 14px; } .dr-sc { text-align: left; display: flex; gap: 8px; align-items: baseline; } }`));
@@ -112,6 +113,9 @@ export async function mount(view, ctx = {}) {
         h("span", {}, h("b", {}, String(k.burned || 0)), " dev burned"),
         coinsRead < (k.total || 0) ? h("span", {}, `${coinsRead} of ${k.total} read so far`) : null,
         c.firstAt ? h("span", {}, `active ${when(c.firstAt).split(",")[0]} to ${when(c.lastAt).split(",")[0]}`) : null),
+      h("div", { class: "dr-act" },
+        h("a", { class: "btn sm primary", href: `https://t.me/TrojanTroya_bot?start=dev_${c.key}`, target: "_blank", rel: "noopener" }, "Follow on Telegram"),
+        h("span", { class: "fine" }, "A private note from the Troya bot when this dev funds a fresh wallet, launches, sells, burns or moves liquidity.")),
       (c.wallets || []).length > 1 ? h("div", {}, h("p", { class: "fine", style: { margin: "0 0 4px" } }, `${c.wallets.length} deployer wallets funded by this wallet:`), h("div", { class: "dr-wallets" }, c.wallets.slice(0, 24).map((w) => addrLink(w)))) : null,
       c.hubFunding?.tx ? h("p", { class: "fine" }, "This wallet's own first ETH: ", c.hubFunding.funder ? addrLink(c.hubFunding.funder) : "a contract", " · ", txLink(c.hubFunding.tx, "transaction")) : null,
       h("h3", { style: { marginTop: "14px" } }, "Every coin, newest first"),

@@ -27,12 +27,13 @@ const SERVICE_NONCE = 3000;                       // a funder past this many tra
 const PRED_TTL = 72 * 3600_000;
 const TICK = 120_000;
 const WORK_MS = 70_000;                            // time a tick may spend on funding and story reads
+const RADAR_MS = 30_000;                           // time a tick may spend watching known devs' funding wallets
 const FILE = "devradar.json";
 const lc = (s) => String(s || "").toLowerCase();
 const hex = (n) => "0x" + Number(n).toString(16);
 const short = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
-let store = null, st = null, busy = false, saving = null;
+let store = null, st = null, busy = false, saving = null, ticks = 0;
 const blank = () => ({ lastBlock: 0, fromBlock: 0, radarFrom: 0, headAt: 0, launches: {}, devs: {}, nonces: {}, stories: {}, preds: [], unpredicted: [], watch: {}, updatedAt: 0 });
 
 // the official RPC answers "Too Many Requests" when read fast: back off and try again, a little longer each time
@@ -46,11 +47,17 @@ async function rpc(method, params) {
     } catch (e) { if (i === 5) throw e; await new Promise((ok) => setTimeout(ok, (/too many/i.test(e.message) ? 4000 : 800) * (i + 1))); }
   }
 }
+// Blockscout PRO answers a burst with "rate limit" (or an empty body): wait and ask again, a little longer each time
 const bs = async (q) => {
   const key = process.env.BLOCKSCOUT_API_KEY;
   if (!key) return null;
-  const j = await fetch(`https://api.blockscout.com/4663/api?apikey=${key}&${q}`, { signal: AbortSignal.timeout(25_000) }).then((r) => r.json()).catch(() => null);
-  return Array.isArray(j?.result) ? j.result : j?.message === "No records found" ? [] : null;
+  for (let i = 0; i < 4; i++) {
+    const j = await fetch(`https://api.blockscout.com/4663/api?apikey=${key}&${q}`, { signal: AbortSignal.timeout(25_000) }).then((r) => r.json()).catch(() => null);
+    if (Array.isArray(j?.result)) return j.result;
+    if (j?.message === "No records found") return [];
+    await new Promise((ok) => setTimeout(ok, 700 * (i + 1)));
+  }
+  return null;
 };
 async function load() { st ||= { ...blank(), ...(await store.readJson(FILE, blank())) }; return st; }
 function save() { saving ||= new Promise((ok) => setTimeout(async () => { saving = null; st.updatedAt = Date.now(); await store.writeJson(FILE, st).catch(() => {}); ok(); }, 1500)); return saving; }
@@ -91,18 +98,21 @@ async function nonceOf(a) {
   st.nonces[k] = { n, at: Date.now() };
   return n;
 }
-// Blockscout first: one call answers most wallets (their first transaction is the ETH that funded them).
-// When ETH arrived inside a contract call first (a bridge or an exchange batch), fall back to the archive search.
+// Blockscout first: two calls answer most wallets. The first ETH either came in a plain transfer (the sender is the funder)
+// or inside a contract call (a bridge fill, an exchange batch, a disperse): then the contract and whoever called it are kept.
+// Anything unclear falls back to the archive search in assay.mjs.
 async function fastFund(dev) {
-  const [txs, ints] = await Promise.all([
-    bs(`module=account&action=txlist&address=${dev}&startblock=0&endblock=99999999&sort=asc&page=1&offset=3`),
-    bs(`module=account&action=txlistinternal&address=${dev}&startblock=0&endblock=99999999&sort=asc&page=1&offset=1`),
-  ]);
-  const t = txs?.[0];
-  if (!t || ints == null) return null;
-  if (ints[0] && Number(ints[0].blockNumber) <= Number(t.blockNumber)) return null;
-  if (lc(t.to) !== dev || t.isError === "1" || BigInt(t.value || "0") === 0n) return null;
-  return { block: Number(t.blockNumber), funder: lc(t.from), tx: t.hash, how: "direct" };
+  const txs = await bs(`module=account&action=txlist&address=${dev}&startblock=0&endblock=99999999&sort=asc&page=1&offset=3`);
+  const ints = txs == null ? null : await bs(`module=account&action=txlistinternal&address=${dev}&startblock=0&endblock=99999999&sort=asc&page=1&offset=5`);
+  if (txs == null || ints == null) return null;
+  const t = txs[0];
+  const i = ints.find((x) => lc(x.to) === dev && x.isError !== "1" && BigInt(x.value || "0") > 0n);
+  if (i && (!t || Number(i.blockNumber) <= Number(t.blockNumber))) {
+    const p = await rpc("eth_getTransactionByHash", [i.transactionHash]).catch(() => null);
+    return { block: Number(i.blockNumber), funder: null, via: lc(i.from), viaFrom: p?.from ? lc(p.from) : null, tx: i.transactionHash, how: "contract" };
+  }
+  if (t && lc(t.to) === dev && t.isError !== "1" && BigInt(t.value || "0") > 0n) return { block: Number(t.blockNumber), funder: lc(t.from), tx: t.hash, how: "direct" };
+  return null;
 }
 async function fundDev(dev) {
   const d = st.devs[dev] ||= {};
@@ -110,9 +120,12 @@ async function fundDev(dev) {
   const head = st.lastBlock;
   let f = await fastFund(dev).catch(() => null);
   if (!f) { const A = await import("./assay.mjs"); f = await A.fundingOf(dev, head).catch(() => null); }
+  // the person behind it: a direct sender, or whoever called the contract that paid out (a disperse or batch sender);
+  // a bridge solver, an exchange or any wallet past SERVICE_NONCE transactions is a service, never a person
+  const who = f?.how === "direct" ? f.funder : f?.how === "contract" && f.viaFrom && f.viaFrom !== dev ? f.viaFrom : null;
   let hub = null;
-  if (f?.funder && f.how === "direct") hub = (await nonceOf(f.funder).catch(() => SERVICE_NONCE + 1)) <= SERVICE_NONCE ? lc(f.funder) : null;
-  d.fund = f ? { funder: f.funder || null, via: f.via || null, how: f.how, block: f.block, tx: f.tx || null, hub } : null;
+  if (who) hub = (await nonceOf(who).catch(() => SERVICE_NONCE + 1)) <= SERVICE_NONCE ? lc(who) : null;
+  d.fund = f ? { funder: f.funder || null, via: f.via || null, viaFrom: f.viaFrom || null, how: f.how, block: f.block, tx: f.tx || null, hub } : null;
   return d.fund;
 }
 // the group a deployer belongs to: its personal funder, else itself
@@ -166,6 +179,27 @@ async function card(key, { deep = true, gmap = null } = {}) {
     coins, firstAt: Math.min(...coins.map((x) => x.at)), lastAt: Math.max(...coins.map((x) => x.at)), hubFunding: hubFund, predictions: preds };
 }
 
+/* ---------------- Telegram: followers of a dev group hear its calls (through Medon's follow list) ---------------- */
+const notes = [];
+const NOTIFY_FRESH = 30 * 60_000;   // a call found late (the first pass reads 6 hours back) is shown on the page, not sent
+const SITE = "https://troya.codes", SCAN = "https://robinhoodchain.blockscout.com";
+const groupWallets = (key) => { const g = groups().get(key); return [key, ...(g ? [...g.wallets] : [])]; };
+async function tellCall(p) {
+  const M = await import("./medon.mjs").catch(() => null);
+  if (!M?.tellFollowers) return;
+  const G = getAddress(p.group), TO = getAddress(p.to);
+  await M.tellFollowers(groupWallets(p.group), `<b>Dev Radar</b> · a dev you follow (<code>${G}</code>) just sent ${p.eth} ETH to a fresh wallet <code>${TO}</code>. The radar now watches it for a launch for 72 hours (confidence ${p.conf}%, from this dev's past launches). · <a href="${SCAN}/tx/${p.id}">tx</a>`,
+    { inline_keyboard: [[{ text: "Dev card", url: `${SITE}/agent#/devradar/${G}` }, { text: "Fresh wallet", url: `${SCAN}/address/${TO}` }]] }).catch(() => 0);
+}
+async function tellProven(p) {
+  const M = await import("./medon.mjs").catch(() => null);
+  if (!M?.tellFollowers) return;
+  const G = getAddress(p.group), C = getAddress(p.coin), TO = getAddress(p.to);
+  const h = Math.max(0, (p.provenAt - p.at) / 3600_000);
+  await M.tellFollowers(groupWallets(p.group), `<b>Dev Radar · proven</b> · the fresh wallet <code>${TO}</code> that a dev you follow (<code>${G}</code>) funded ${h < 1 ? `${Math.round(h * 60)} min` : `${h.toFixed(1)} h`} ago just launched a coin: <code>${C}</code>.`,
+    { inline_keyboard: [[{ text: "Check the coin", url: `${SITE}/check/${C}` }, { text: "Dev card", url: `${SITE}/agent#/devradar/${G}` }]] }).catch(() => 0);
+}
+
 /* ---------------- the radar: known devs funding fresh wallets ---------------- */
 function watchList() {
   const out = [];
@@ -175,27 +209,33 @@ function watchList() {
 async function radarTick() {
   const list = watchList();
   if (!list.length) return;
+  // busy deployers send hundreds of transfers: the radar spends at most RADAR_MS a tick and resumes where it stopped
+  const until = Date.now() + RADAR_MS;
   const per = 15, startAt = (st.watchCursor || 0) % list.length;
   st.watchCursor = startAt + per;
-  for (const w of list.slice(startAt, startAt + per)) {
+  outer: for (const w of list.slice(startAt, startAt + per)) {
     for (const addr of w.addrs) {
+      if (Date.now() > until) break outer;
       const since = st.watch[addr] || st.lastBlock - Math.round(6 * 3600 * BPS);
       const txs = await bs(`module=account&action=txlist&address=${addr}&startblock=${since + 1}&endblock=99999999&sort=asc&page=1&offset=200`);
       if (!txs) continue;
+      let mark = txs.length ? Number(txs[txs.length - 1].blockNumber) : st.lastBlock;
       for (const t of txs) {
+        if (Date.now() > until) { mark = Number(t.blockNumber) - 1; break; }
         if (lc(t.from) !== addr || t.isError === "1" || BigInt(t.value || "0") === 0n || !t.to) continue;
         const to = lc(t.to);
         if (st.launches[to] || st.preds.some((p) => p.to === to) || st.devs[to]?.fund) continue;
+        const n = await nonceOf(to).catch(() => 99);   // cached for a week, so a wallet paid again costs nothing
+        if (n > 3) continue;          // not a fresh wallet
         const code = await rpc("eth_getCode", [to, "latest"]).catch(() => "0x");
         if (code && code !== "0x") continue;
-        const n = await nonceOf(to).catch(() => 99);
-        if (n > 3) continue;          // not a fresh wallet
         const eth = Number(BigInt(t.value)) / 1e18;
         const conf = Math.min(88, 30 + 11 * Math.min(w.n, 5));
         st.preds.push({ id: t.hash, group: w.key, from: addr, to, eth: +eth.toFixed(5), block: Number(t.blockNumber), at: Number(t.timeStamp) * 1000, conf, status: "open" });
+        const p = st.preds[st.preds.length - 1];
+        if (Date.now() - p.at < NOTIFY_FRESH) notes.push(() => tellCall(p));
       }
-      if (txs.length) st.watch[addr] = Math.max(st.watch[addr] || 0, ...txs.map((t) => Number(t.blockNumber)));
-      else st.watch[addr] = Math.max(st.watch[addr] || 0, st.lastBlock);
+      st.watch[addr] = Math.max(st.watch[addr] || 0, mark);
     }
   }
   const now = Date.now();
@@ -205,17 +245,17 @@ async function radarTick() {
 // a new coin: a prediction it fulfils turns PROVEN; a known dev's launch nobody predicted is counted as unseen
 function onLaunch(token, l) {
   const p = st.preds.find((x) => x.status === "open" && x.to === l.dev);
-  if (p) { p.status = "proven"; p.coin = token; p.provenAt = l.at; p.closedAt = Date.now(); queueFund.add(l.dev); return; }
+  if (p) { p.status = "proven"; p.coin = token; p.provenAt = l.at; p.closedAt = Date.now(); queueFund.add(l.dev); notes.push(() => tellProven(p)); return; }
   // the backfill is history: its deployers are read repeat devs first (workQueues); only live launches queue here
   if (l.block > (st.radarFrom || 0)) { queueFund.add(l.dev); pendingCheck.add(token); }
 }
 const queueFund = new Set(), pendingCheck = new Set();
 async function workQueues() {
   // each tick spends at most WORK_MS here, so it always reaches the radar and saves (a restart keeps what was read)
-  const until = Date.now() + WORK_MS, late = () => Date.now() > until;
+  const t0 = Date.now(), until = t0 + WORK_MS, late = () => Date.now() > until, fundLate = () => Date.now() > t0 + WORK_MS / 2;
   // funding reads for new deployers, then: a known group's launch that the radar missed
   let n = 0;
-  for (const dev of queueFund) { queueFund.delete(dev); await fundDev(dev).catch(() => null); if (++n >= 12 || late()) break; }
+  for (const dev of queueFund) { queueFund.delete(dev); await fundDev(dev).catch(() => null); if (++n >= 12 || fundLate()) break; }
   for (const token of pendingCheck) {
     const l = st.launches[token];
     if (!l || st.devs[l.dev]?.fund === undefined) continue;
@@ -229,26 +269,35 @@ async function workQueues() {
   for (const l of Object.values(st.launches)) repeat.set(l.dev, (repeat.get(l.dev) || 0) + 1);
   for (const [dev, c] of [...repeat.entries()].filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1])) {
     if (st.devs[dev]?.fund !== undefined) continue;
-    if (late()) break;
+    if (fundLate()) break;
     await fundDev(dev).catch(() => null);
-    if (++n >= 40) break;
+    if (++n >= 120) break;
   }
   let m = 0;
   for (const g of [...groups().values()].filter((x) => x.coins.length >= 2).sort((a, b) => b.coins.length - a.coins.length)) {
-    for (const token of g.coins) { const s = st.stories[token]; if (s && !s.young) continue; if (late()) return; await storyOf(token); if (++m >= 30) break; }
-    if (m >= 30) break;
+    for (const token of g.coins) { const s = st.stories[token]; if (s && !s.young) continue; if (late()) return; await storyOf(token); if (++m >= 120) break; }
+    if (m >= 120) break;
   }
 }
 async function tick() {
   if (busy) return;
   busy = true;
   try {
+    const t = [Date.now()];
     await load();
-    await indexLaunches();
+    await indexLaunches(); t.push(Date.now());
     await save();
-    await workQueues();
-    await radarTick();
+    await workQueues(); t.push(Date.now());
+    await radarTick(); t.push(Date.now());
     await save();
+    for (const f of notes.splice(0, 20)) await f().catch(() => null);
+    notes.length = 0;
+    // one line every 15 ticks (about half an hour), or whenever a tick runs long
+    ticks++;
+    if (ticks % 15 === 1 || t[3] - t[0] > 150_000) {
+      const devs = Object.values(st.devs);
+      console.log(`[devradar] tick ${Math.round((t[3] - t[0]) / 1000)} s (index ${Math.round((t[1] - t[0]) / 1000)}, reads ${Math.round((t[2] - t[1]) / 1000)}, radar ${Math.round((t[3] - t[2]) / 1000)}): ${Object.keys(st.launches).length} launches, ${devs.filter((d) => d.fund !== undefined).length} funders read, ${Object.keys(st.stories).length} stories, ${st.preds.filter((p) => p.status === "open").length} open calls`);
+    }
   } catch (e) { console.warn("[devradar]", e.message); } finally { busy = false; }
 }
 

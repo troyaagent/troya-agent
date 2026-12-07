@@ -184,6 +184,16 @@ async function tick() {
   } finally { busy = false; }
 }
 
+// Dev Radar (7 Dec 2026): its calls on a dev group reach every chat that follows any wallet of that group
+export async function tellFollowers(wallets, html, markup = null) {
+  if (!st || process.env.MEDON === "0") return 0;
+  const want = new Set((wallets || []).map(lc));
+  const chats = Object.entries(st.chats).filter(([, l]) => (l || []).some((x) => want.has(lc(x.wallet)))).map(([c]) => c);
+  let n = 0;
+  for (const c of chats) if (await tgSend(c, html, markup)) n++;
+  return n;
+}
+
 function listView(chat) {
   const l = st.chats[chat] || [];
   if (!l.length) return "You don't follow any dev wallet. /dev 0x… with a coin or a wallet to start.";

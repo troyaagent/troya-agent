@@ -70,6 +70,7 @@ async function load() {
   // stories read before 7 Dec 2026 credited v3 coins (open straight in a pool) as graduated: take that credit back
   for (const [t, x] of Object.entries(st.stories)) if (st.launches[t]?.v3 && x.graduated) x.graduated = false;
   // the end-block bug (fixed 7 Dec 2026): funders it marked unknown are read again, and the radar reads its last 6 hours again
+  st.preds = st.preds.filter((p) => !(p.kind === "fresh" && p.status === "open" && p.eth < 0.002));
   if (st.fixV !== 1) {
     for (const d of Object.values(st.devs)) if (d.fund?.how === "unknown") delete d.fund;
     st.watch = {};
@@ -272,7 +273,7 @@ async function tellCall(p) {
   if (!M?.tellFollowers) return;
   const G = getAddress(p.group), TO = getAddress(p.to);
   if (p.kind === "topup") {
-    await M.tellFollowers(groupWallets(p.group), `<b>Dev Radar</b> · a dev you follow (<code>${G}</code>) just received ${p.eth} ETH from another wallet${p.idleH != null ? ` after ${p.idleH} h without a launch` : ""}. In Troya's 30-day backtest, a launch followed ${BACKTEST.within24h}% of such top-ups within 24 h (${BACKTEST.within6h}% within 6 h; ${BACKTEST.base24h}% at a random moment). Watching for 24 hours. · <a href="${SCAN}/tx/${p.id}">tx</a>`,
+    await M.tellFollowers(groupWallets(p.group), `<b>Dev Radar</b> · a dev you follow (<code>${G}</code>) just received ${p.eth} ETH from another wallet${p.idleH != null ? ` after ${p.idleH} h without a launch` : ""}. In Troya's backtest (${(st.backtest || BACKTEST).window}, updated ${(st.backtest || BACKTEST).at}), a launch followed ${(st.backtest || BACKTEST).within24h}% of such top-ups within 24 h (${(st.backtest || BACKTEST).within6h}% within 6 h; ${(st.backtest || BACKTEST).base24h}% at a random moment). Watching for 24 hours. · <a href="${SCAN}/tx/${p.id}">tx</a>`,
       { inline_keyboard: [[{ text: "Dev card", url: `${SITE}/agent#/devradar/${G}` }, { text: "Wallet", url: `${SCAN}/address/${TO}` }]] }).catch(() => 0);
     return;
   }
@@ -301,6 +302,7 @@ function watchList() {
 //     Pons devs over 30 days: 555 such top-ups, a launch followed within 6 h after 41% and within 24 h after 50%; at a random
 //     moment for the same devs, 3% and 11%. Graded within 24 hours.
 //   · fresh: a known dev's wallet sends ETH to a wallet that has never sent a transaction. Graded within 72 hours.
+const FRESH_MIN_WEI = 2n * 10n ** 15n;   // 0.002 ETH
 const TOPUP = { minWei: 5n * 10n ** 15n, idle: Math.round(12 * 3600 * BPS), ttl: 24 * 3600_000, conf: 50 };
 const BACKTEST = { at: "2026-12-07", window: "30 days", devs: 300, topups: 555, within6h: 41, within24h: 50, base6h: 3, base24h: 11,
   rule: "ETH of 0.005 or more from another wallet into a Pons dev wallet with 2+ coins, after 12 hours without a launch" };
@@ -330,14 +332,15 @@ async function radarTick() {
         const last = coins.length ? Math.max(...coins) : null;
         if (last != null && x.block - last < TOPUP.idle) continue;
         const p = { id: x.hash, kind: "topup", group: w.key, from: x.from, to: addr, eth: +(Number(BigInt(x.value)) / 1e18).toFixed(5), block: x.block, at: x.ts * 1000,
-          idleH: last != null ? +((x.block - last) / BPS / 3600).toFixed(1) : null, conf: TOPUP.conf, ttl: TOPUP.ttl, status: "open" };
+          idleH: last != null ? +((x.block - last) / BPS / 3600).toFixed(1) : null, conf: (st.backtest || BACKTEST).within24h ?? TOPUP.conf, ttl: TOPUP.ttl, status: "open" };
         st.preds.push(p);
         if (Date.now() - p.at < NOTIFY_FRESH) notes.push(() => tellCall(p));
       }
       // fresh wallets: ETH out to a wallet that has never sent a transaction
       for (const t of txs) {
         if (Date.now() > until) { mark = Number(t.blockNumber) - 1; break; }
-        if (lc(t.from) !== addr || t.isError === "1" || BigInt(t.value || "0") === 0n || !t.to) continue;
+        // dust (under FRESH_MIN_WEI) is not money for a launch: it is how spam and address-poisoning transfers look
+        if (lc(t.from) !== addr || t.isError === "1" || BigInt(t.value || "0") < FRESH_MIN_WEI || !t.to) continue;
         const to = lc(t.to);
         if (st.launches[to] || st.preds.some((p) => p.to === to) || st.devs[to]?.fund) continue;
         const n = await nonceOf(to).catch(() => 99);   // cached for a week, so a wallet paid again costs nothing
@@ -419,6 +422,54 @@ async function kindOf(dev) {
   return d.contract;
 }
 const isTool = (dev) => { const d = st.devs[lc(dev)]; return d?.contract === true && d.kindV === KIND_V; };
+// The top-up backtest, recomputed once a day in the background so the page never shows stale odds: over the launch index
+// (30 days), the 300 most active devs (launch contracts left out), every top-up by the rule above, and how often a launch
+// followed within 6 and 24 hours; then the same devs at random idle moments (every 3 hours) as the baseline.
+let btRunning = false;
+async function backtest() {
+  if (btRunning) return;
+  btRunning = true;
+  try {
+    const H = 3600 * BPS, pct = (a, b) => (b ? Math.round((100 * a) / b) : null);
+    const byDev = new Map();
+    for (const l of Object.values(st.launches)) (byDev.get(l.dev) || byDev.set(l.dev, []).get(l.dev)).push(l.block);
+    const devs = [...byDev.entries()].filter(([k, b]) => b.length >= 2 && !isTool(k)).sort((a, b) => b[1].length - a[1].length).slice(0, 300);
+    let topups = 0, h6 = 0, h24 = 0, read = 0;
+    const leads = [];
+    await pool(devs, READERS, async ([dev, blocks]) => {
+      blocks.sort((a, b) => a - b);
+      const txs = await bs(`module=account&action=txlist&address=${dev}&startblock=${st.fromBlock}&endblock=${END_BLOCK}&sort=asc&page=1&offset=1000`);
+      const ints = txs == null ? null : await bs(`module=account&action=txlistinternal&address=${dev}&startblock=${st.fromBlock}&endblock=${END_BLOCK}&sort=asc&page=1&offset=1000`);
+      if (!txs || !ints) return;
+      read++;
+      const own = new Set(txs.filter((t) => lc(t.from) === dev).map((t) => t.hash));
+      const ins = [...txs.filter((t) => lc(t.to) === dev && lc(t.from) !== dev), ...ints.filter((t) => lc(t.to) === dev && !own.has(t.transactionHash))]
+        .filter((t) => t.isError !== "1" && BigInt(t.value || "0") >= TOPUP.minWei).map((t) => Number(t.blockNumber)).sort((a, b) => a - b);
+      for (const b of ins) {
+        const prev = blocks.filter((x) => x <= b).pop();
+        if (prev != null && b - prev < TOPUP.idle) continue;
+        if (st.lastBlock - b < 24 * H) continue;   // too recent to grade
+        topups++;
+        const next = blocks.find((x) => x > b);
+        if (next != null) { const L = (next - b) / H; if (L <= 6) h6++; if (L <= 24) { h24++; leads.push(L); } }
+      }
+    }, () => false);
+    let n = 0, b6 = 0, b24 = 0;
+    for (const [, bl] of devs) for (let t = st.fromBlock; t < st.lastBlock - 24 * H; t += 3 * H) {
+      const prev = bl.filter((x) => x <= t).pop();
+      if (prev != null && t - prev < TOPUP.idle) continue;
+      n++;
+      const next = bl.find((x) => x > t);
+      if (next != null) { const L = (next - t) / H; if (L <= 6) b6++; if (L <= 24) b24++; }
+    }
+    leads.sort((a, b) => a - b);
+    if (read >= 100 && topups >= 30) st.backtest = { at: new Date().toISOString().slice(0, 10), ranAt: Date.now(), window: `${BACKFILL_DAYS} days`, devs: read, topups,
+      within6h: pct(h6, topups), within24h: pct(h24, topups), base6h: pct(b6, n), base24h: pct(b24, n), medianLeadH: leads.length ? +leads[Math.floor(leads.length / 2)].toFixed(1) : null, rule: BACKTEST.rule };
+    else st.backtestTry = Date.now();
+    console.log(`[devradar] backtest: ${read} devs read, ${topups} top-ups, launch within 6 h ${pct(h6, topups)}%, 24 h ${pct(h24, topups)}%; random ${pct(b6, n)}% / ${pct(b24, n)}%`);
+    await save();
+  } catch (e) { console.warn("[devradar] backtest", e.message); st.backtestTry = Date.now(); } finally { btRunning = false; }
+}
 // run fn over items, `k` at a time, until the list ends or stop() says time is up
 const READERS = 3;
 async function pool(items, k, fn, stop) {
@@ -438,6 +489,9 @@ async function tick() {
     await save();
     for (const f of notes.splice(0, 20)) await f().catch(() => null);
     notes.length = 0;
+    // once a day (and not again within 6 hours of a run that read too little), off the tick's clock
+    const lastBt = Math.max(st.backtest?.ranAt || 0, st.backtestTry || 0);
+    if (Date.now() - (st.backtest?.ranAt || 0) > 24 * 3600_000 && Date.now() - lastBt > 6 * 3600_000 && Object.keys(st.stories).length > 2000) backtest();
     // one line every 15 ticks (about half an hour), or whenever a tick runs long
     ticks++;
     if (ticks % 15 === 1 || t[3] - t[0] > 150_000) {
@@ -469,7 +523,7 @@ export async function register(r, ctx) {
     const byScore = cards.filter((c) => c.counts.read >= 2);
     return {
       updatedAt: st.updatedAt, indexed: { launches: Object.keys(st.launches).length, devs: Object.keys(st.devs).length, repeatDevs: gs.length, fromBlock: st.fromBlock, lastBlock: st.lastBlock, days: BACKFILL_DAYS },
-      accuracy: accuracy(), backtest: BACKTEST,
+      accuracy: accuracy(), backtest: st.backtest || BACKTEST,
       predictions: st.preds.filter((p) => p.status === "open").slice(-40).reverse().map(pubPred),
       proven: st.preds.filter((p) => p.status === "proven").slice(-20).reverse().map(pubPred),
       expired: st.preds.filter((p) => p.status === "expired").slice(-10).reverse().map(pubPred),
@@ -502,4 +556,4 @@ export async function register(r, ctx) {
   setInterval(() => tick(), TICK).unref?.();
 }
 const slim = (c) => ({ key: c.key, label: c.label, score: c.score, counts: c.counts, wallets: c.wallets.length, lastAt: c.lastAt, top: c.coins.slice(0, 3).map((x) => ({ token: x.token, symbol: x.symbol, status: x.status, graduated: x.graduated })) });
-export const _test = { load, groups, card, accuracy, fastStory, radarTick, setStore: (s) => { store = s; }, state: () => st };
+export const _test = { load, groups, card, accuracy, fastStory, radarTick, backtest, setStore: (s) => { store = s; }, state: () => st };

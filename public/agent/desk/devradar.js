@@ -196,7 +196,7 @@ export async function mount(view, ctx = {}) {
       kpi("Hit rate", A.hitRate == null ? "–" : `${A.hitRate}%`, `top-up ${A.topup?.hitRate ?? "–"}% · fresh ${A.fresh?.hitRate ?? "–"}% · ${A.proven || 0} proven, ${A.expired || 0} expired`),
       kpi("Caught", A.caught == null ? "–" : `${A.caught}%`, `of known devs' new coins (${A.unseen || 0} missed)`));
     const B = d.backtest;
-    if (B) clear(btBox, h("b", {}, `Backtest (${B.window} to ${B.at}, the ${B.devs} most active devs): `), `after ${B.topups} top-ups like this, a launch followed within 6 h ${B.within6h}% of the time and within 24 h ${B.within24h}%. At a random moment the same devs launched within 6 h ${B.base6h}% and within 24 h ${B.base24h}% of the time. Past patterns, not a promise.`);
+    if (B) clear(btBox, h("b", {}, `Backtest (${B.window} to ${B.at}, the ${B.devs} most active devs): `), `after ${B.topups} top-ups like this, a launch followed within 6 h ${B.within6h}% of the time and within 24 h ${B.within24h}%${B.medianLeadH != null ? ` (median ${B.medianLeadH} h after the top-up)` : ""}. At a random moment the same devs launched within 6 h ${B.base6h}% and within 24 h ${B.base24h}% of the time. Recomputed daily from the chain. Past patterns, not a promise.`);
     clear(predBox, predTable(d.predictions || []));
     clear(provenBox, predTable(d.proven || [], { proven: true }));
     clear(buildBox, boardTable(d.builders || [], "No dev has earned Builder yet in this window: it takes a track record of 70 or more and at least one coin that graduated or still trades at $10K or more."));

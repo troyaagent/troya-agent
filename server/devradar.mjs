@@ -294,7 +294,7 @@ async function tellProven(p) {
 function watchList() {
   const out = [];
   for (const [k, g] of groups()) if (g.coins.length >= 2 && ![...g.wallets].every(isTool)) out.push({ key: k, n: g.coins.length, last: Math.max(...g.coins.map((t) => st.launches[t].block)), addrs: [k, ...[...g.wallets].filter((w) => w !== k)].slice(0, 2) });
-  return out.sort((a, b) => b.last - a.last).slice(0, Number(process.env.DEVRADAR_WATCH) || 120);
+  return out.sort((a, b) => b.last - a.last).slice(0, Number(process.env.DEVRADAR_WATCH) || 300);
 }
 // Two kinds of call, each graded on its own:
 //   · topup: a known dev's wallet receives ETH from another wallet (a transfer, a bridge fill, an exchange withdrawal; not
@@ -311,9 +311,12 @@ async function radarTick() {
   if (!list.length) return;
   // busy deployers send hundreds of transfers: the radar spends at most RADAR_MS a tick and resumes where it stopped
   const until = Date.now() + RADAR_MS;
-  const per = 15, startAt = (st.watchCursor || 0) % list.length;
-  st.watchCursor = startAt + per;
-  outer: for (const w of list.slice(startAt, startAt + per)) {
+  // as many groups as fit in RADAR_MS (at most 40 a tick), resuming at the cursor and wrapping round the list
+  const startAt = (st.watchCursor || 0) % list.length;
+  const turn = [...list.slice(startAt), ...list.slice(0, startAt)].slice(0, Math.min(40, list.length));
+  let done = 0;
+  outer: for (const w of turn) {
+    done++;
     for (const addr of w.addrs) {
       if (Date.now() > until) break outer;
       const since = st.watch[addr] || st.lastBlock - Math.round(6 * 3600 * BPS);
@@ -356,6 +359,7 @@ async function radarTick() {
       st.watch[addr] = Math.max(st.watch[addr] || 0, mark);
     }
   }
+  st.watchCursor = startAt + Math.max(1, done - 1);   // the group the time ran out on is read again first next tick
   const now = Date.now();
   for (const p of st.preds) if (p.status === "open" && now - p.at > (p.ttl || PRED_TTL)) { p.status = "expired"; p.closedAt = now; }
   if (st.preds.length > 3000) st.preds = st.preds.slice(-3000);

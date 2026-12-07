@@ -610,6 +610,7 @@ function personAnswered(qk, username, since) {
     return Array.isArray(rows) && rows.some((r) => r && r.at > since && String(r.to || "").replace(/^@/, "").toLowerCase() === u);
   } catch { return false; }
 }
+const ACK = /^(?:ok(?:ay|ey|e)?|k{1,2}|alright|all right|got it|gotcha|noted|understood|roger|cool|nice|great|perfect|thanks?(?: you| bro| man| mate| sir| team)?|thank u|thx|tq|ty|tysm|siap|sip|oke(?:y)?|mantap|makasih|terima kasih|[\u{1F44D}\u{1F44C}\u{1F64F}\u{2705}\u{1F525}\u{2764}\u{FE0F}\u{1F600}-\u{1F64F}\s]+)[\s.!]*$/iu;
 function wantsAnswer(m, me) {
   // the dev writes as the anonymous group admin: his reply to a member counts as a person answering them
   if (m.reply_to_message?.from?.id && (m.from?.username === "GroupAnonymousBot" || (m.sender_chat && m.sender_chat.id === m.chat.id))) devReplied.set(`${m.chat.id}:${m.reply_to_message.from.id}`, Date.now());
@@ -650,6 +651,9 @@ function wantsAnswer(m, me) {
     }
     return false;
   }
+  // a bare "okay", "thanks", "got it" or 👍 sent back to the bot closes the exchange: answering it again made a loop
+  // (7 Dec 2026: a new member replied "Okay" to each bot line and the bot answered every one)
+  if (!mention && me?.id && m.reply_to_message?.from?.id === me.id && ACK.test(text)) return false;
   if (mention || (me?.id && m.reply_to_message?.from?.id === me.id)) return true;
   // a reply to another member is their conversation; a reply to one's own message (a question under one's own screenshot,
   // 1 Dec 2026) is still a question to the group

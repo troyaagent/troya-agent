@@ -193,7 +193,7 @@ export async function mount(view, ctx = {}) {
       kpi("Repeat devs", (I.repeatDevs || 0).toLocaleString("en-US"), "2 or more coins"),
       kpi("Watching now", String(A.open || 0), `open calls · top-up ${A.topup?.open ?? 0} · fresh ${A.fresh?.open ?? 0}`),
       kpi("Proven", String(A.proven || 0), "called, then launched"),
-      kpi("Hit rate", A.hitRate == null ? "–" : `${A.hitRate}%`, `top-up ${A.topup?.hitRate ?? "–"}% · fresh ${A.fresh?.hitRate ?? "–"}% · ${A.proven || 0} proven, ${A.expired || 0} expired`),
+      kpi("Hit rate", A.hitRate == null ? "–" : `${A.hitRate}%`, `top-up ${A.topup?.hitRate ?? "–"}% · fresh ${A.fresh?.hitRate ?? "–"}% · ${A.proven || 0} proven, ${A.expired || 0} expired${A.late ? `, ${A.late} seen too late` : ""}`),
       kpi("Caught", A.caught == null ? "–" : `${A.caught}%`, `of known devs' first coin after 12 h quiet (${A.unseen || 0} missed)`));
     const B = d.backtest;
     if (B) clear(btBox, h("b", {}, `Backtest (${B.window} to ${B.at}, the ${B.devs} most active devs): `), `after ${B.topups} top-ups like this, a launch followed within 6 h ${B.within6h}% of the time and within 24 h ${B.within24h}%${B.medianLeadH != null ? ` (median ${B.medianLeadH} h after the top-up)` : ""}. At a random moment the same devs launched within 6 h ${B.base6h}% and within 24 h ${B.base24h}% of the time. Recomputed daily from the chain. Past patterns, not a promise.`);

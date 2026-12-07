@@ -74,6 +74,31 @@ async function load() {
   // misses recorded before 7 Dec 2026 05:30 UTC: a miss that fulfilled an open call is proven; a mid-burst coin is no miss
   // the backtest before 7 Dec 2026 06:00 UTC could count a dev's own swap proceeds as a top-up: run it again
   if (st.btV !== 2) { delete st.backtest; delete st.backtestTry; st.btV = 2; }
+  // open top-up calls the radar read only after their launch: "late", and the launch stays a miss. The 11:27 UTC deploy on
+  // 7 Dec 2026 counted four such calls as proven; they are moved to late here and their launches go back to the misses.
+  if (st.lateV !== 1) {
+    const cut = Date.parse("2026-12-07T11:25:00Z");
+    for (const p of st.preds.filter((x) => x.kind === "topup" && x.status === "proven" && !x.seenAt && (x.closedAt || 0) >= cut)) {
+      p.status = "late";
+      const l = st.launches[p.coin];
+      if (l && !st.unpredicted.some((u) => u.coin === p.coin)) st.unpredicted.push({ coin: p.coin, group: p.group, dev: l.dev, at: l.at });
+    }
+    st.lateV = 1;
+  }
+  // a call proven by a re-grade long after its launch (more than 30 minutes) with no record of when the radar first saw it
+  // cannot show it was seen in time: late, and its launch counts as a miss
+  if (st.lateV !== 2) {
+    for (const p of st.preds.filter((x) => x.status === "proven" && !x.seenAt && (x.closedAt || 0) - (x.provenAt || 0) > 30 * 60_000)) {
+      p.status = "late";
+      const l = st.launches[p.coin];
+      if (l && !st.unpredicted.some((u) => u.coin === p.coin)) st.unpredicted.push({ coin: p.coin, group: p.group, dev: l.dev, at: l.at });
+    }
+    st.lateV = 2;
+  }
+  for (const p of st.preds.filter((x) => x.kind === "topup" && x.status === "open")) {
+    const done = (groups().get(p.group)?.coins || []).map((t) => [t, st.launches[t]]).filter(([, l]) => l.block >= p.block && l.at - p.at <= (p.ttl || PRED_TTL)).sort((a, b) => a[1].block - b[1].block)[0];
+    if (done) { p.status = "late"; p.coin = done[0]; p.provenAt = done[1].at; p.closedAt = Date.now(); }
+  }
   if (st.missV !== 1) {
     const keep = [];
     for (const u of st.unpredicted) {
@@ -374,8 +399,14 @@ async function radarTick() {
         if (last != null && x.block - last < TOPUP.idle) continue;
         if (x.internal) { const pf = await parentFrom(x.hash); if (!pf || pf === addr) continue; }
         const p = { id: x.hash, kind: "topup", group: w.key, from: x.from, to: addr, eth: +(Number(BigInt(x.value)) / 1e18).toFixed(5), block: x.block, at: x.ts * 1000,
-          idleH: last != null ? +((x.block - last) / BPS / 3600).toFixed(1) : null, conf: (st.backtest || BACKTEST).within24h ?? TOPUP.conf, ttl: TOPUP.ttl, status: "open", ok: 1 };
+          idleH: last != null ? +((x.block - last) / BPS / 3600).toFixed(1) : null, conf: (st.backtest || BACKTEST).within24h ?? TOPUP.conf, ttl: TOPUP.ttl, status: "open", ok: 1, seenAt: Date.now() };
         st.preds.push(p);
+        // the radar can read a top-up after the launch it led to was already indexed (it reads each dev every few
+        // minutes): grade it at once against that launch, and take the launch off the misses
+        // seen only after that launch: the signal was right but nobody was warned in time, so it is "late" (neither
+        // proven nor expired) and the launch stays a miss
+        const done = (groups().get(w.key)?.coins || []).map((t) => [t, st.launches[t]]).filter(([, l]) => l.block >= p.block && l.at - p.at <= p.ttl).sort((a, b) => a[1].block - b[1].block)[0];
+        if (done) { p.status = "late"; p.coin = done[0]; p.provenAt = done[1].at; p.closedAt = Date.now(); continue; }
         if (Date.now() - p.at < NOTIFY_FRESH) notes.push(() => tellCall(p));
       }
       // fresh wallets: ETH out to a wallet that has never sent a transaction
@@ -391,7 +422,7 @@ async function radarTick() {
         if (code && code !== "0x") continue;
         const eth = Number(BigInt(t.value)) / 1e18;
         const conf = Math.min(88, 30 + 11 * Math.min(w.n, 5));
-        const p = { id: t.hash, kind: "fresh", group: w.key, from: addr, to, eth: +eth.toFixed(5), block: Number(t.blockNumber), at: Number(t.timeStamp) * 1000, conf, ttl: PRED_TTL, status: "open" };
+        const p = { id: t.hash, kind: "fresh", group: w.key, from: addr, to, eth: +eth.toFixed(5), block: Number(t.blockNumber), at: Number(t.timeStamp) * 1000, conf, ttl: PRED_TTL, status: "open", seenAt: Date.now() };
         st.preds.push(p);
         if (Date.now() - p.at < NOTIFY_FRESH) notes.push(() => tellCall(p));
       }
@@ -406,7 +437,13 @@ async function radarTick() {
 // a new coin: a prediction it fulfils turns PROVEN; a known dev's launch nobody predicted is counted as unseen
 // an open call this launch fulfils: the wallet the call named launched, or (a top-up) any wallet of the same dev group
 const fulfils = (token, l) => st.preds.find((x) => x.status === "open" && l.block >= x.block && l.at - x.at <= (x.ttl || PRED_TTL) && (x.to === l.dev || (x.kind === "topup" && x.group === groupOf(l.dev))));
-function prove(p, token, l) { p.status = "proven"; p.coin = token; p.provenAt = l.at; p.closedAt = Date.now(); notes.push(() => tellProven(p)); }
+// proven only when the radar had the call before the launch happened on chain; a call it read after (the index runs every
+// two minutes) is late: the right signal, but nobody was warned in time
+function prove(p, token, l) {
+  p.coin = token; p.provenAt = l.at; p.closedAt = Date.now();
+  if (p.seenAt && p.seenAt > l.at) { p.status = "late"; return; }
+  p.status = "proven"; notes.push(() => tellProven(p));
+}
 // a launch counts as missed only when it opens a burst: the group's first coin after 12 quiet hours (what the top-up call
 // is for); the 2nd and 3rd coin of the same burst minutes later are not separate misses
 function opensBurst(token, l, k) {
@@ -415,7 +452,7 @@ function opensBurst(token, l, k) {
 }
 function onLaunch(token, l) {
   const p = fulfils(token, l);
-  if (p) { prove(p, token, l); queueFund.add(l.dev); return; }
+  if (p) { prove(p, token, l); queueFund.add(l.dev); if (p.status === "proven") return; }
   // the backfill is history: its deployers are read repeat devs first (workQueues); only live launches queue here
   if (l.block > (st.radarFrom || 0)) { queueFund.add(l.dev); pendingCheck.add(token); }
 }
@@ -432,7 +469,7 @@ async function workQueues() {
     pendingCheck.delete(token);
     // now that the new wallet's funder is known, its group may have an open call the launch fulfils
     const p = fulfils(token, l);
-    if (p) { prove(p, token, l); continue; }
+    if (p) { prove(p, token, l); if (p.status === "proven") continue; }
     const k = groupOf(l.dev), g = groups().get(k);
     if (l.block > (st.radarFrom || 0) && g && g.coins.length >= 2 && k !== l.dev && opensBurst(token, l, k)) st.unpredicted.push({ coin: token, group: k, dev: l.dev, at: l.at });
   }
@@ -566,7 +603,8 @@ async function tick() {
 function accuracy() {
   const one = (ps) => {
     const proven = ps.filter((p) => p.status === "proven").length, expired = ps.filter((p) => p.status === "expired").length, open = ps.filter((p) => p.status === "open").length;
-    return { proven, expired, open, hitRate: proven + expired ? Math.round((100 * proven) / (proven + expired)) : null };
+    const late = ps.filter((p) => p.status === "late").length;   // right signal, read after the launch: in neither rate
+    return { proven, expired, open, late, hitRate: proven + expired ? Math.round((100 * proven) / (proven + expired)) : null };
   };
   const all = one(st.preds), unseen = st.unpredicted.length;
   return { ...all, unseen, caught: all.proven + unseen ? Math.round((100 * all.proven) / (all.proven + unseen)) : null,

@@ -71,6 +71,19 @@ async function load() {
   for (const [t, x] of Object.entries(st.stories)) if (st.launches[t]?.v3 && x.graduated) x.graduated = false;
   // the end-block bug (fixed 7 Dec 2026): funders it marked unknown are read again, and the radar reads its last 6 hours again
   st.preds = st.preds.filter((p) => !(p.kind === "fresh" && p.status === "open" && p.eth < 0.002));
+  // misses recorded before 7 Dec 2026 05:30 UTC: a miss that fulfilled an open call is proven; a mid-burst coin is no miss
+  if (st.missV !== 1) {
+    const keep = [];
+    for (const u of st.unpredicted) {
+      const l = st.launches[u.coin];
+      if (!l) continue;
+      const p = fulfils(u.coin, l);
+      if (p) { p.status = "proven"; p.coin = u.coin; p.provenAt = l.at; p.closedAt = Date.now(); continue; }
+      if (opensBurst(u.coin, l, u.group)) keep.push(u);
+    }
+    st.unpredicted = keep;
+    st.missV = 1;
+  }
   if (st.fixV !== 1) {
     for (const d of Object.values(st.devs)) if (d.fund?.how === "unknown") delete d.fund;
     st.watch = {};
@@ -365,9 +378,18 @@ async function radarTick() {
   if (st.preds.length > 3000) st.preds = st.preds.slice(-3000);
 }
 // a new coin: a prediction it fulfils turns PROVEN; a known dev's launch nobody predicted is counted as unseen
+// an open call this launch fulfils: the wallet the call named launched, or (a top-up) any wallet of the same dev group
+const fulfils = (token, l) => st.preds.find((x) => x.status === "open" && l.block >= x.block && l.at - x.at <= (x.ttl || PRED_TTL) && (x.to === l.dev || (x.kind === "topup" && x.group === groupOf(l.dev))));
+function prove(p, token, l) { p.status = "proven"; p.coin = token; p.provenAt = l.at; p.closedAt = Date.now(); notes.push(() => tellProven(p)); }
+// a launch counts as missed only when it opens a burst: the group's first coin after 12 quiet hours (what the top-up call
+// is for); the 2nd and 3rd coin of the same burst minutes later are not separate misses
+function opensBurst(token, l, k) {
+  const before = (groups().get(k)?.coins || []).filter((t) => t !== token).map((t) => st.launches[t].block).filter((b) => b < l.block);
+  return !before.length || l.block - Math.max(...before) >= TOPUP.idle;
+}
 function onLaunch(token, l) {
-  const p = st.preds.find((x) => x.status === "open" && l.block >= x.block && (x.to === l.dev || (x.kind === "topup" && x.group === groupOf(l.dev))));
-  if (p) { p.status = "proven"; p.coin = token; p.provenAt = l.at; p.closedAt = Date.now(); queueFund.add(l.dev); notes.push(() => tellProven(p)); return; }
+  const p = fulfils(token, l);
+  if (p) { prove(p, token, l); queueFund.add(l.dev); return; }
   // the backfill is history: its deployers are read repeat devs first (workQueues); only live launches queue here
   if (l.block > (st.radarFrom || 0)) { queueFund.add(l.dev); pendingCheck.add(token); }
 }
@@ -382,8 +404,11 @@ async function workQueues() {
     const l = st.launches[token];
     if (!l || st.devs[l.dev]?.fund === undefined) continue;
     pendingCheck.delete(token);
+    // now that the new wallet's funder is known, its group may have an open call the launch fulfils
+    const p = fulfils(token, l);
+    if (p) { prove(p, token, l); continue; }
     const k = groupOf(l.dev), g = groups().get(k);
-    if (l.block > (st.radarFrom || 0) && g && g.coins.length >= 2 && k !== l.dev) st.unpredicted.push({ coin: token, group: k, dev: l.dev, at: l.at });
+    if (l.block > (st.radarFrom || 0) && g && g.coins.length >= 2 && k !== l.dev && opensBurst(token, l, k)) st.unpredicted.push({ coin: token, group: k, dev: l.dev, at: l.at });
   }
   if (st.unpredicted.length > 2000) st.unpredicted = st.unpredicted.slice(-2000);
   // repeat deployers first, so the report cards fill in where they matter

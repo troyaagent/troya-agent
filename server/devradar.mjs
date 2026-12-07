@@ -393,9 +393,9 @@ async function radarTick(tickStart = Date.now()) {
   // the cursor and wrapping round the list, so every repeat dev is read every few minutes
   const until = Date.now() + Math.max(RADAR_MS, Math.min(90_000, 100_000 - (Date.now() - tickStart)));
   const startAt = (st.watchCursor || 0) % list.length;
-  const turn = [...list.slice(startAt), ...list.slice(0, startAt)].slice(0, Math.min(300, list.length));
+  const turn = [...list.slice(startAt), ...list.slice(0, startAt)].slice(0, Math.min(500, list.length));
   let done = 0;
-  await pool(turn, READERS, async (w) => { await scanGroup(w, until).catch(() => null); done++; }, () => Date.now() > until);
+  await pool(turn, RADAR_READERS, async (w) => { await scanGroup(w, until).catch(() => null); done++; }, () => Date.now() > until);
   st.watchCursor = startAt + done;
   const now = Date.now();
   for (const p of st.preds) if (p.status === "open" && now - p.at > (p.ttl || PRED_TTL)) { p.status = "expired"; p.closedAt = now; }
@@ -593,6 +593,9 @@ async function backtest() {
 }
 // run fn over items, `k` at a time, until the list ends or stop() says time is up
 const READERS = 3;
+// the radar reads five groups at a time: a dev that funds a new wallet and launches ten minutes later is only caught if every
+// group comes round in a few minutes (7 Dec 2026: a 6-8 minute turn missed exactly that)
+const RADAR_READERS = Number(process.env.DEVRADAR_READERS) || 5;
 async function pool(items, k, fn, stop) {
   let i = 0;
   await Promise.all(Array.from({ length: k }, async () => { while (i < items.length && !stop()) await fn(items[i++]); }));

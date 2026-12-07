@@ -334,7 +334,8 @@ async function tellProven(p) {
 function watchList() {
   const out = [];
   for (const [k, g] of groups()) if (g.coins.length >= 2 && ![...g.wallets].every(isTool)) out.push({ key: k, n: g.coins.length, last: Math.max(...g.coins.map((t) => st.launches[t].block)), addrs: [k, ...[...g.wallets].filter((w) => w !== k)].slice(0, 2) });
-  return out.sort((a, b) => b.last - a.last).slice(0, Number(process.env.DEVRADAR_WATCH) || 300);
+  // every repeat dev (a quiet dev is exactly who a top-up call is about), the most active first
+  return out.sort((a, b) => b.n - a.n || b.last - a.last).slice(0, Number(process.env.DEVRADAR_WATCH) || 1500);
 }
 // who sent a transaction (Blockscout, cached): ETH that reached a dev inside a contract call it sent itself (a swap's
 // proceeds, a fee claim) is its own money coming back, not a top-up, even when the dev's own list was cut at a page
@@ -368,20 +369,25 @@ async function recheckTopups() {
   }
   if (todo.length) st.preds = st.preds.filter((p) => !p.void);
 }
-async function radarTick() {
+async function radarTick(tickStart = Date.now()) {
   await recheckTopups().catch(() => null);
   const list = watchList();
   if (!list.length) return;
-  // busy deployers send hundreds of transfers: the radar spends at most RADAR_MS a tick and resumes where it stopped
-  const until = Date.now() + RADAR_MS;
-  // as many groups as fit in RADAR_MS (at most 40 a tick), resuming at the cursor and wrapping round the list
+  // the radar gets what the tick has left (at least RADAR_MS, at most 90 s) and reads three groups at a time, resuming at
+  // the cursor and wrapping round the list, so every repeat dev is read every few minutes
+  const until = Date.now() + Math.max(RADAR_MS, Math.min(90_000, 100_000 - (Date.now() - tickStart)));
   const startAt = (st.watchCursor || 0) % list.length;
-  const turn = [...list.slice(startAt), ...list.slice(0, startAt)].slice(0, Math.min(40, list.length));
+  const turn = [...list.slice(startAt), ...list.slice(0, startAt)].slice(0, Math.min(300, list.length));
   let done = 0;
-  outer: for (const w of turn) {
-    done++;
+  await pool(turn, READERS, async (w) => { await scanGroup(w, until).catch(() => null); done++; }, () => Date.now() > until);
+  st.watchCursor = startAt + done;
+  const now = Date.now();
+  for (const p of st.preds) if (p.status === "open" && now - p.at > (p.ttl || PRED_TTL)) { p.status = "expired"; p.closedAt = now; }
+  if (st.preds.length > 3000) st.preds = st.preds.slice(-3000);
+}
+async function scanGroup(w, until) {
     for (const addr of w.addrs) {
-      if (Date.now() > until) break outer;
+      if (Date.now() > until) return;
       const since = st.watch[addr] || st.lastBlock - Math.round(6 * 3600 * BPS);
       const txs = await bs(`module=account&action=txlist&address=${addr}&startblock=${since + 1}&endblock=${END_BLOCK}&sort=asc&page=1&offset=200`);
       const ints = txs == null ? null : await bs(`module=account&action=txlistinternal&address=${addr}&startblock=${since + 1}&endblock=${END_BLOCK}&sort=asc&page=1&offset=200`);
@@ -428,11 +434,6 @@ async function radarTick() {
       }
       st.watch[addr] = Math.max(st.watch[addr] || 0, mark);
     }
-  }
-  st.watchCursor = startAt + Math.max(1, done - 1);   // the group the time ran out on is read again first next tick
-  const now = Date.now();
-  for (const p of st.preds) if (p.status === "open" && now - p.at > (p.ttl || PRED_TTL)) { p.status = "expired"; p.closedAt = now; }
-  if (st.preds.length > 3000) st.preds = st.preds.slice(-3000);
 }
 // a new coin: a prediction it fulfils turns PROVEN; a known dev's launch nobody predicted is counted as unseen
 // an open call this launch fulfils: the wallet the call named launched, or (a top-up) any wallet of the same dev group
@@ -583,7 +584,7 @@ async function tick() {
     await indexLaunches(); t.push(Date.now());
     await save();
     await workQueues(); t.push(Date.now());
-    await radarTick(); t.push(Date.now());
+    await radarTick(t[0]); t.push(Date.now());
     await save();
     for (const f of notes.splice(0, 20)) await f().catch(() => null);
     notes.length = 0;

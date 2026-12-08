@@ -372,7 +372,8 @@ async function parentFrom(hash) {
 //     moment for the same devs, 3% and 11%. Graded within 24 hours.
 //   · fresh: a known dev's wallet sends ETH to a wallet that has never sent a transaction. Graded within 72 hours.
 const FRESH_MIN_WEI = 2n * 10n ** 15n;   // 0.002 ETH
-const LIVE_MS = 30 * 60_000;   // a call read more than this after its top-up, once the launch has happened, was not a live watch
+const LIVE_MS = 30 * 60_000;
+const TOPUP_STALE_MS = 2 * 3600_000;   // a top-up read later than this makes no call   // a call read more than this after its top-up, once the launch has happened, was not a live watch
 const TOPUP = { minWei: 5n * 10n ** 15n, idle: Math.round(12 * 3600 * BPS), ttl: 24 * 3600_000, conf: 50 };
 const BACKTEST = { at: "2026-12-07", window: "30 days", devs: 300, topups: 555, within6h: 41, within24h: 50, base6h: 3, base24h: 11,
   rule: "ETH of 0.005 or more from another wallet into a Pons dev wallet with 2+ coins, after 12 hours without a launch" };
@@ -430,6 +431,9 @@ async function scanGroup(w, until) {
         // expired) and the launch stays a miss
         const done = (groups().get(w.key)?.coins || []).map((t) => [t, st.launches[t]]).filter(([, l]) => l.block >= p.block && l.at - p.at <= p.ttl).sort((a, b) => a[1].block - b[1].block)[0];
         if (done && (firstRead || Date.now() - p.at > LIVE_MS)) continue;              // not a live watch: no call
+        // read more than TOPUP_STALE_MS after it happened and still no launch: the best window has passed (median launch
+        // ~1.4 h after the top-up), so it is not a fair call either way (8 Dec 2026: 9 of 10 graded top-ups were read late)
+        if (!done && Date.now() - p.at > TOPUP_STALE_MS) continue;
         if (done && st.preds.some((q) => q.group === w.key && q.coin === done[0])) continue;   // one call per launch
         st.preds.push(p);
         if (done) { p.status = "late"; p.coin = done[0]; p.provenAt = done[1].at; p.closedAt = Date.now(); continue; }

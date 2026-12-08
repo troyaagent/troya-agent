@@ -211,5 +211,11 @@ for (const s of [
 for (const s of ["will the vault create recurring revenue?", "is the team going to redeploy the contract?", "when relaunch of the site?", "I bought, here is my transaction hash 0xabc", "send me the link to the vault please"])
   ok(mod.score(s) < 2, `ordinary line left alone: "${s}"`);
 
+// 8 Dec 2026: "Oli🍑" joined with a hookup ad as the bio; such a bio is banned at join
+for (const b of ["I am down for hookup, I am available now and ready to have some fun💦?", "Horny and bored, check my link", "🔞 new pics daily", "my OnlyFans in bio", "Sugar daddy wanted", "sexting anytime"])
+  ok(mod.adultBio(b), `adult bio caught: "${b.slice(0, 40)}"`);
+for (const b of ["Crypto since 2017. Builder on Robinhood Chain.", "Essex, UK. DeFi and long walks", "hooked on charts", "Sextant collector and sailor", "dad, dev, degen", "", null])
+  ok(!mod.adultBio(b), `ordinary bio left alone: "${String(b).slice(0, 40)}"`);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

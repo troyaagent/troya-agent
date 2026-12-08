@@ -1148,6 +1148,14 @@ export async function guardJoin (m, tg, me) {
       console.log(`[mod] ban ${u.id} at join (name ${tm.posesAsProject(u) ? 'poses as Troya' : 'is only a team title'}) ${r?.ok ? 'ok' : r?.description || 'failed'}`)
       continue
     }
+    // a sex / hookup ad in the bio: a spam account that DMs members, banned before the check
+    const bio = (await tg('getChat', { chat_id: u.id }).catch(() => null))?.result?.bio
+    if (bio && tm.adultBio(bio)) {
+      const r = await tg('banChatMember', { chat_id: chat, user_id: u.id, revoke_messages: true })
+      await tg('deleteMessage', { chat_id: chat, message_id: m.message_id }).catch(() => {})
+      console.log(`[mod] ban ${u.id} at join (adult ad in bio) ${r?.ok ? 'ok' : r?.description || 'failed'}`)
+      continue
+    }
     await tg('restrictChatMember', { chat_id: chat, user_id: u.id, permissions: LOCK, use_independent_chat_permissions: true })
     const c = challenge(), key = `${chat}:${u.id}`, name = esc((u.first_name || u.username || 'there').slice(0, 32))
     const r = await tg('sendMessage', { chat_id: chat, parse_mode: 'HTML', reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true }, reply_markup: keyboard(key, c.opts),

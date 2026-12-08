@@ -84,6 +84,11 @@ export function posesAsProject(u) {
     || /^troya(?:team|support|official|admin|dev|mod|bot|news|updates?|announcements?|help|helpdesk|care|ai)?$/.test(n)
     || /troyaagent|trojantroya|troyasentry|troya(?:support|admin|official|team|help|dev|mod)/.test(h);
 }
+// a sex / hookup ad in the bio (8 Dec 2026: "Oli🍑", bio "I am down for hookup, I am available now and ready to have some fun💦")
+const ADULT = /\b(?:hook\s*-?\s*ups?|horny|nudes?|nsfw|onlyfans|only\s+fans|sexting|sexy\s+(?:pics?|videos?|chat)|escorts?|sugar\s*(?:daddy|baby|mommy))\b|\bsex\b|🔞|💦/i;
+export function adultBio(bio) {
+  return ADULT.test(fold(String(bio || "")));
+}
 // selling listings, trending spots, boosts or votes: "listed on @x", "boost your token with @x", "I can add the rocket to 300", trending-bot posts
 const SERVICES = /\b(?:list(?:ed|ing)?|trend(?:ing)?|votes?|boost(?:s|ed|ing)?)\b[^\n@]{0,40}\b(?:on|at|with|via|by|in|from)\s+@(?!(?:trojantroya_bot|troyaagent|troyasentry|admin|admins)\b)[A-Za-z0-9_]{4,32}|\bI\s+can\s+(?:add|get|give|push|bring|increase|take|raise|pump|boost|move|send)\b[^\n]{0,60}\b(?:votes?|rockets?|flames?|holders|volume|trending|views|members|engagement)\b|\b(?:add|increase|take|raise|pump)\s+(?:up\s+)?the\s+(?:rockets?|flames?|votes?)|\bnot\s+bots?\b[^\n]{0,30}\bfake\s+users\b|\breal\s+people\b[^\n]{0,20}\breal\s+engagement\b|🔥\s*TRENDING\s*🔥/i;
 const RULES = [

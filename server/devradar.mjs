@@ -327,12 +327,14 @@ async function tellCall(p) {
   const M = await import("./medon.mjs").catch(() => null);
   if (!M?.tellFollowers) return;
   const G = getAddress(p.group), TO = getAddress(p.to);
+  const c = await card(lc(p.group), { deep: false }).catch(() => null);
+  const record = c?.counts?.read ? ` Its record: sold its buy early on ${c.counts.dumped + c.counts.sold} of ${c.counts.read} coins${c.counts.grads ? `, ${c.counts.grads} graduated` : ""}.` : "";
   if (p.kind === "topup") {
-    await M.tellFollowers(groupWallets(p.group), `<b>Dev Radar</b> · a dev you follow (<code>${G}</code>) just received ${p.eth} ETH from another wallet${p.idleH != null ? ` after ${p.idleH} h without a launch` : ""}. In Troya's backtest (${(st.backtest || BACKTEST).window}, updated ${(st.backtest || BACKTEST).at}), a launch followed ${(st.backtest || BACKTEST).within24h}% of such top-ups within 24 h (${(st.backtest || BACKTEST).within6h}% within 6 h; ${(st.backtest || BACKTEST).base24h}% at a random moment). Watching for 24 hours. · <a href="${SCAN}/tx/${p.id}">tx</a>`,
+    await M.tellFollowers(groupWallets(p.group), `<b>Dev Radar</b> · a dev you follow (<code>${G}</code>) just received ${p.eth} ETH from another wallet${p.idleH != null ? ` after ${p.idleH} h without a launch` : ""}.${record} In Troya's backtest (${(st.backtest || BACKTEST).window}, updated ${(st.backtest || BACKTEST).at}), a launch followed ${(st.backtest || BACKTEST).within24h}% of such top-ups within 24 h (${(st.backtest || BACKTEST).within6h}% within 6 h; ${(st.backtest || BACKTEST).base24h}% at a random moment). Watching for 24 hours. · <a href="${SCAN}/tx/${p.id}">tx</a>`,
       { inline_keyboard: [[{ text: "Dev card", url: `${SITE}/agent#/devradar/${G}` }, { text: "Wallet", url: `${SCAN}/address/${TO}` }]] }).catch(() => 0);
     return;
   }
-  await M.tellFollowers(groupWallets(p.group), `<b>Dev Radar</b> · a dev you follow (<code>${G}</code>) just sent ${p.eth} ETH to a fresh wallet <code>${TO}</code>. The radar now watches it for a launch for 72 hours (confidence ${p.conf}%, from this dev's past launches). · <a href="${SCAN}/tx/${p.id}">tx</a>`,
+  await M.tellFollowers(groupWallets(p.group), `<b>Dev Radar</b> · a dev you follow (<code>${G}</code>) just sent ${p.eth} ETH to a fresh wallet <code>${TO}</code>. The radar now watches it for a launch for 72 hours (confidence ${p.conf}%, from this dev's past launches).${record} · <a href="${SCAN}/tx/${p.id}">tx</a>`,
     { inline_keyboard: [[{ text: "Dev card", url: `${SITE}/agent#/devradar/${G}` }, { text: "Fresh wallet", url: `${SCAN}/address/${TO}` }]] }).catch(() => 0);
 }
 async function tellProven(p) {
@@ -644,14 +646,19 @@ export async function register(r, ctx) {
   r.get("/api/devradar", async () => {
     await load();
     const gmap = groups(), gs = [...gmap.values()].filter((g) => g.coins.length >= 2);
-    const cards = (await Promise.all(gs.map((g) => card(g.key, { deep: false, gmap })))).filter((c) => c && c.score != null);
+    const all = (await Promise.all(gs.map((g) => card(g.key, { deep: false, gmap })))).filter(Boolean);
+    const cards = all.filter((c) => c.score != null);
     const byScore = cards.filter((c) => c.counts.read >= 2);
+    // each call carries its dev's track record (owner, 8 Dec 2026): who will launch is half the story; what that dev did
+    // with its last coins is the other half (most callers here sell their buy within the hour)
+    const rec = new Map(all.map((c) => [lc(c.key), { label: c.label, score: c.score, coins: c.counts.total, read: c.counts.read, soldEarly: c.counts.dumped + c.counts.sold, grads: c.counts.grads, alive: c.counts.alive }]));
+    const withRec = (p) => ({ ...pubPred(p), dev: rec.get(lc(p.group)) || null });
     return {
       updatedAt: st.updatedAt, indexed: { launches: Object.keys(st.launches).length, devs: Object.keys(st.devs).length, repeatDevs: gs.length, fromBlock: st.fromBlock, lastBlock: st.lastBlock, days: BACKFILL_DAYS },
       accuracy: accuracy(), backtest: st.backtest || BACKTEST,
-      predictions: st.preds.filter((p) => p.status === "open").slice(-40).reverse().map(pubPred),
-      proven: st.preds.filter((p) => p.status === "proven").slice(-20).reverse().map(pubPred),
-      expired: st.preds.filter((p) => p.status === "expired").slice(-10).reverse().map(pubPred),
+      predictions: st.preds.filter((p) => p.status === "open").slice(-40).reverse().map(withRec),
+      proven: st.preds.filter((p) => p.status === "proven").slice(-20).reverse().map(withRec),
+      expired: st.preds.filter((p) => p.status === "expired").slice(-10).reverse().map(withRec),
       builders: byScore.filter((c) => c.label === "builder").sort((a, b) => b.score - a.score || b.counts.grads - a.counts.grads || b.counts.alive - a.counts.alive).slice(0, 15).map(slim),
       dumpers: byScore.filter((c) => c.score <= 40).sort((a, b) => a.score - b.score || b.counts.dumped - a.counts.dumped).slice(0, 15).map(slim),
       note: "Proven: launches, the wallets that funded them and what each dev did with its coins, read from Robinhood Chain. Calls: a known dev's wallet topped up from another wallet after 12 h without a launch (graded within 24 h), or a known dev funding a fresh wallet (graded within 72 h). Reads only, not advice.",

@@ -150,6 +150,16 @@ export async function mount(view, ctx = {}) {
       h("p", { class: "dr-note" }, "Track record: 50 to start; most for coins that graduated (Pons v2 curve coins; v3 coins open in a pool, so no graduation credit) or still trade at $10K or more, a little for coins the dev held or burned, less for coins the dev sold early. Builder needs at least one coin that graduated or still trades. A dev group is every deployer wallet funded by the same personal wallet; exchanges and bridges are never treated as a person. Read from Robinhood Chain, not advice.")));
   }
 
+  // the dev's track record beside each call: who launches is half the story, what that dev did with its last coins is the rest
+  function recLine(r) {
+    if (!r) return null;
+    const label = r.label === "launch contract" ? "launch contract" : r.label;
+    const parts = [label];
+    if (r.read) parts.push(`sold early ${r.soldEarly}/${r.read}`);
+    if (r.grads) parts.push(`${r.grads} graduated`);
+    const cls = r.label === "builder" ? "dr-good" : r.label === "dumper" ? "dr-bad" : "dr-mid";
+    return h("div", { class: `fine ${cls}`, style: { border: 0, padding: 0 }, title: "This dev's own coins: how many it sold within the first hour or day, and how many graduated" }, parts.join(" · "));
+  }
   function predTable(rows, { group = true, proven = false } = {}) {
     if (!rows.length) return h("p", { class: "dr-empty" }, proven ? "None proven yet. A call turns proven only when the dev actually launches a coin." : "No open calls right now. The radar reads known devs' wallets every few minutes.");
     const KIND = { topup: ["Top-up", "dr-good"], fresh: ["Fresh wallet", "dr-mid"] };
@@ -159,7 +169,7 @@ export async function mount(view, ctx = {}) {
       h("tbody", {}, rows.map((p) => {
         const top = p.kind === "topup";
         return h("tr", group ? { class: "dr-click", onclick: (e) => { if (!e.target.closest("a")) open(p.group); } } : {},
-          group ? h("td", {}, h("a", { class: "link mono", href: `#/devradar/${p.group}`, onclick: (e) => { e.preventDefault(); open(p.group); } }, short(p.group))) : null,
+          group ? h("td", {}, h("a", { class: "link mono", href: `#/devradar/${p.group}`, onclick: (e) => { e.preventDefault(); open(p.group); } }, short(p.group)), recLine(p.dev)) : null,
           h("td", {}, tag(KIND[top ? "topup" : "fresh"]), top && p.idleH != null ? h("div", { class: "fine" }, `after ${p.idleH} h idle`) : null),
           h("td", {}, top ? `+${p.eth} in` : `${p.eth} out`),
           h("td", {}, addrLink(p.to), " ", txLink(p.id, "tx")),

@@ -640,7 +640,11 @@ function accuracy() {
   };
   const all = one(st.preds), unseen = st.unpredicted.length;
   return { ...all, unseen, caught: all.proven + unseen ? Math.round((100 * all.proven) / (all.proven + unseen)) : null,
-    topup: one(st.preds.filter((p) => p.kind === "topup")), fresh: one(st.preds.filter((p) => p.kind !== "topup")) };
+    topup: one(st.preds.filter((p) => p.kind === "topup")), fresh: one(st.preds.filter((p) => p.kind !== "topup")),
+    // top-up calls the radar read within LIVE_MS of the top-up, apart from the ones it read late in its first day
+    // (before every dev was watched, 7 Dec 2026): the late reads had already gone hours without a launch
+    topupLive: one(st.preds.filter((p) => p.kind === "topup" && p.seenAt && p.seenAt - p.at <= LIVE_MS)),
+    topupLate: one(st.preds.filter((p) => p.kind === "topup" && !(p.seenAt && p.seenAt - p.at <= LIVE_MS))) };
 }
 const pubPred = (p) => ({ ...p, from: getAddress(p.from), to: getAddress(p.to), group: getAddress(p.group), coin: p.coin ? getAddress(p.coin) : null });
 

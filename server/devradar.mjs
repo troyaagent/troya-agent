@@ -129,6 +129,8 @@ async function load() {
     st.unpredicted = keep;
     st.missV = 1;
   }
+  // 9 Dec 2026: misses from devs with fewer than 2 coins before the launch were never watched: take them out
+  if (st.missV !== 2) { st.unpredicted = st.unpredicted.filter((u) => { const l = st.launches[u.coin]; return l && knownBefore(u.coin, l, u.group); }); st.missV = 2; }
   if (st.fixV !== 1) {
     for (const d of Object.values(st.devs)) if (d.fund?.how === "unknown") delete d.fund;
     st.watch = {};
@@ -496,6 +498,10 @@ function opensBurst(token, l, k) {
   const before = (groups().get(k)?.coins || []).filter((t) => t !== token).map((t) => st.launches[t].block).filter((b) => b < l.block);
   return !before.length || l.block - Math.max(...before) >= TOPUP.idle;
 }
+// a miss counts only for a dev the radar was watching: 2+ coins launched BEFORE this one (the watch list's own rule). Until
+// 9 Dec 2026 the new coin itself was counted, so a dev's second coin was a "miss" though the radar never watched a
+// one-coin dev: 41 of 76 misses were that.
+function knownBefore(token, l, k) { return (groups().get(k)?.coins || []).filter((t) => t !== token && st.launches[t].block < l.block).length >= 2; }
 function onLaunch(token, l) {
   const p = fulfils(token, l);
   if (p) { prove(p, token, l); queueFund.add(l.dev); if (p.status === "proven") return; }
@@ -517,7 +523,7 @@ async function workQueues() {
     const p = fulfils(token, l);
     if (p) { prove(p, token, l); if (p.status === "proven") continue; }
     const k = groupOf(l.dev), g = groups().get(k);
-    if (l.block > (st.radarFrom || 0) && g && g.coins.length >= 2 && k !== l.dev && opensBurst(token, l, k)) st.unpredicted.push({ coin: token, group: k, dev: l.dev, at: l.at });
+    if (l.block > (st.radarFrom || 0) && g && k !== l.dev && knownBefore(token, l, k) && opensBurst(token, l, k)) st.unpredicted.push({ coin: token, group: k, dev: l.dev, at: l.at });
   }
   if (st.unpredicted.length > 2000) st.unpredicted = st.unpredicted.slice(-2000);
   // repeat deployers first, so the report cards fill in where they matter

@@ -106,6 +106,15 @@ export async function verifyReceipt(rec) {
 }
 
 /* ---------- daily anchor on Robinhood Chain ---------- */
+// latest transactions to the attestor (Blockscout PRO): a successful one carrying exactly this anchor's data
+async function anchoredOnChain(to, data) {
+  const key = process.env.BLOCKSCOUT_API_KEY;
+  if (!key) return null;
+  const j = await fetch(`https://api.blockscout.com/4663/api/v2/addresses/${to}/transactions?filter=to&apikey=${key}`, { signal: AbortSignal.timeout(15_000) })
+    .then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const hit = (j?.items || []).find((t) => String(t.raw_input || "").toLowerCase() === data.toLowerCase() && t.status === "ok");
+  return hit?.hash || null;
+}
 async function anchorTick() {
   if (process.env.SEAL_ANCHOR === "0") return;
   const st = await store.readJson(FILE, {});
@@ -115,6 +124,13 @@ async function anchorTick() {
   const gate = await import("./gateapi.mjs");
   const to = await gate.attestorAddress();
   const data = "0x" + Buffer.from(`TROYA-SEAL ${y} `).toString("hex") + dd.last.slice(2);
+  // the day may already be anchored on chain by a send that was logged as failed: record that one, never send a second
+  const onChain = await anchoredOnChain(to, data);
+  if (onChain) {
+    await store.update(FILE, {}, (s) => { s.days[y].anchorTx = onChain; s.days[y].anchoredAt = Date.now(); s.lastAnchor = { day: y, tx: onChain, head: dd.last }; return s; });
+    console.log(`[seal] ${y} was already anchored on chain, recorded tx ${onChain}`);
+    return;
+  }
   try {
     const out = await (await import("./gas.mjs")).sponsorTx({ to, data, kind: "seal-anchor", maxEth: 0.0002 });
     if (out.status === 1) {

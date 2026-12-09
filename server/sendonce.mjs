@@ -26,6 +26,15 @@ async function nonceFor(w, req) {
   return { key, n };
 }
 
+const isRaw = (x) => typeof x === "string" && /^0x[0-9a-f]{60,}$/i.test(x);
+function rawOf(e) {
+  if (isRaw(e?.transaction)) return e.transaction;
+  for (const p of [e?.payload, e?.error?.payload, e?.info?.payload]) {
+    if (p?.method === "eth_sendRawTransaction" && isRaw(p.params?.[0])) return p.params[0];
+  }
+  return null;
+}
+
 export async function sendOnce(w, req, { waitMs = 30_000 } = {}) {
   const slot = await nonceFor(w, req).catch(() => null);
   const tx = slot ? { ...req, nonce: slot.n } : req;
@@ -34,8 +43,10 @@ export async function sendOnce(w, req, { waitMs = 30_000 } = {}) {
     if (slot) NEXT.set(slot.key, { n: slot.n + 1, at: Date.now() });
     return sent;
   } catch (e) {
-    const dup = e?.code === "NONCE_EXPIRED" || DUP.test(String(e?.message || ""));
-    const raw = typeof e?.transaction === "string" && e.transaction.startsWith("0x") ? e.transaction : null;
+    const dup = e?.code === "NONCE_EXPIRED" || [e?.message, e?.error?.message, e?.info?.error?.message].some((m) => DUP.test(String(m || "")));
+    // ethers keeps the signed transaction in e.transaction, except for "could not coalesce error", where it is only in the
+    // JSON-RPC payload (9 Dec 2026: the Seal anchor for 8 Dec landed, was logged as failed, and was never recorded)
+    const raw = rawOf(e);
     if (!dup || !raw || !w?.provider) { if (slot) NEXT.delete(slot.key); throw e; }
     const hash = keccak256(raw);
     const rc = await w.provider.waitForTransaction(hash, 1, waitMs).catch(() => null);
@@ -46,4 +57,4 @@ export async function sendOnce(w, req, { waitMs = 30_000 } = {}) {
   }
 }
 
-export const _test = { DUP, NEXT, nonceFor };
+export const _test = { DUP, NEXT, nonceFor, rawOf };

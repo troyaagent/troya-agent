@@ -355,9 +355,17 @@ async function tellProven(p) {
 }
 
 /* ---------------- the radar: known devs funding fresh wallets ---------------- */
+const WATCH_WALLETS = Number(process.env.DEVRADAR_WALLETS) || 4;   // launch wallets read per dev group, besides its funder
 function watchList() {
   const out = [];
-  for (const [k, g] of groups()) if (g.coins.length >= 2 && ![...g.wallets].every(isTool)) out.push({ key: k, n: g.coins.length, last: Math.max(...g.coins.map((t) => st.launches[t].block)), addrs: [k, ...[...g.wallets].filter((w) => w !== k)].slice(0, 2) });
+  // the funder plus up to WATCH_WALLETS of its launch wallets, the most recent launcher first. Until 9 Dec 2026 only the
+  // funder and the group's oldest other wallet were read: 10 of 35 misses launched from a wallet the radar never read.
+  for (const [k, g] of groups()) if (g.coins.length >= 2 && ![...g.wallets].every(isTool)) {
+    const lastBy = new Map();
+    for (const t of g.coins) { const l = st.launches[t]; lastBy.set(l.dev, Math.max(lastBy.get(l.dev) || 0, l.block)); }
+    const ws = [...g.wallets].filter((w) => w !== k).sort((a, b) => (lastBy.get(b) || 0) - (lastBy.get(a) || 0));
+    out.push({ key: k, n: g.coins.length, last: Math.max(...lastBy.values()), addrs: [k, ...ws].slice(0, 1 + WATCH_WALLETS) });
+  }
   // every repeat dev (a quiet dev is exactly who a top-up call is about), the most active first
   return out.sort((a, b) => b.n - a.n || b.last - a.last).slice(0, Number(process.env.DEVRADAR_WATCH) || 1500);
 }

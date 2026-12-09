@@ -382,11 +382,11 @@ const TOPUP_STALE_MS = 2 * 3600_000;   // a top-up read later than this makes no
 const TOPUP = { minWei: 5n * 10n ** 15n, idle: Math.round(12 * 3600 * BPS), ttl: 24 * 3600_000, conf: 50 };
 const BACKTEST = { at: "2026-12-07", window: "30 days", devs: 300, topups: 555, within6h: 41, within24h: 50, base6h: 3, base24h: 11,
   rule: "ETH of 0.005 or more from another wallet into a Pons dev wallet with 2+ coins, after 12 hours without a launch" };
-// How busy the dev is changes the odds. Live grading to 9 Dec 2026: a launch followed 8 of 17 top-ups to devs with 5+
-// coins, 3 of 16 to devs with 2–4; the backtest read only the most active devs, so it overstated the odds for the rest.
-// (How long the dev had been idle made no difference: 48% after 12–48 h, 49% after longer, 646 top-ups.) So the backtest
-// now reads occasional devs too, splits top-ups by the coins the dev had launched before it (nothing from later), and
-// each call takes its own bucket's rate once that bucket has 30+ top-ups behind it.
+// Live grading to 9 Dec 2026 hinted that busy devs follow a top-up more often (8 of 17 calls with 5+ coins, 3 of 16 with
+// 2–4), and the backtest read only the most active devs. So the backtest now reads occasional devs too and splits top-ups
+// by the coins the dev had launched before it (nothing from later); each call takes its own bucket's rate once that
+// bucket has 30+ top-ups. First run (9 Dec, 474 devs, 1159 top-ups): busy 41%, occasional 45%, all 44% (was 49–51% from
+// the busiest devs only) — the live gap was small-sample noise. Idle time made no difference either (48% vs 49%).
 const BUSY_COINS = 5;
 const busyKey = (prior) => (prior >= BUSY_COINS ? "busy" : "occasional");
 function topupOdds(prior) {

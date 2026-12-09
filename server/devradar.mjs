@@ -73,7 +73,9 @@ async function load() {
   st.preds = st.preds.filter((p) => !(p.kind === "fresh" && p.status === "open" && p.eth < 0.002));
   // misses recorded before 7 Dec 2026 05:30 UTC: a miss that fulfilled an open call is proven; a mid-burst coin is no miss
   // the backtest before 7 Dec 2026 06:00 UTC could count a dev's own swap proceeds as a top-up: run it again
-  if (st.btV !== 2) { delete st.backtest; delete st.backtestTry; st.btV = 2; }
+  if (st.btV !== 2 && st.btV !== 3) { delete st.backtest; delete st.backtestTry; st.btV = 2; }
+  // 9 Dec 2026: the backtest now splits top-ups by how long the dev had been idle; run it again soon (the old one stays shown)
+  if (st.btV !== 3) { if (st.backtest) st.backtest.ranAt = 0; delete st.backtestTry; st.btV = 3; }
   // open top-up calls the radar read only after their launch: "late", and the launch stays a miss. The 11:27 UTC deploy on
   // 7 Dec 2026 counted four such calls as proven; they are moved to late here and their launches go back to the misses.
   if (st.lateV !== 1) {
@@ -330,7 +332,9 @@ async function tellCall(p) {
   const c = await card(lc(p.group), { deep: false }).catch(() => null);
   const record = c?.counts?.read ? ` Its record: sold its buy early on ${c.counts.dumped + c.counts.sold} of ${c.counts.read} coins${c.counts.grads ? `, ${c.counts.grads} graduated` : ""}.` : "";
   if (p.kind === "topup") {
-    await M.tellFollowers(groupWallets(p.group), `<b>Dev Radar</b> · a dev you follow (<code>${G}</code>) just received ${p.eth} ETH from another wallet${p.idleH != null ? ` after ${p.idleH} h without a launch` : ""}.${record} In Troya's backtest (${(st.backtest || BACKTEST).window}, updated ${(st.backtest || BACKTEST).at}), a launch followed ${(st.backtest || BACKTEST).within24h}% of such top-ups within 24 h (${(st.backtest || BACKTEST).within6h}% within 6 h; ${(st.backtest || BACKTEST).base24h}% at a random moment). Watching for 24 hours. · <a href="${SCAN}/tx/${p.id}">tx</a>`,
+    const B = st.backtest || BACKTEST, o = topupOdds(p.idleH);
+    const such = o.bucket === "short" ? `top-ups that came after 12 to ${SHORT_IDLE_H} h without a launch` : o.bucket === "long" ? `top-ups that came after ${SHORT_IDLE_H} h or more without a launch` : "such top-ups";
+    await M.tellFollowers(groupWallets(p.group), `<b>Dev Radar</b> · a dev you follow (<code>${G}</code>) just received ${p.eth} ETH from another wallet${p.idleH != null ? ` after ${p.idleH} h without a launch` : ""}.${record} In Troya's backtest (${B.window}, updated ${B.at}), a launch followed ${o.within24h}% of ${such} within 24 h (${o.within6h}% within 6 h; ${B.base24h}% at a random moment). Watching for 24 hours. · <a href="${SCAN}/tx/${p.id}">tx</a>`,
       { inline_keyboard: [[{ text: "Dev card", url: `${SITE}/agent#/devradar/${G}` }, { text: "Wallet", url: `${SCAN}/address/${TO}` }]] }).catch(() => 0);
     return;
   }
@@ -377,6 +381,15 @@ const TOPUP_STALE_MS = 2 * 3600_000;   // a top-up read later than this makes no
 const TOPUP = { minWei: 5n * 10n ** 15n, idle: Math.round(12 * 3600 * BPS), ttl: 24 * 3600_000, conf: 50 };
 const BACKTEST = { at: "2026-12-07", window: "30 days", devs: 300, topups: 555, within6h: 41, within24h: 50, base6h: 3, base24h: 11,
   rule: "ETH of 0.005 or more from another wallet into a Pons dev wallet with 2+ coins, after 12 hours without a launch" };
+// How long the dev had been idle changes the odds (live grading to 9 Dec 2026: a launch followed 8 of 15 top-ups after
+// 12–48 h idle, 8 of 32 after a longer pause), so the backtest is split the same way and each call takes its own bucket's
+// rate once that bucket has 30+ top-ups behind it.
+const SHORT_IDLE_H = 48;
+const idleKey = (idleH) => (idleH != null && idleH < SHORT_IDLE_H ? "short" : "long");
+function topupOdds(idleH) {
+  const B = st.backtest || BACKTEST, s = B.byIdle?.[idleKey(idleH)];
+  return s && s.topups >= 30 ? { within24h: s.within24h, within6h: s.within6h, bucket: idleKey(idleH) } : { within24h: B.within24h ?? TOPUP.conf, within6h: B.within6h, bucket: null };
+}
 // top-up calls made before 7 Dec 2026 06:00 UTC were not checked for the dev's own swap: check them (10 a tick) and drop
 // any that was the dev's own money coming back; proven ones too, so the hit rate stays honest
 async function recheckTopups() {
@@ -425,7 +438,8 @@ async function scanGroup(w, until) {
         if (last != null && x.block - last < TOPUP.idle) continue;
         if (x.internal) { const pf = await parentFrom(x.hash); if (!pf || pf === addr) continue; }
         const p = { id: x.hash, kind: "topup", group: w.key, from: x.from, to: addr, eth: +(Number(BigInt(x.value)) / 1e18).toFixed(5), block: x.block, at: x.ts * 1000,
-          idleH: last != null ? +((x.block - last) / BPS / 3600).toFixed(1) : null, conf: (st.backtest || BACKTEST).within24h ?? TOPUP.conf, ttl: TOPUP.ttl, status: "open", ok: 1, seenAt: Date.now() };
+          idleH: last != null ? +((x.block - last) / BPS / 3600).toFixed(1) : null, conf: TOPUP.conf, ttl: TOPUP.ttl, status: "open", ok: 1, seenAt: Date.now() };
+        p.conf = topupOdds(p.idleH).within24h;
         // a top-up whose launch already happened: on a wallet's first read it is history (the radar was not watching it
         // yet) and makes no call; on a live watch the radar read it too slowly, so it is "late" (neither proven nor
         // expired) and the launch stays a miss
@@ -556,7 +570,7 @@ async function backtest() {
     for (const l of Object.values(st.launches)) (byDev.get(l.dev) || byDev.set(l.dev, []).get(l.dev)).push(l.block);
     const devs = [...byDev.entries()].filter(([k, b]) => b.length >= 2 && !isTool(k)).sort((a, b) => b[1].length - a[1].length).slice(0, 300);
     let topups = 0, h6 = 0, h24 = 0, read = 0;
-    const leads = [];
+    const leads = [], idle = { short: { topups: 0, h6: 0, h24: 0 }, long: { topups: 0, h6: 0, h24: 0 } };
     await pool(devs, READERS, async ([dev, blocks]) => {
       blocks.sort((a, b) => a - b);
       const txs = await bs(`module=account&action=txlist&address=${dev}&startblock=${st.fromBlock}&endblock=${END_BLOCK}&sort=asc&page=1&offset=1000`);
@@ -577,8 +591,10 @@ async function backtest() {
         if (st.lastBlock - b < 24 * H) continue;   // too recent to grade
         if (x.hash) { const pf = await parentFrom(x.hash); if (!pf || pf === dev) continue; }
         topups++;
+        const bk = idle[idleKey(prev != null ? (b - prev) / H : null)];
+        bk.topups++;
         const next = blocks.find((x) => x > b);
-        if (next != null) { const L = (next - b) / H; if (L <= 6) h6++; if (L <= 24) { h24++; leads.push(L); } }
+        if (next != null) { const L = (next - b) / H; if (L <= 6) { h6++; bk.h6++; } if (L <= 24) { h24++; bk.h24++; leads.push(L); } }
       }
     }, () => false);
     let n = 0, b6 = 0, b24 = 0;
@@ -591,9 +607,10 @@ async function backtest() {
     }
     leads.sort((a, b) => a - b);
     if (read >= 100 && topups >= 30) st.backtest = { at: new Date().toISOString().slice(0, 10), ranAt: Date.now(), window: `${BACKFILL_DAYS} days`, devs: read, topups,
-      within6h: pct(h6, topups), within24h: pct(h24, topups), base6h: pct(b6, n), base24h: pct(b24, n), medianLeadH: leads.length ? +leads[Math.floor(leads.length / 2)].toFixed(1) : null, rule: BACKTEST.rule };
+      within6h: pct(h6, topups), within24h: pct(h24, topups), base6h: pct(b6, n), base24h: pct(b24, n), medianLeadH: leads.length ? +leads[Math.floor(leads.length / 2)].toFixed(1) : null, rule: BACKTEST.rule,
+      byIdle: Object.fromEntries(Object.entries(idle).map(([k, v]) => [k, { topups: v.topups, within6h: pct(v.h6, v.topups), within24h: pct(v.h24, v.topups) }])), shortIdleH: SHORT_IDLE_H };
     else st.backtestTry = Date.now();
-    console.log(`[devradar] backtest: ${read} devs read, ${topups} top-ups, launch within 6 h ${pct(h6, topups)}%, 24 h ${pct(h24, topups)}%; random ${pct(b6, n)}% / ${pct(b24, n)}%`);
+    console.log(`[devradar] backtest: ${read} devs read, ${topups} top-ups, launch within 6 h ${pct(h6, topups)}%, 24 h ${pct(h24, topups)}%; random ${pct(b6, n)}% / ${pct(b24, n)}%; idle <${SHORT_IDLE_H} h ${idle.short.topups} (${pct(idle.short.h24, idle.short.topups)}% in 24 h), longer ${idle.long.topups} (${pct(idle.long.h24, idle.long.topups)}%)`);
     await save();
   } catch (e) { console.warn("[devradar] backtest", e.message); st.backtestTry = Date.now(); } finally { btRunning = false; }
 }

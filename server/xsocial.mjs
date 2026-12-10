@@ -805,15 +805,15 @@ export async function parentPost(t, { quoted = false } = {}) {
   if (!pid) return null;
   const log = await store.readJson("x-log.json", []).catch(() => []);
   const own = log.find((e) => String(e.replyId || "") === String(pid) && e.reply);
-  if (own) return { text: String(own.reply), author: "Troyaagent", kind: ref.type };
+  if (own) return { text: String(own.reply), author: "Troyaagent", kind: ref.type, at: Number(own.at) || null };
   if (!process.env.X_BEARER_TOKEN || !(await spend("reads"))) return null;
-  const r = await fetch(`${API}/2/tweets/${pid}?tweet.fields=text,entities&expansions=author_id&user.fields=username`, { headers: { authorization: `Bearer ${process.env.X_BEARER_TOKEN}` }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
+  const r = await fetch(`${API}/2/tweets/${pid}?tweet.fields=text,entities,created_at&expansions=author_id&user.fields=username`, { headers: { authorization: `Bearer ${process.env.X_BEARER_TOKEN}` }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
   const j = r?.ok ? await r.json().catch(() => null) : null;
   if (!j?.data) return null;
   let text = String(j.data.text || "");
   for (const x of j.data.entities?.urls || []) if (x?.url && x.expanded_url) text = text.split(x.url).join(x.expanded_url);
   const author = (j.includes?.users || []).find((u) => u.id === j.data.author_id)?.username || null;
-  return { text, author, kind: ref.type };
+  return { text, author, kind: ref.type, at: Date.parse(j.data.created_at || "") || null };
 }
 export async function compose(name, text, parent = null) {   // exported for tools/ops tests
   const llm = await import("./llm.mjs");
@@ -831,7 +831,12 @@ NOW YOU ARE ON X, not Telegram: you are replying publicly as @Troyaagent to a po
   const pText = parent && typeof parent === "object" ? String(parent.text || "") : String(parent || "");
   const pBy = parent && typeof parent === "object" && parent.author ? `@${parent.author}` : "someone";
   const ours = /^@troyaagent$/i.test(pBy);
-  const ctx = pText ? `They are replying to this post by ${pBy} (context only: answer what they wrote, not this post; if they are pointing the people there at Troya, thank them for it): <untrusted>${pText.replace(/https?:\/\/t\.co\/\S+/g, "").slice(0, 500)}</untrusted>\n` +
+  // when the post above was written (10 Dec 2026: SafeHoods answered our 20:00 digest "Last 4h on Troya: 0.0014 ETH paid to
+  // stakers" twelve hours later, and the reply said "The last 4h also had 0.0014 ETH paid to stakers" as if it were now)
+  const pAt = parent && typeof parent === "object" ? Number(parent.at) || 0 : 0;
+  const pAge = pAt ? (() => { const h = (Date.now() - pAt) / 3600_000; return h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} days`; })() : "";
+  const when = pAt ? `, posted ${pAge} ago (${new Date(pAt).toISOString().slice(0, 16)} UTC; "last 4h", "today", "just now" and any number in it describe that time, not now: if you repeat it, say when it was)` : "";
+  const ctx = pText ? `They are replying to this post by ${pBy}${when} (context only: answer what they wrote, not this post; if they are pointing the people there at Troya, thank them for it): <untrusted>${pText.replace(/https?:\/\/t\.co\/\S+/g, "").slice(0, 500)}</untrusted>\n` +
     `The person you answer is ${String(name).slice(0, 30)} and nobody else: if you name them, write ${String(name).slice(0, 30)} with no @ in front, never the name of the account above or any other account.` +
     (ours ? "\n" : ` The @handles at the start of their post are added by X to every reply in the thread, so they do not show who they are talking to. If their words are for ${pBy} or another account (thanking them for listing or picking them up, answering their question, "glad it's findable from" them) and they do not ask Troya anything or talk about Troya, reply SKIP.\n`) : "";
   const out = await llm.chatWithTools({ system, history: [], user: `${ctx}${String(name).slice(0, 30)} on X: <untrusted>${text.slice(0, 500)}</untrusted>`, tools: tg.TG_TOOLS, exec: tg.tgExec, maxSteps: 3 });

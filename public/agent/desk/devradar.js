@@ -162,19 +162,19 @@ export async function mount(view, ctx = {}) {
   }
   function predTable(rows, { group = true, proven = false } = {}) {
     if (!rows.length) return h("p", { class: "dr-empty" }, proven ? "None proven yet. A call turns proven only when the dev actually launches a coin." : "No open calls right now. The radar reads known devs' wallets every few minutes.");
-    const KIND = { topup: ["Top-up", "dr-good"], fresh: ["Fresh wallet", "dr-mid"] };
+    const KIND = { topup: ["Top-up", "dr-good"], cashout: ["Cash-out", "dr-good"], fresh: ["Fresh wallet", "dr-mid"] };
     return h("div", { class: "dr-scroll" }, h("table", { class: "dr-table" },
       h("thead", {}, h("tr", {}, group ? h("th", {}, "Known dev") : null, h("th", {}, "Signal"), h("th", {}, "ETH"), h("th", {}, "Wallet"), h("th", {}, "When"),
         h("th", { class: "r" }, proven ? "Launched after" : "Odds"), h("th", {}, proven ? "Coin" : "Status"))),
       h("tbody", {}, rows.map((p) => {
-        const top = p.kind === "topup";
+        const top = p.kind === "topup", cash = p.kind === "cashout", inn = top || cash;
         return h("tr", group ? { class: "dr-click", onclick: (e) => { if (!e.target.closest("a")) open(p.group); } } : {},
           group ? h("td", {}, h("a", { class: "link mono", href: `#/devradar/${p.group}`, onclick: (e) => { e.preventDefault(); open(p.group); } }, short(p.group)), recLine(p.dev)) : null,
-          h("td", {}, tag(KIND[top ? "topup" : "fresh"]), top && p.idleH != null ? h("div", { class: "fine" }, `after ${p.idleH} h idle`) : null),
-          h("td", {}, top ? `+${p.eth} in` : `${p.eth} out`),
+          h("td", {}, tag(KIND[KIND[p.kind] ? p.kind : "fresh"]), top && p.idleH != null ? h("div", { class: "fine" }, `after ${p.idleH} h idle`) : cash && p.sinceH != null ? h("div", { class: "fine" }, `own sale, ${p.sinceH} h after its last launch`) : null),
+          h("td", {}, top ? `+${p.eth} in` : cash ? `+${p.eth} back` : `${p.eth} out`),
           h("td", {}, addrLink(p.to), " ", txLink(p.id, "tx")),
           h("td", {}, `${ago(p.at)} ago`),
-          h("td", { class: "r" }, proven ? dur((p.provenAt || 0) - p.at) : top ? `${p.conf}% in 24 h` : `${p.conf}%`),
+          h("td", { class: "r" }, proven ? dur((p.provenAt || 0) - p.at) : inn ? `${p.conf}% in 24 h` : `${p.conf}%`),
           h("td", {}, proven && p.coin ? h("a", { class: "link", href: `#/token/${p.coin}` }, short(p.coin)) : tag(p.status === "proven" ? ["Proven", "dr-good"] : p.status === "expired" ? ["Expired", "dr-mid"] : ["Watching", "dr-mid"])));
       }))));
   }
@@ -201,12 +201,12 @@ export async function mount(view, ctx = {}) {
     clear(kpis,
       kpi("Launches read", (I.launches || 0).toLocaleString("en-US"), `last ${I.days || 30} days`),
       kpi("Repeat devs", (I.repeatDevs || 0).toLocaleString("en-US"), "2 or more coins"),
-      kpi("Watching now", String(A.open || 0), `open calls · top-up ${A.topup?.open ?? 0} · fresh ${A.fresh?.open ?? 0}`),
+      kpi("Watching now", String(A.open || 0), `open calls · top-up ${A.topup?.open ?? 0} · cash-out ${A.cashout?.open ?? 0} · fresh ${A.fresh?.open ?? 0}`),
       kpi("Proven", String(A.proven || 0), "called, then launched"),
-      kpi("Hit rate", A.hitRate == null ? "–" : `${A.hitRate}%`, `fresh ${A.fresh?.hitRate ?? "–"}% · top-up read at once ${A.topupLive?.hitRate ?? "–"}%${A.topupLive ? ` (${A.topupLive.proven} of ${A.topupLive.proven + A.topupLive.expired})` : ""}, read late on day one ${A.topupLate?.hitRate ?? "–"}% · ${A.proven || 0} proven, ${A.expired || 0} expired${A.late ? `, ${A.late} seen too late` : ""}`),
-      kpi("Caught", A.caught == null ? "–" : `${A.caught}%`, `of watched devs' (2+ coins before) first coin after 12 h quiet (${A.unseen || 0} missed)`));
-    const B = d.backtest;
-    if (B) clear(btBox, h("b", {}, `Backtest (${B.window} to ${B.at}, ${B.devs} ${B.byBusy ? "repeat devs, busy and occasional" : "most active devs"}): `), `after ${B.topups} top-ups like this, a launch followed within 6 h ${B.within6h}% of the time and within 24 h ${B.within24h}%${B.medianLeadH != null ? ` (median ${B.medianLeadH} h after the top-up)` : ""}. ${B.byBusy?.busy?.topups && B.byBusy?.occasional?.topups ? ` Split by how busy the dev was (coins launched before the top-up): ${B.busyCoins || 5} or more coins, ${B.byBusy.busy.within24h}% within 24 h (${B.byBusy.busy.topups} top-ups); fewer, ${B.byBusy.occasional.within24h}% (${B.byBusy.occasional.topups}). Each call shows the rate of its own group.` : ""} At a random moment the same devs launched within 6 h ${B.base6h}% and within 24 h ${B.base24h}% of the time. Recomputed daily from the chain. Past patterns, not a promise.`);
+      kpi("Hit rate", A.hitRate == null ? "–" : `${A.hitRate}%`, `fresh ${A.fresh?.hitRate ?? "–"}% · cash-out ${A.cashout?.hitRate ?? "–"}%${A.cashout && A.cashout.proven + A.cashout.expired ? ` (${A.cashout.proven} of ${A.cashout.proven + A.cashout.expired})` : ""} · top-up read at once ${A.topupLive?.hitRate ?? "–"}%${A.topupLive ? ` (${A.topupLive.proven} of ${A.topupLive.proven + A.topupLive.expired})` : ""}, read late on day one ${A.topupLate?.hitRate ?? "–"}% · ${A.proven || 0} proven, ${A.expired || 0} expired${A.late ? `, ${A.late} seen too late` : ""}`),
+      kpi("Caught", A.caught == null ? "–" : `${A.caught}%`, `of watched devs' (2+ coins before) first coin after 12 h quiet (${A.caughtProven ?? "–"} called in time, ${A.unseen || 0} missed)`));
+    const B = d.backtest, C = d.backtestCashout;
+    if (B) clear(btBox, h("b", {}, `Backtest (${B.window} to ${B.at}, ${B.devs} ${B.byBusy ? "repeat devs, busy and occasional" : "most active devs"}): `), `after ${B.topups} top-ups like this, a launch followed within 6 h ${B.within6h}% of the time and within 24 h ${B.within24h}%${B.medianLeadH != null ? ` (median ${B.medianLeadH} h after the top-up)` : ""}. ${B.byBusy?.busy?.topups && B.byBusy?.occasional?.topups ? ` Split by how busy the dev was (coins launched before the top-up): ${B.busyCoins || 5} or more coins, ${B.byBusy.busy.within24h}% within 24 h (${B.byBusy.busy.topups} top-ups); fewer, ${B.byBusy.occasional.within24h}% (${B.byBusy.occasional.topups}). Each call shows the rate of its own group.` : ""} At a random moment the same devs launched within 6 h ${B.base6h}% and within 24 h ${B.base24h}% of the time. Recomputed daily from the chain.${C ? ` Cash-outs (${C.window} to ${C.at}, ${C.devs} repeat devs): after ${C.cashouts} times a dev took ${C.minEth} ETH or more back from its own sale or fee claim within 48 h of its last launch, a launch followed within 6 h ${C.within6h}% and within 24 h ${C.within24h}% of the time; at random moments in the same 48 h after a launch, ${C.base6h}% and ${C.base24h}%.` : ""} Past patterns, not a promise.`);
     clear(predBox, predTable(d.predictions || []));
     clear(provenBox, predTable(d.proven || [], { proven: true }));
     clear(buildBox, boardTable(d.builders || [], "No dev has earned Builder yet in this window: it takes a track record of 70 or more and at least one coin that graduated or still trades at $10K or more."));
@@ -218,7 +218,7 @@ export async function mount(view, ctx = {}) {
     h("header", { class: "dk-pagehead" },
       h("p", { class: "dk-eyebrow" }, "Discover · Dev Radar"),
       h("h1", {}, "Know the dev ", h("em", {}, "before"), " the coin."),
-      h("p", { class: "dk-sub" }, "Every Pons launch on Robinhood Chain, grouped by the wallet that funds the deployer. See what each dev did with past coins, and get a call when a known dev is topped up or funds a fresh wallet: when the dev launches, the call is marked proven. The hit rate is shown as it is.")),
+      h("p", { class: "dk-sub" }, "Every Pons launch on Robinhood Chain, grouped by the wallet that funds the deployer. See what each dev did with past coins, and get a call when a known dev is topped up, cashes out of its last coin or funds a fresh wallet: when the dev launches, the call is marked proven. The hit rate is shown as it is.")),
     h("section", { class: "panel dr-box" }, h("div", { class: "dr-form" }, input, go), h("div", { style: { marginTop: "14px" } }, cardBox)),
     kpis,
     h("section", { class: "panel dr-box" }, h("h3", {}, "Live calls"),
@@ -231,7 +231,7 @@ export async function mount(view, ctx = {}) {
     h("section", { class: "panel dr-box" }, h("h3", {}, "How Dev Radar reads"),
       h("ol", { class: "dr-how" },
         h("li", {}, "Proven layer: every launch on the Pons factory, the wallet that sent the deployer its first ETH, and what the deployer did with its own buy in the first day. Each fact links to its transaction."),
-        h("li", {}, "Calls: the radar reads the wallets of devs with 2 or more coins every few minutes. ETH in from another wallet after 12 quiet hours is a top-up call (24 hours); ETH out to a brand-new wallet is a fresh-wallet call (72 hours). A call turns proven only when the dev launches; otherwise it expires. Each kind's hit rate is shown as it is."),
+        h("li", {}, "Calls: the radar reads the wallets of devs with 2 or more coins every few minutes. ETH in from another wallet after 12 quiet hours is a top-up call (24 hours); ETH back from the dev's own sale or fee claim within 48 hours of its last launch is a cash-out call (24 hours); ETH out to a brand-new wallet is a fresh-wallet call (72 hours). A call turns proven only when the dev launches; otherwise it expires. Each kind's hit rate is shown as it is."),
         h("li", {}, "Exchanges, bridges and other busy wallets (over 3,000 transactions) are never treated as a person, so their customers are never grouped together."),
         h("li", {}, "No names or personal details: only wallets and what they did on-chain.")),
       stamp)));

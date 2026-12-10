@@ -113,8 +113,8 @@ async function load() {
     }
     st.lateV = 2;
   }
-  for (const p of st.preds.filter((x) => x.kind === "topup" && x.status === "open")) {
-    const done = (groups().get(p.group)?.coins || []).map((t) => [t, st.launches[t]]).filter(([, l]) => l.block >= p.block && l.at - p.at <= (p.ttl || PRED_TTL)).sort((a, b) => a[1].block - b[1].block)[0];
+  for (const p of st.preds.filter((x) => GROUP_KINDS.has(x.kind) && x.status === "open")) {
+    const done = (groups().get(p.group)?.coins || []).map((t) => [t, st.launches[t]]).filter(([, l]) => (p.kind === "cashout" ? l.block > p.block : l.block >= p.block) && l.at - p.at <= (p.ttl || PRED_TTL)).sort((a, b) => a[1].block - b[1].block)[0];
     if (done) { p.coin = done[0]; p.provenAt = done[1].at; p.closedAt = Date.now(); p.status = p.seenAt && p.seenAt <= done[1].at ? "proven" : "late"; }
   }
   if (st.missV !== 1) {
@@ -341,6 +341,12 @@ async function tellCall(p) {
       { inline_keyboard: [[{ text: "Dev card", url: `${SITE}/agent#/devradar/${G}` }, { text: "Wallet", url: `${SCAN}/address/${TO}` }]] }).catch(() => 0);
     return;
   }
+  if (p.kind === "cashout") {
+    const B = CASHOUT_BT;
+    await M.tellFollowers(groupWallets(p.group), `<b>Dev Radar</b> · a dev you follow (<code>${G}</code>) just took ${p.eth} ETH back from its own sale or fee claim, ${p.sinceH} h after its last launch.${record} In Troya's backtest (${B.window} to ${B.at}), a launch followed ${B.within24h}% of such cash-outs within 24 h (${B.within6h}% within 6 h; ${B.base24h}% at a random moment in the same 48 h after a launch). Watching for 24 hours. · <a href="${SCAN}/tx/${p.id}">tx</a>`,
+      { inline_keyboard: [[{ text: "Dev card", url: `${SITE}/agent#/devradar/${G}` }, { text: "Wallet", url: `${SCAN}/address/${TO}` }]] }).catch(() => 0);
+    return;
+  }
   await M.tellFollowers(groupWallets(p.group), `<b>Dev Radar</b> · a dev you follow (<code>${G}</code>) just sent ${p.eth} ETH to a fresh wallet <code>${TO}</code>. The radar now watches it for a launch for 72 hours (confidence ${p.conf}%, from this dev's past launches).${record} · <a href="${SCAN}/tx/${p.id}">tx</a>`,
     { inline_keyboard: [[{ text: "Dev card", url: `${SITE}/agent#/devradar/${G}` }, { text: "Fresh wallet", url: `${SCAN}/address/${TO}` }]] }).catch(() => 0);
 }
@@ -349,7 +355,8 @@ async function tellProven(p) {
   if (!M?.tellFollowers) return;
   const G = getAddress(p.group), C = getAddress(p.coin), TO = getAddress(p.to);
   const h = Math.max(0, (p.provenAt - p.at) / 3600_000);
-  const what = p.kind === "topup" ? `the dev you follow (<code>${G}</code>), topped up ${h < 1 ? `${Math.round(h * 60)} min` : `${h.toFixed(1)} h`} ago, just launched a coin` : `the fresh wallet <code>${TO}</code> that a dev you follow (<code>${G}</code>) funded ${h < 1 ? `${Math.round(h * 60)} min` : `${h.toFixed(1)} h`} ago just launched a coin`;
+  const ago = h < 1 ? `${Math.round(h * 60)} min` : `${h.toFixed(1)} h`;
+  const what = p.kind === "topup" ? `the dev you follow (<code>${G}</code>), topped up ${ago} ago, just launched a coin` : p.kind === "cashout" ? `the dev you follow (<code>${G}</code>), which cashed out ${ago} ago, just launched a coin` : `the fresh wallet <code>${TO}</code> that a dev you follow (<code>${G}</code>) funded ${h < 1 ? `${Math.round(h * 60)} min` : `${h.toFixed(1)} h`} ago just launched a coin`;
   await M.tellFollowers(groupWallets(p.group), `<b>Dev Radar · proven</b> · ${what}: <code>${C}</code>.`,
     { inline_keyboard: [[{ text: "Check the coin", url: `${SITE}/check/${C}` }, { text: "Dev card", url: `${SITE}/agent#/devradar/${G}` }]] }).catch(() => 0);
 }
@@ -386,6 +393,10 @@ async function parentFrom(hash) {
 //     Pons devs over 30 days: 555 such top-ups, a launch followed within 6 h after 41% and within 24 h after 50%; at a random
 //     moment for the same devs, 3% and 11%. Graded within 24 hours.
 //   · fresh: a known dev's wallet sends ETH to a wallet that has never sent a transaction. Graded within 72 hours.
+//   · cashout (10 Dec 2026): a known dev's wallet takes ETH back from its own sale or fee claim (internal ETH in a
+//     transaction the dev sent; not in the block of its launch, where a launch can refund change) within 48 hours of its
+//     latest launch. Most launches the radar missed (32 of 49 on 10 Dec) were paid with exactly this money, which the
+//     top-up rule leaves out on purpose. Backtest numbers in CASHOUT_BT. Graded within 24 hours, one open call per dev.
 const FRESH_MIN_WEI = 2n * 10n ** 15n;   // 0.002 ETH
 const LIVE_MS = 30 * 60_000;
 const TOPUP_STALE_MS = 2 * 3600_000;   // a top-up read later than this makes no call   // a call read more than this after its top-up, once the launch has happened, was not a live watch
@@ -398,6 +409,15 @@ const BACKTEST = { at: "2026-12-07", window: "30 days", devs: 300, topups: 555, 
 // bucket has 30+ top-ups. First run (9 Dec, 474 devs, 1159 top-ups): busy 41%, occasional 45%, all 44% (was 49–51% from
 // the busiest devs only) — the live gap was small-sample noise. Idle time made no difference either (48% vs 49%).
 const BUSY_COINS = 5;
+// cash-out calls (10 Dec 2026). Backtest run by hand on 10 Dec 2026 over the index (34 days): the 150 busiest repeat devs
+// and the 150 occasional devs who launched last, 298 read. 608 cash-outs of 0.05 ETH or more within 48 h of the dev's
+// latest launch (one per 6 h of selling): a launch from the same wallet followed within 6 h after 39% and within 24 h
+// after 58% (busy devs 60%, occasional 52%). At random moments in the same 48 h after a launch: 12% and 33%. Smaller
+// cash-outs (0.01) gave 55%, bigger (0.2) 58%; cash-outs more than 12 h after any launch only 26% (random 9%), so not used.
+const CASHOUT = { minWei: 5n * 10n ** 16n, window: Math.round(48 * 3600 * BPS), ttl: 24 * 3600_000 };
+const CASHOUT_BT = { at: "2026-12-10", window: "34 days", devs: 298, cashouts: 608, minEth: 0.05, within6h: 39, within24h: 58, base6h: 12, base24h: 33,
+  rule: "0.05 ETH or more back from the dev's own sale or fee claim, within 48 hours of its latest launch" };
+const GROUP_KINDS = new Set(["topup", "cashout"]);   // calls on a whole dev group: any of its wallets launching fulfils them
 const busyKey = (prior) => (prior >= BUSY_COINS ? "busy" : "occasional");
 function topupOdds(prior) {
   const B = st.backtest || BACKTEST, s = prior == null ? null : B.byBusy?.[busyKey(prior)];
@@ -428,7 +448,7 @@ async function radarTick(tickStart = Date.now()) {
   st.watchCursor = startAt + done;
   const now = Date.now();
   for (const p of st.preds) if (p.status === "open" && now - p.at > (p.ttl || PRED_TTL)) { p.status = "expired"; p.closedAt = now; }
-  if (st.preds.length > 3000) st.preds = st.preds.slice(-3000);
+  if (st.preds.length > 8000) st.preds = st.preds.slice(-8000);
 }
 async function scanGroup(w, until) {
     for (const addr of w.addrs) {
@@ -445,7 +465,7 @@ async function scanGroup(w, until) {
         ...ints.filter((t) => lc(t.to) === addr && !own.has(t.transactionHash)).map((t) => ({ hash: t.transactionHash, from: lc(t.from), value: t.value, block: Number(t.blockNumber), ts: Number(t.timeStamp), err: t.isError, internal: true }))]
         .filter((x) => x.err !== "1" && BigInt(x.value || "0") >= TOPUP.minWei).sort((a, b) => a.block - b.block);
       for (const x of ins) {
-        if (st.preds.some((p) => p.id === x.hash || (p.kind === "topup" && p.status === "open" && p.group === w.key))) continue;
+        if (st.preds.some((p) => p.id === x.hash || (GROUP_KINDS.has(p.kind) && p.status === "open" && p.group === w.key))) continue;
         const coins = (groups().get(w.key)?.coins || []).map((t) => st.launches[t].block).filter((b) => b <= x.block);
         const last = coins.length ? Math.max(...coins) : null;
         if (last != null && x.block - last < TOPUP.idle) continue;
@@ -462,6 +482,31 @@ async function scanGroup(w, until) {
         // ~1.4 h after the top-up), so it is not a fair call either way (8 Dec 2026: 9 of 10 graded top-ups were read late)
         if (!done && Date.now() - p.at > TOPUP_STALE_MS) continue;
         if (done && st.preds.some((q) => q.group === w.key && q.coin === done[0])) continue;   // one call per launch
+        st.preds.push(p);
+        if (done) { p.status = "late"; p.coin = done[0]; p.provenAt = done[1].at; p.closedAt = Date.now(); continue; }
+        if (Date.now() - p.at < NOTIFY_FRESH) notes.push(() => tellCall(p));
+      }
+      // cash-outs: ETH back from the dev's own sale or fee claim within 48 hours of its latest launch (same live rules as
+      // a top-up: history on a first read, late when read after the launch, no call when read hours after the cash-out)
+      const back = new Map();
+      for (const t of ints) {
+        if (lc(t.to) !== addr || !own.has(t.transactionHash) || t.isError === "1") continue;
+        const o = back.get(t.transactionHash) || { hash: t.transactionHash, wei: 0n, block: Number(t.blockNumber), ts: Number(t.timeStamp) };
+        o.wei += BigInt(t.value || "0");
+        back.set(t.transactionHash, o);
+      }
+      for (const x of [...back.values()].sort((a, b) => a.block - b.block)) {
+        if (x.wei < CASHOUT.minWei) continue;
+        if (st.preds.some((p) => p.id === x.hash || (GROUP_KINDS.has(p.kind) && p.status === "open" && p.group === w.key))) continue;
+        const coins = (groups().get(w.key)?.coins || []).map((t) => st.launches[t].block).filter((b) => b <= x.block);
+        const last = coins.length ? Math.max(...coins) : null;
+        if (last == null || x.block === last || x.block - last > CASHOUT.window) continue;
+        const p = { id: x.hash, kind: "cashout", group: w.key, from: addr, to: addr, eth: +(Number(x.wei) / 1e18).toFixed(5), block: x.block, at: x.ts * 1000,
+          sinceH: +((x.block - last) / BPS / 3600).toFixed(1), prior: coins.length, conf: CASHOUT_BT.within24h, ttl: CASHOUT.ttl, status: "open", ok: 1, seenAt: Date.now() };
+        const done = (groups().get(w.key)?.coins || []).map((t) => [t, st.launches[t]]).filter(([, l]) => l.block > p.block && l.at - p.at <= p.ttl).sort((a, b) => a[1].block - b[1].block)[0];
+        if (done && (firstRead || Date.now() - p.at > LIVE_MS)) continue;
+        if (!done && Date.now() - p.at > TOPUP_STALE_MS) continue;
+        if (done && st.preds.some((q) => q.group === w.key && q.coin === done[0])) continue;
         st.preds.push(p);
         if (done) { p.status = "late"; p.coin = done[0]; p.provenAt = done[1].at; p.closedAt = Date.now(); continue; }
         if (Date.now() - p.at < NOTIFY_FRESH) notes.push(() => tellCall(p));
@@ -488,7 +533,7 @@ async function scanGroup(w, until) {
 }
 // a new coin: a prediction it fulfils turns PROVEN; a known dev's launch nobody predicted is counted as unseen
 // an open call this launch fulfils: the wallet the call named launched, or (a top-up) any wallet of the same dev group
-const fulfils = (token, l) => st.preds.find((x) => x.status === "open" && l.block >= x.block && l.at - x.at <= (x.ttl || PRED_TTL) && (x.to === l.dev || (x.kind === "topup" && x.group === groupOf(l.dev))));
+const fulfils = (token, l) => st.preds.find((x) => x.status === "open" && (x.kind === "cashout" ? l.block > x.block : l.block >= x.block) && l.at - x.at <= (x.ttl || PRED_TTL) && (x.to === l.dev || (GROUP_KINDS.has(x.kind) && x.group === groupOf(l.dev))));
 // proven only when the radar had the call before the launch happened on chain; a call it read after (the index runs every
 // two minutes) is late: the right signal, but nobody was warned in time
 function prove(p, token, l) {
@@ -510,6 +555,10 @@ function opensBurst(token, l, k) {
 // 9 Dec 2026 the new coin itself was counted, so a dev's second coin was a "miss" though the radar never watched a
 // one-coin dev: 41 of 76 misses were that.
 function knownBefore(token, l, k) { return (groups().get(k)?.coins || []).filter((t) => t !== token && st.launches[t].block < l.block).length >= 2; }
+// the launches "Caught" is about: a watched dev's first coin after 12 quiet hours, from a wallet other than the dev's hub.
+// A miss is counted only for these, so a proven call counts toward Caught only for these too (until 10 Dec 2026 every
+// proven call counted: 49 of 84 were launches a miss could never be, and Caught read 61% where like-for-like was 39%)
+const inCaught = (token, l, k) => !!l && k !== l.dev && knownBefore(token, l, k) && opensBurst(token, l, k);
 function onLaunch(token, l) {
   const p = fulfils(token, l);
   if (p) { prove(p, token, l); queueFund.add(l.dev); if (p.status === "proven") return; }
@@ -531,7 +580,7 @@ async function workQueues() {
     const p = fulfils(token, l);
     if (p) { prove(p, token, l); if (p.status === "proven") continue; }
     const k = groupOf(l.dev), g = groups().get(k);
-    if (l.block > (st.radarFrom || 0) && g && k !== l.dev && knownBefore(token, l, k) && opensBurst(token, l, k)) st.unpredicted.push({ coin: token, group: k, dev: l.dev, at: l.at });
+    if (l.block > (st.radarFrom || 0) && g && inCaught(token, l, k)) st.unpredicted.push({ coin: token, group: k, dev: l.dev, at: l.at });
   }
   if (st.unpredicted.length > 2000) st.unpredicted = st.unpredicted.slice(-2000);
   // repeat deployers first, so the report cards fill in where they matter
@@ -677,8 +726,9 @@ function accuracy() {
     return { proven, expired, open, late, hitRate: proven + expired ? Math.round((100 * proven) / (proven + expired)) : null };
   };
   const all = one(st.preds), unseen = st.unpredicted.length;
-  return { ...all, unseen, caught: all.proven + unseen ? Math.round((100 * all.proven) / (all.proven + unseen)) : null,
-    topup: one(st.preds.filter((p) => p.kind === "topup")), fresh: one(st.preds.filter((p) => p.kind !== "topup")),
+  const caughtProven = st.preds.filter((p) => p.status === "proven" && inCaught(p.coin, st.launches[p.coin], p.group)).length;
+  return { ...all, unseen, caughtProven, caught: caughtProven + unseen ? Math.round((100 * caughtProven) / (caughtProven + unseen)) : null,
+    topup: one(st.preds.filter((p) => p.kind === "topup")), fresh: one(st.preds.filter((p) => p.kind === "fresh")), cashout: one(st.preds.filter((p) => p.kind === "cashout")),
     // top-up calls the radar read within LIVE_MS of the top-up, apart from the ones it read late in its first day
     // (before every dev was watched, 7 Dec 2026): the late reads had already gone hours without a launch
     topupLive: one(st.preds.filter((p) => p.kind === "topup" && p.seenAt && p.seenAt - p.at <= LIVE_MS)),
@@ -701,13 +751,13 @@ export async function register(r, ctx) {
     const withRec = (p) => ({ ...pubPred(p), dev: rec.get(lc(p.group)) || null });
     return {
       updatedAt: st.updatedAt, indexed: { launches: Object.keys(st.launches).length, devs: Object.keys(st.devs).length, repeatDevs: gs.length, fromBlock: st.fromBlock, lastBlock: st.lastBlock, days: BACKFILL_DAYS },
-      accuracy: accuracy(), backtest: st.backtest || BACKTEST,
+      accuracy: accuracy(), backtest: st.backtest || BACKTEST, backtestCashout: CASHOUT_BT,
       predictions: st.preds.filter((p) => p.status === "open").slice(-40).reverse().map(withRec),
       proven: st.preds.filter((p) => p.status === "proven").slice(-20).reverse().map(withRec),
       expired: st.preds.filter((p) => p.status === "expired").slice(-10).reverse().map(withRec),
       builders: byScore.filter((c) => c.label === "builder").sort((a, b) => b.score - a.score || b.counts.grads - a.counts.grads || b.counts.alive - a.counts.alive).slice(0, 15).map(slim),
       dumpers: byScore.filter((c) => c.score <= 40).sort((a, b) => a.score - b.score || b.counts.dumped - a.counts.dumped).slice(0, 15).map(slim),
-      note: "Proven: launches, the wallets that funded them and what each dev did with its coins, read from Robinhood Chain. Calls: a known dev's wallet topped up from another wallet after 12 h without a launch (graded within 24 h), or a known dev funding a fresh wallet (graded within 72 h). Reads only, not advice.",
+      note: "Proven: launches, the wallets that funded them and what each dev did with its coins, read from Robinhood Chain. Calls: a known dev's wallet topped up from another wallet after 12 h without a launch (graded within 24 h), a known dev taking ETH back from its own sale or fee claim within 48 h of its last launch (graded within 24 h), or a known dev funding a fresh wallet (graded within 72 h). Reads only, not advice.",
     };
   }, { weight: 2, perMin: 30 });
   r.get("/api/devradar/:address", async ({ params }) => {

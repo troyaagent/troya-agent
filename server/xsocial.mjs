@@ -612,6 +612,9 @@ export async function latestPosts(n = 3, { maxAgeMs = 10 * 60_000 } = {}) {
 // /raid targets Troya's PINNED post on X (owner, 19 Nov 2026: the pinned post covers everything, raids go there), read
 // once every 10 minutes at most inside the daily "users" budget; null when nothing is pinned
 let pinMemo = null;
+// when an X post was made, read from its id (X ids carry the millisecond they were made): 10 Dec 2026, the pinned story video
+// could not be expanded, the raid board showed it with no date and the bot told Dj Micro it could not say how old it was
+export function idTime(id) { try { const t = Number((BigInt(String(id)) >> 22n) + 1288834974657n); return t > 1.6e12 && t < Date.now() + 3600_000 ? t : null; } catch { return null; } }
 export async function pinnedPost({ maxAgeMs = 10 * 60_000 } = {}) {
   if (pinMemo && Date.now() - pinMemo.at < maxAgeMs) return pinMemo.v;
   const bot = await botTokens();
@@ -623,7 +626,7 @@ export async function pinnedPost({ maxAgeMs = 10 * 60_000 } = {}) {
   // text from our own post log when we posted it
   const logged = !t && pid ? (await store.readJson("x-log.json", [])).find((e) => e.replyId === pid) : null;
   const v = t ? { id: t.id, text: String(t.text || ""), at: t.created_at ? Date.parse(t.created_at) : null, likes: t.public_metrics?.like_count ?? null, reposts: t.public_metrics?.retweet_count ?? null, replies: t.public_metrics?.reply_count ?? null, pinned: true }
-    : pid ? { id: pid, text: String(logged?.reply || ""), at: logged?.at || null, likes: null, reposts: null, replies: null, pinned: true } : null;
+    : pid ? { id: pid, text: String(logged?.reply || ""), at: logged?.at || idTime(pid), likes: null, reposts: null, replies: null, pinned: true } : null;
   pinMemo = { at: Date.now(), v };
   return v;
 }

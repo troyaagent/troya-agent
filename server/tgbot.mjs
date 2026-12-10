@@ -579,6 +579,9 @@ const QUESTION = /\?|^(what|how|when|why|who|where|which|is|are|can|could|will|w
 // praise of Troya in the group gets a thank-you and an invitation (owner, 18 Nov), rarely enough to keep the group readable
 const PRAISE = /\b(lfg|bullish|gem|based|wagmi|great|amazing|awesome|love|best|nice|solid|legit|huge|keren|mantap|mantul|gokil|bagus|top|joss?|sip)\b|🔥|🚀|💎|❤️/i;
 const ABOUT_US = /\btroya\b|\bdev\b|\bteam\b|\bproject\b|\bprojek\b|\bagent\b/i;
+// a question to the project about what is planned, even when posted as a reply to another member
+const ASKS_US = /\b(?:any|are there|is there)\s+(?:plans?|updates?|news)\b|\bplans?\s+(?:to|for)\b|\broadmap\b|\b(?:will|does|can|is)\s+(?:troya|the team|the dev|you guys|your team)\b|\b(?:troya|the team|the dev)\s+(?:plans?|planning|going to|gonna)\b/i;
+const asksUs = (text) => text.includes("?") && ASKS_US.test(text) && (ABOUT_US.test(text) || /\broadmap\b|\b(?:develop|build|launch|add|release|ship)\w*/i.test(text));
 const praised = new Map();   // "chat:user" → last time thanked; "chat" → last time thanked anyone
 // gm / gn / hello on its own (1 Dec 2026: a member's "Gm" got no answer because only questions, mentions and praise of
 // Troya reached the AI, while the owner wants every community message answered like a person would)
@@ -671,7 +674,9 @@ function wantsAnswer(m, me) {
   if (mention || (me?.id && m.reply_to_message?.from?.id === me.id)) return true;
   // a reply to another member is their conversation; a reply to one's own message (a question under one's own screenshot,
   // 1 Dec 2026) is still a question to the group
-  if (m.reply_to_message && !m.reply_to_message.from?.is_bot && m.reply_to_message.from?.id !== m.from?.id) return false;
+  // ... unless it asks the project itself what is planned (10 Dec 2026: TSUdefi asked "Are there any plans to develop a
+  // wallet?" under lynx's message and went unanswered); "any plans to sell?" to another member stays theirs
+  if (m.reply_to_message && !m.reply_to_message.from?.is_bot && m.reply_to_message.from?.id !== m.from?.id) return asksUs(text);
   if (QUESTION.test(text)) return true;
   // doubt said flat out: one calm answer with what shipped, at most once per member every 6 hours and once per group every
   // 15 minutes, so a troll gets the facts once and not a running argument
@@ -1597,4 +1602,4 @@ export async function startRaid(tg, { chat = "@troyaagent", handle = "Troyaagent
   await gStore.update(RAID_FILE, {}, (s) => { if (s.pick?.track) { s.pick.track.chatId = sent.result.chat.id; s.pick.track.msg = sent.result.message_id; } return s; });
   return { chatId: sent.result.chat.id, msg: sent.result.message_id };
 }
-export const _answerTest = { NO_BOT, ANGRY };
+export const _answerTest = { NO_BOT, ANGRY, asksUs };

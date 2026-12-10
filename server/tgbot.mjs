@@ -662,7 +662,7 @@ function wantsAnswer(m, me) {
     quietFor.delete(qk);
   }
   const toBot = !!(me?.id && m.reply_to_message?.from?.id === me.id);
-  if (!mention && !toBot && devGripe(text)) {
+  if (!mention && devGripe(text)) {   // a reply to the bot too ("Pass my message to the dev if u care. Bunch of fools", 10 Dec)
     devTalk.set(qk, Date.now() + 30 * 60_000);
     if (Date.now() - (devAlerted.get(qk) || 0) > 3 * 3600_000) {
       devAlerted.set(qk, Date.now());
@@ -673,7 +673,7 @@ function wantsAnswer(m, me) {
     return false;
   }
   if (!mention && !toBot && asStatement(text) && ABOUT_DEV.test(text) && m.reply_to_message && !m.reply_to_message.from?.is_bot && m.reply_to_message.from?.id !== m.from?.id) devTalk.set(qk, Date.now() + 30 * 60_000);
-  if ((devTalk.get(qk) || 0) > Date.now() && !mention && !toBot && asStatement(text)) return false;
+  if ((devTalk.get(qk) || 0) > Date.now() && !mention && asStatement(text)) return false;
   // a reply to the dev's own post (the owner writes as the anonymous group admin, 2 Dec 2026) is a conversation with the dev:
   // the bot never answers it for him, the owner gets it on Telegram
   const toDev = m.reply_to_message && (m.reply_to_message.from?.username === "GroupAnonymousBot" || (m.reply_to_message.sender_chat && m.reply_to_message.sender_chat.id === m.chat.id));

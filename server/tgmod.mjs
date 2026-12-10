@@ -160,7 +160,21 @@ export function score(text) {
   for (const [w, re] of RULES) if (!(cheer && (re === GAINS || re === HYPE)) && re.test(t)) s += w;
   if (handles.length) s += s >= 1 || /\bcalls?\b|\bdm\b|follow|boost|signal|vip/i.test(t) ? 3 : 0;
   if (tickers.length && s >= 1) s += 1;
+  if (shillsContract(text)) s += 3;
   return s;
+}
+// another coin's contract with a call to buy it (10 Dec 2026: "Sell everything now.. It's going to zero Guys.. Sell and buy
+// this token below 0xB9d3…" scored 0 and stayed up). A contract posted on its own, or asked about ("check this", "is it
+// safe?", "should I buy this?"), is a Troya Check question and is never touched
+const BUY_CALL = /\b(?:buy|ape|aping|load\s+up|get\s+in(?:to)?|switch\s+to|move\s+(?:in)?to|rotate\s+(?:in)?to)\b[^\n]{0,60}\b(?:this|it|here|below|now|token|coin|ca)\b|\bsell\s+(?:everything|all|troya|this|now)\b[^\n]{0,120}\bbuy\b/i;
+const ASKING = /\?|\b(?:check|checked|safe|legit|scam|rug|honeypot|thoughts|opinion|should\s+i|is\s+(?:this|it)|anyone)\b/i;
+let ownCa = null;
+function shillsContract(text) {
+  const t = String(text || "");
+  const cas = [...t.matchAll(/0x[0-9a-fA-F]{40}\b/g)].map((x) => x[0].toLowerCase());
+  if (!cas.length || ASKING.test(t) || !BUY_CALL.test(t)) return false;
+  if (ownCa === null) ownCa = siteCa().toLowerCase();
+  return cas.some((c) => c !== ownCa);
 }
 
 // a forwarded message counts as an ad when it comes from a channel or chat that isn't ours

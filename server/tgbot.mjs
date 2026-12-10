@@ -605,6 +605,20 @@ const heatedUntil = new Map();  // "chat:user" → until when the bot leaves an 
 // asked for the dev): the bot does not answer for the dev; the owner gets it on Telegram (once per member every 3 hours)
 const DEV_CALL = /^\s*(?:(?:hey|hi|yo|ok|pls|please|bro)\s+)?@?(?:dev|devs|developer|team)\b(?!\s*(?:wallet|sold|dumped|left|is\s+(?:selling|dumping)))/i;
 const devAlerted = new Map();
+// a complaint about the dev or the team said as a statement (10 Dec 2026: "Dev here suck", "No point to hold ghost project",
+// then "I said it from the beginning that these devs are fools", which the word "devs" turned into a "question" the bot
+// answered with "I don't know which devs you mean"): a person answers it, not the bot. A plain "dev sold" or "rug" is not
+// here: that still gets one calm answer with the on-chain facts (DOUBT)
+const ABOUT_DEV = /\b(?:dev|devs|developers?|team|admins?|owner|founders?)\b/i;
+const INSULT = /\b(?:fools?|foolish|idiots?|stupid|dumb|morons?|clowns?|jokers?|losers?|useless|lazy|sucks?|pathetic|incompetent|cowards?|cowardly|liars?|trash|garbage)\b/i;
+const GHOST = /\bghost(?:ed|ing)?\b/i;
+const QOPEN = /^(?:what|how|when|why|who|where|which|is|are|can|could|will|would|do|does|did|should|any|anyone|wen|ser|apa|apakah|gimana|gmn|bagaimana|kapan|kenapa|knp|mengapa|siapa|dimana|di mana|berapa|brp|bisa|boleh|ada|kok|mana|regarding|wondering|curious|i wonder|quick question|question)\b/i;
+const asStatement = (text) => !text.includes("?") && !QOPEN.test(text);
+const devGripe = (text) => asStatement(text) && ((ABOUT_DEV.test(text) && (INSULT.test(text) || /\babandon/i.test(text))) || GHOST.test(text));
+// after such a complaint, or members talking to each other about the dev ("Let's be patient for one or 2 days and see if dev
+// will speak", then "If not we abandoned them and move on..", answered as if it were about some other project), the bot
+// leaves that member's next statements for 30 minutes; a question or a tag still reaches it
+const devTalk = new Map();      // "chat:user" → until when
 // the quiet ends once a person has answered them (5 Dec 2026: ndicholah wrote "Dev is gone" at 18:34, the team answered him
 // at 18:36 and twice more, and at 22:10 his plain "How many Troya token has been burnt so far" still got no reply): a team
 // answer to them in data/team-answers.json, or the dev's own reply, after the quiet began
@@ -647,6 +661,19 @@ function wantsAnswer(m, me) {
     if (!personAnswered(qk, m.from?.username, quietUntil - 12 * 3600_000)) return false;
     quietFor.delete(qk);
   }
+  const toBot = !!(me?.id && m.reply_to_message?.from?.id === me.id);
+  if (!mention && !toBot && devGripe(text)) {
+    devTalk.set(qk, Date.now() + 30 * 60_000);
+    if (Date.now() - (devAlerted.get(qk) || 0) > 3 * 3600_000) {
+      devAlerted.set(qk, Date.now());
+      const esc = (x) => String(x || "").replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]));
+      const who = m.from?.username ? `@${m.from.username}` : m.from?.first_name || "a member";
+      import("./infrawatch.mjs").then((x) => x.tellOwner(`A member is complaining about the dev in the group.\n\n${esc(who)}: "${esc(text.slice(0, 300))}"\n\nThe bot leaves it to a person and stays out of their next lines for 30 minutes. A few words from you would land best.`)).catch(() => {});
+    }
+    return false;
+  }
+  if (!mention && !toBot && asStatement(text) && ABOUT_DEV.test(text) && m.reply_to_message && !m.reply_to_message.from?.is_bot && m.reply_to_message.from?.id !== m.from?.id) devTalk.set(qk, Date.now() + 30 * 60_000);
+  if ((devTalk.get(qk) || 0) > Date.now() && !mention && !toBot && asStatement(text)) return false;
   // a reply to the dev's own post (the owner writes as the anonymous group admin, 2 Dec 2026) is a conversation with the dev:
   // the bot never answers it for him, the owner gets it on Telegram
   const toDev = m.reply_to_message && (m.reply_to_message.from?.username === "GroupAnonymousBot" || (m.reply_to_message.sender_chat && m.reply_to_message.sender_chat.id === m.chat.id));
@@ -661,7 +688,7 @@ function wantsAnswer(m, me) {
   }
   // heated: an angry line from someone the bot answered in the last 30 minutes goes to the owner, not to another bot reply
   if ((heatedUntil.get(qk) || 0) > Date.now() && !mention) return false;
-  if (ANGRY.test(text) && Date.now() - (answeredAt.get(qk) || 0) < 30 * 60_000 && !mention) {
+  if ((ANGRY.test(text) || INSULT.test(text)) && Date.now() - (answeredAt.get(qk) || 0) < 30 * 60_000 && !mention) {
     heatedUntil.set(qk, Date.now() + 3 * 3600_000);
     const esc = (x) => String(x || "").replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]));
     const who = m.from?.username ? `@${m.from.username}` : m.from?.first_name || "a member";
@@ -1602,4 +1629,4 @@ export async function startRaid(tg, { chat = "@troyaagent", handle = "Troyaagent
   await gStore.update(RAID_FILE, {}, (s) => { if (s.pick?.track) { s.pick.track.chatId = sent.result.chat.id; s.pick.track.msg = sent.result.message_id; } return s; });
   return { chatId: sent.result.chat.id, msg: sent.result.message_id };
 }
-export const _answerTest = { NO_BOT, ANGRY, asksUs };
+export const _answerTest = { NO_BOT, ANGRY, asksUs, devGripe, asStatement, ABOUT_DEV };

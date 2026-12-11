@@ -1391,7 +1391,9 @@ export async function handleBotMessage(m, tg, me) {
     const words = String(m.text || m.caption || "").trim();
     const photo = Array.isArray(m.photo) && m.photo.length ? m.photo[m.photo.length - 1] : null;
     if (words.length >= 40 || photo) {             // a screenshot counts even without words (it is filed as "(screenshot)")
-      const kind = /\b(bug|fix|broken|error|not work|doesn'?t work|no price|missing|wrong|stuck|fail)/i.test(words) ? "bug" : "idea";
+      // the member's own label wins (11 Dec 2026: Xivor70's "IDEA: Watchfires…" was filed as a bug for a word in its body)
+      const kind = /^\s*(?:idea|suggestion|proposal)\b/i.test(words) ? "idea" : /^\s*bug\b/i.test(words) ? "bug"
+        : /\b(bug|fix|broken|error|not work|doesn'?t work|no price|missing|wrong|stuck|fail)/i.test(words) ? "bug" : "idea";
       import("./community.mjs").then((c) => c.addFromTelegram({ kind, text: words, from: m.from, chat: m.chat, photo, tg })).catch((e) => console.warn("[telegram ideas topic]", e.message));
     }
   }

@@ -237,6 +237,68 @@ export function recapMsg(c) {
   if (!rows.length) return null;
   return { text: `<b>Today on Troya</b> (24 hours to ${String(c.hour).padStart(2, "0")}:00 UTC)\n${rows.join("\n")}\n${link(`${SITE}/stats`, "troya.codes/stats")}`, line: `Today on Troya: ${rows.join(", ")}` };
 }
+
+/* ---------------- what shipped: the day's public commits (Xivor70's idea in Ideas & Bugs, 11 Dec 2026) ---------------- */
+// Holders who never open GitHub could not see the work: several said "the team is gone" on a day with 8 public updates.
+// With ACTIVITY_SHIPPED=on, at the daily recap hour, one message goes to the group's General topic (not the Buys topic the
+// feed uses) with up to ACTIVITY_SHIPPED_MAX (5) lines from the commits of those 24 hours, newest first and one per area,
+// each the commit's own first line without the parts in brackets, and the link to the public history; a day with no commit
+// says so in one line. The X recap gets one row with the count. When GitHub cannot be read the block is left out: a failed
+// read is never shown as "nothing shipped". Nothing is written by a model: the lines are the commit messages themselves.
+export const shippedOn = () => /^(?:on|1|live|true|yes)$/i.test(String(process.env.ACTIVITY_SHIPPED || "").trim());
+const REPO = () => String(process.env.ACTIVITY_SHIPPED_REPO || "troyaagent/troya-agent").replace(/[^\w./-]/g, "");
+const SKIP_COMMIT = /^(?:merge\b|wip\b|typo\b|notes?\b|chore\b|bump\b|revert\b)/i;
+/** a commit's first line in plain form: no bracketed asides, @handles without the @ (nobody is pinged), at most `max` characters */
+export function shipLine(message, max = 140) {
+  let s = String(message || "").split("\n")[0].replace(/\s*\([^()]*\)/g, "").replace(/(^|\s)@(\w+)/g, "$1$2")
+    .replace(/\s{2,}/g, " ").replace(/\s+([,.;:])/g, "$1").trim();
+  if (s.length > max) { const cut = s.slice(0, max); s = `${cut.slice(0, Math.max(cut.lastIndexOf(" "), max - 20)).replace(/[,;:]$/, "")}…`; }
+  return s;
+}
+/** newest first, one line per area ("Dev Radar:", "Bot:") before a second from the same area */
+export function pickShipped(messages, max = num(process.env.ACTIVITY_SHIPPED_MAX, 5, 1, 10)) {
+  const lines = messages.map((x) => shipLine(x)).filter((x) => x && !SKIP_COMMIT.test(x));
+  const area = (l) => (/^([^:]{2,30}):/.exec(l)?.[1] || "").toLowerCase();
+  const out = [], seen = new Set();
+  for (const l of lines) { if (out.length >= max) break; const a = area(l); if (a && seen.has(a)) continue; if (a) seen.add(a); out.push(l); }
+  for (const l of lines) { if (out.length >= max) break; if (!out.includes(l)) out.push(l); }
+  return { count: lines.length, lines: out };
+}
+export function shippedMsg(s, hour = CFG().recapHour) {
+  if (!s) return null;
+  const url = s.url || `https://github.com/${REPO()}/commits/main`;
+  const head = `<b>Shipped on Troya</b> (24 hours to ${String(hour).padStart(2, "0")}:00 UTC)`;
+  if (!s.count) return `${head}\nNo code shipped in these 24 hours. ${link(url, "Public history")}`;
+  const more = s.count - s.lines.length;
+  return `${head}, ${plural(s.count, "update")} in the public code\n${s.lines.map((l) => `• ${esc(l)}`).join("\n")}${more > 0 ? `\n…and ${more} more` : ""}\n${link(url, `github.com/${REPO()}`)}`;
+}
+async function tgShipped(key, text) {
+  if (!text || seen(key)) return;
+  mark(key);
+  const mode = tgMode();
+  const post = { at: D.now(), ch: "tg", kind: "shipped", mode, text, keys: [key], status: mode === "live" ? "sending" : "dry" };
+  log(post);
+  if (mode !== "live") return;
+  await save();
+  const j = await D.sendTg(text, { general: true }).catch((e) => ({ ok: false, description: e.message }));
+  if (j?.ok) { post.status = "sent"; post.id = j.result?.message_id || null; return; }
+  post.status = "failed"; post.error = String(j?.description || "not sent").slice(0, 200);
+  console.warn("[activity] Telegram shipped:", post.error);
+}
+let shipMemo = { key: "", value: null };
+async function shippedFor(from, to) {
+  const key = `${from}:${Math.floor(to / (10 * MIN))}`;
+  if (shipMemo.key === key) return shipMemo.value;
+  let value = null;
+  try {
+    const u = `https://api.github.com/repos/${REPO()}/commits?sha=main&per_page=100&since=${new Date(from).toISOString()}&until=${new Date(to).toISOString()}`;
+    const r = await D.fetch(u, { headers: { accept: "application/vnd.github+json", "user-agent": "troya-agent" }, signal: AbortSignal.timeout(10_000) });
+    const rows = r.ok ? await r.json() : null;
+    if (Array.isArray(rows)) value = { ...pickShipped(rows.map((x) => x?.commit?.message || "")), url: `https://github.com/${REPO()}/commits/main` };
+  } catch {}
+  if (value) shipMemo = { key, value };
+  return value;
+}
 /** one Telegram message for everything that is ready: the event's own text when it is alone, else one row each */
 export function compose(items, { max = 10 } = {}) {
   if (!items.length) return null;
@@ -286,6 +348,7 @@ export function xDigest(c, top = [], hours = 4) {
 }
 export function xRecap(c) {
   const rows = recapRows(c);
+  if (c.shipped?.count) rows.push(`${plural(c.shipped.count, "code update", "code updates")} shipped, public on GitHub`);
   if (!rows.length) return null;
   return fit(xSafe(`Today on Troya (24h to ${String(c.hour).padStart(2, "0")}:00 UTC):\n${rows.join("\n")}\nhttps://troya.codes/stats`, { allowTroya: true }));
 }
@@ -316,11 +379,12 @@ export function mcStep(cur, hours, tiers, { nowKey, margin = 0.05, confirm = 2 }
 /* ---------------- dependencies (the tests hand in stubs) ---------------- */
 const D = {
   now: () => Date.now(),
-  sendTg: async (text) => {
+  fetch: (...a) => fetch(...a),
+  sendTg: async (text, { general = false } = {}) => {
     const T = process.env.TELEGRAM_BOT_TOKEN || "";
     if (!T) return { ok: false, description: "TELEGRAM_BOT_TOKEN is not set" };
     const j = await fetch(`https://api.telegram.org/bot${T}/sendMessage`, { method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(20_000),
-      body: JSON.stringify({ chat_id: CFG().chat, ...(Number(process.env.TG_THREAD_BUYS || 0) ? { message_thread_id: Number(process.env.TG_THREAD_BUYS) } : {}), text, parse_mode: "HTML", link_preview_options: { is_disabled: true } }) }).then((r) => r.json()).catch((e) => ({ ok: false, description: e.message }));
+      body: JSON.stringify({ chat_id: CFG().chat, ...(!general && Number(process.env.TG_THREAD_BUYS || 0) ? { message_thread_id: Number(process.env.TG_THREAD_BUYS) } : {}), text, parse_mode: "HTML", link_preview_options: { is_disabled: true } }) }).then((r) => r.json()).catch((e) => ({ ok: false, description: e.message }));
     if (j?.description) j.description = String(j.description).split(T).join("…");           // never the token in a log
     return j;
   },
@@ -704,7 +768,11 @@ export async function digestText(from, to) {
   const c = await countsFor(from, to);
   return xDigest(c, await topLaunches(c.real), Math.round((to - from) / HOUR));
 }
-async function recapCounts(target) { return { ...(await countsFor(target - DAY, target, { trades: true })), hour: CFG().recapHour }; }
+async function recapCounts(target, { ship = shippedOn() } = {}) {
+  const c = { ...(await countsFor(target - DAY, target, { trades: true })), hour: CFG().recapHour };
+  if (ship) c.shipped = await shippedFor(target - DAY, target);
+  return c;
+}
 const recapAt = (now) => { const d = new Date(now); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), CFG().recapHour); };
 
 async function scheduleTick() {
@@ -723,8 +791,9 @@ async function scheduleTick() {
   const counts = await recapCounts(target);
   const m = recapMsg(counts);
   note("recap", m ? m.line : "nothing to recap", { day });
-  if (!m) return;
-  if (tgMode() !== "off") S.queue.push({ key: `recap:${day}`, kind: "recap", t: target, data: { msg: m }, readyAt: now, tries: 0 });
+  if (counts.shipped && tgMode() !== "off") await tgShipped(`shipped:${day}`, shippedMsg(counts.shipped));
+  if (!m && !counts.shipped?.count) return;
+  if (m && tgMode() !== "off") S.queue.push({ key: `recap:${day}`, kind: "recap", t: target, data: { msg: m }, readyAt: now, tries: 0 });
   if (xMode() !== "off") await xPost("recap", `xrecap:${day}`, xRecap(counts), true);
 }
 
@@ -798,7 +867,8 @@ export async function preview() {
   return {
     telegram: { mode: tgMode(), next: compose(items), queued: S.queue.length, earliestAt: Math.max(S.tg.lastAt + c.gapMs, now) },
     x: { mode: xMode(), digestSoFar: await digestText(from, now).catch(() => null), nextDigestAt: from + c.xEveryMs },
-    recap: { at: target, telegramSoFar: counts ? recapMsg(counts)?.text || null : null, xSoFar: counts ? xRecap(counts) : null },
+    recap: { at: target, telegramSoFar: counts ? recapMsg(counts)?.text || null : null, xSoFar: counts ? xRecap(counts) : null,
+      shipped: { on: shippedOn(), repo: REPO(), telegram: counts?.shipped ? shippedMsg(counts.shipped) : null, ...(await (async () => { if (shippedOn() || !counts) return {}; const sc = { ...counts, shipped: await shippedFor(Math.min(now, target) - DAY, Math.min(now, target)) }; return { telegramIfOn: shippedMsg(sc.shipped), xIfOn: xRecap(sc) }; })().catch(() => ({}))) } },
   };
 }
 

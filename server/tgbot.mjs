@@ -669,8 +669,17 @@ function inMemberTalk(m, prev) {
   pal.at = now;
   return true;
 }
+// the "we want the dev" and dev-complaint rules read the member's own words only (11 Dec 2026: Xivor70's idea in Ideas & Bugs
+// quoted the "where is the dev" question it would answer, and the bot went quiet to him for 12 hours and told the owner he
+// wanted the dev): quoted text is left out, and a filed idea or bug report (the Ideas & Bugs topic, a line opening with
+// IDEA or BUG, or a long write-up over 400 characters) is never read as one
+const ownWords = (text) => String(text).replace(/[“"«][^”"»\n]{0,200}[”"»]/g, " ");
+const isWriteUp = (m, text) => (m.is_topic_message && m.message_thread_id === ideasThread()) || /^\s*(?:idea|bug|suggestion|proposal)\b/i.test(text) || text.length > 400;
 const ACK = /^(?:ok(?:ay|ey|e)?|k{1,2}|alright|all right|got it|gotcha|noted|understood|roger|cool|nice|great|perfect|thanks?(?: you| bro| man| mate| sir| team)?|thank u|thx|tq|ty|tysm|siap|sip|oke(?:y)?|mantap|makasih|terima kasih|[\u{1F44D}\u{1F44C}\u{1F64F}\u{2705}\u{1F525}\u{2764}\u{FE0F}\u{1F600}-\u{1F64F}\s]+)[\s.!]*$/iu;
 function wantsAnswer(m, me) {
+  // in a forum topic every message without its own reply arrow points at the topic's first message; that is not a reply to
+  // its author (11 Dec 2026: an idea in Ideas & Bugs, a topic the dev opened as the anonymous admin, read as "talking to the dev")
+  if (m.reply_to_message && (m.reply_to_message.forum_topic_created || (m.is_topic_message && m.reply_to_message.message_id === m.message_thread_id))) m = { ...m, reply_to_message: undefined };
   // the dev writes as the anonymous group admin: his reply to a member counts as a person answering them
   if (m.reply_to_message?.from?.id && (m.from?.username === "GroupAnonymousBot" || (m.sender_chat && m.sender_chat.id === m.chat.id))) devReplied.set(`${m.chat.id}:${m.reply_to_message.from.id}`, Date.now());
   if (m.from?.is_bot) return false;
@@ -684,7 +693,8 @@ function wantsAnswer(m, me) {
   if (m.chat.type === "private") return true;
   const mention = me?.username && text.toLowerCase().includes("@" + me.username.toLowerCase());
   const qk = `${m.chat.id}:${m.from?.id}`;
-  if (NO_BOT.test(text) && !mention) {
+  const writeUp = isWriteUp(m, text), own = ownWords(text);
+  if (!writeUp && NO_BOT.test(own) && !mention) {
     const first = !((quietFor.get(qk) || 0) > Date.now());
     quietFor.set(qk, Date.now() + 12 * 3600_000);
     if (first) {
@@ -700,7 +710,7 @@ function wantsAnswer(m, me) {
     quietFor.delete(qk);
   }
   const toBot = !!(me?.id && m.reply_to_message?.from?.id === me.id);
-  if (!mention && devGripe(text)) {   // a reply to the bot too ("Pass my message to the dev if u care. Bunch of fools", 10 Dec)
+  if (!mention && !writeUp && devGripe(own)) {   // a reply to the bot too ("Pass my message to the dev if u care. Bunch of fools", 10 Dec)
     devTalk.set(qk, Date.now() + 30 * 60_000);
     if (Date.now() - (devAlerted.get(qk) || 0) > 3 * 3600_000) {
       devAlerted.set(qk, Date.now());
@@ -715,7 +725,7 @@ function wantsAnswer(m, me) {
   // a reply to the dev's own post (the owner writes as the anonymous group admin, 2 Dec 2026) is a conversation with the dev:
   // the bot never answers it for him, the owner gets it on Telegram
   const toDev = m.reply_to_message && (m.reply_to_message.from?.username === "GroupAnonymousBot" || (m.reply_to_message.sender_chat && m.reply_to_message.sender_chat.id === m.chat.id));
-  if ((DEV_CALL.test(text) || toDev) && !mention && !(me?.id && m.reply_to_message?.from?.id === me.id)) {
+  if (((!writeUp && DEV_CALL.test(own)) || toDev) && !mention && !(me?.id && m.reply_to_message?.from?.id === me.id)) {
     if (Date.now() - (devAlerted.get(qk) || 0) > 3 * 3600_000) {
       devAlerted.set(qk, Date.now());
       const esc = (x) => String(x || "").replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]));
@@ -1678,4 +1688,4 @@ export async function startRaid(tg, { chat = "@troyaagent", handle = "Troyaagent
   await gStore.update(RAID_FILE, {}, (s) => { if (s.pick?.track) { s.pick.track.chatId = sent.result.chat.id; s.pick.track.msg = sent.result.message_id; } return s; });
   return { chatId: sent.result.chat.id, msg: sent.result.message_id };
 }
-export const _answerTest = { NO_BOT, ANGRY, asksUs, devGripe, asStatement, ABOUT_DEV, wantsAnswer };
+export const _answerTest = { NO_BOT, ANGRY, asksUs, devGripe, asStatement, ABOUT_DEV, wantsAnswer, ownWords, isWriteUp };

@@ -831,11 +831,21 @@ async function tgExec(name, a = {}) {
       const f = JSON.parse(readFileSync(process.env.DATA_DIR ? `${process.env.DATA_DIR}/fee-split.json` : new URL("../data/fee-split.json", import.meta.url), "utf8"));
       const k = Object.keys(f.days || {}).sort().slice(-1)[0], d = k ? f.days[k] : null;
       if (d) fee = { ranAt: t(d.at), stakers: d.stakers?.status === "sent" ? `paid ${d.stakers.sentEth ?? d.stakers.sendEth} ETH` : "nothing to pay this hour", burn: d.burn?.burnHash ? `bought back and burned (burn tx ${d.burn.burnHash})` : d.burn?.status === "waiting" ? "set aside, under the smallest buyback" : "nothing to burn this hour" };
+      // the split runs every hour but moves ETH on chain only when creator fees came in: the last hour that did, so a
+      // quiet stretch is never told as "runs on chain every hour" (11 Dec 2026: the X bot said so 16 h after the last payout)
+      const ks = Object.keys(f.days || {}).sort();
+      for (let i = ks.length - 1; i >= 0 && fee; i--) {
+        const v = f.days[ks[i]];
+        if (v?.stakers?.status !== "sent" && !v?.burn?.burnHash) continue;
+        fee.lastOnChain = { at: t(v.at), hoursAgo: v.at ? Math.round((Date.now() - v.at) / 3600_000) : null,
+          stakers: v.stakers?.status === "sent" ? `${v.stakers.sentEth ?? v.stakers.sendEth} ETH to stakers` : null, burn: v.burn?.burnHash ? `buyback and burn, tx ${v.burn.burnHash}` : null };
+        break;
+      }
     } catch { /* no ledger */ }
     const clean = (v) => String(v || "").replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 20);
     return { sentry: items.slice(0, 3).map((x) => ({ coin: x.symbol ? `$${clean(x.symbol)}` : x.token, verdict: x.verdict?.v || x.verdict || null, at: t(x.at || x.checkedAt) })),
       feeSplit: fee, burnedTotal: burn?.burned || null, pages: { record: "troya.codes/record", fees: "troya.codes/fees", proof: "troya.codes/proof" },
-      note: "Read just now from Troya's own records and the chain. A failed verdict means the Gate blocked that launch." };
+      note: "Read just now from Troya's own records and the chain. A failed verdict means the Gate blocked that launch. The fee split checks every hour but moves ETH on chain only when creator fees came in: if this hour paid nothing, say when the last on-chain payout was (feeSplit.lastOnChain), never that it pays or runs on chain every hour." };
   }
   if (name === "heel_finding") {
     const addr = (String(a.address || "").match(/0x[0-9a-fA-F]{40}/) || [])[0];

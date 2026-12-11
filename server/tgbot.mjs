@@ -632,6 +632,43 @@ function personAnswered(qk, username, since) {
     return Array.isArray(rows) && rows.some((r) => r && r.at > since && String(r.to || "").replace(/^@/, "").toLowerCase() === u);
   } catch { return false; }
 }
+// a follow-up in a talk between two members (11 Dec 2026: Gab replied "Did you sell?" to James, James answered "Yes", then
+// Gab's "Why are you still here, then?", sent without the reply arrow, got the bot's "I'm here to keep the group clean"):
+// once one member replies to another, each of them is talking with the other for 10 minutes, and a line that is not a reply,
+// sent right after the other one spoke, belongs to that talk; a question to the project about its plans still gets answered
+const talkWith = new Map();     // "chat:user" → { uid, at }: the member they are talking with
+const lastSpeaker = new Map();  // chat id → { uid, at }: the last member (not a bot, not a join) who wrote there
+const TALK_MS = 10 * 60_000;
+// the same goes for a line that tags another member ("Have u sold? @TSUdefi", 11 Dec 2026): it is said to them, not to the bot
+const memberIds = new Map();    // lower-case username → user id, from the members seen writing
+// only a tag that opens or closes the line counts as talking to that person; "what about @someone's post?" can still be asked
+const tagged = (text, me) => [...String(text).trim().matchAll(/^@([A-Za-z0-9_]{4,32})\b|(?:^|\s)@([A-Za-z0-9_]{4,32})[\s.!?,]*$/g)].map((x) => (x[1] || x[2]).toLowerCase())
+  .filter((u) => u !== String(me?.username || "").toLowerCase() && !/troya|bot$/i.test(u));
+function noteSpeaker(m, me) {
+  if (m.chat.type === "private" || m.from?.is_bot || m.new_chat_members || m.left_chat_member) return null;
+  const prev = lastSpeaker.get(m.chat.id) || null, now = Date.now();
+  lastSpeaker.set(m.chat.id, { uid: m.from?.id, at: now });
+  if (m.from?.username) memberIds.set(m.from.username.toLowerCase(), m.from.id);
+  const pals = [];
+  const r = m.reply_to_message?.from;
+  if (r && !r.is_bot && r.id !== m.from?.id && r.username !== "GroupAnonymousBot") pals.push(r.id);
+  for (const u of tagged(m.text || m.caption || "", me)) { const id = memberIds.get(u); if (id && id !== m.from?.id) pals.push(id); }
+  for (const id of pals) {
+    talkWith.set(`${m.chat.id}:${m.from?.id}`, { uid: id, at: now });
+    talkWith.set(`${m.chat.id}:${id}`, { uid: m.from?.id, at: now });
+  }
+  if (lastSpeaker.size > 500) lastSpeaker.delete(lastSpeaker.keys().next().value);
+  if (memberIds.size > 5000) memberIds.delete(memberIds.keys().next().value);
+  if (talkWith.size > 2000) talkWith.delete(talkWith.keys().next().value);
+  return prev;
+}
+function inMemberTalk(m, prev) {
+  if (m.reply_to_message || !prev) return false;
+  const pal = talkWith.get(`${m.chat.id}:${m.from?.id}`), now = Date.now();
+  if (!pal || now - pal.at > TALK_MS || prev.uid !== pal.uid || now - prev.at > TALK_MS) return false;
+  pal.at = now;
+  return true;
+}
 const ACK = /^(?:ok(?:ay|ey|e)?|k{1,2}|alright|all right|got it|gotcha|noted|understood|roger|cool|nice|great|perfect|thanks?(?: you| bro| man| mate| sir| team)?|thank u|thx|tq|ty|tysm|siap|sip|oke(?:y)?|mantap|makasih|terima kasih|[\u{1F44D}\u{1F44C}\u{1F64F}\u{2705}\u{1F525}\u{2764}\u{FE0F}\u{1F600}-\u{1F64F}\s]+)[\s.!]*$/iu;
 function wantsAnswer(m, me) {
   // the dev writes as the anonymous group admin: his reply to a member counts as a person answering them
@@ -640,6 +677,7 @@ function wantsAnswer(m, me) {
   // a screenshot posted alone in the Ideas & Bugs topic (1 Dec 2026: TSUdefi's went unanswered and unfiled): the AI looks at it
   if (m.is_topic_message && m.message_thread_id === ideasThread() && (m.photo || m.document) && !String(m.text || m.caption || "").trim()) return true;
   const text = String(m.text || m.caption || "").trim();
+  const prevSpeaker = noteSpeaker(m, me);
   // in a private chat a file, a video or a picture on its own is a question too: the assistant can see it now
   if (m.chat.type === "private" && text.length < 2 && (m.photo || m.video || m.document || m.animation || m.video_note)) return true;
   if (text.length < 2 || text.startsWith("/")) return false;
@@ -704,6 +742,7 @@ function wantsAnswer(m, me) {
   // ... unless it asks the project itself what is planned (10 Dec 2026: TSUdefi asked "Are there any plans to develop a
   // wallet?" under lynx's message and went unanswered); "any plans to sell?" to another member stays theirs
   if (m.reply_to_message && !m.reply_to_message.from?.is_bot && m.reply_to_message.from?.id !== m.from?.id) return asksUs(text);
+  if (inMemberTalk(m, prevSpeaker) || tagged(text, me).length) return asksUs(text);
   if (QUESTION.test(text)) return true;
   // doubt said flat out: one calm answer with what shipped, at most once per member every 6 hours and once per group every
   // 15 minutes, so a troll gets the facts once and not a running argument
@@ -1639,4 +1678,4 @@ export async function startRaid(tg, { chat = "@troyaagent", handle = "Troyaagent
   await gStore.update(RAID_FILE, {}, (s) => { if (s.pick?.track) { s.pick.track.chatId = sent.result.chat.id; s.pick.track.msg = sent.result.message_id; } return s; });
   return { chatId: sent.result.chat.id, msg: sent.result.message_id };
 }
-export const _answerTest = { NO_BOT, ANGRY, asksUs, devGripe, asStatement, ABOUT_DEV };
+export const _answerTest = { NO_BOT, ANGRY, asksUs, devGripe, asStatement, ABOUT_DEV, wantsAnswer };

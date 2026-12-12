@@ -86,6 +86,7 @@ const MODULES = [
   "./routerkeeper.mjs", // TroyaFeeRouter keeper: one poke() an hour from the gas sponsor so the router has its price reads (/api/fee-router)
   "./agora.mjs",       // V11 F94 Agora: holders choose what ships next, one signed vote per wallet per week, weighted by $TROYA held (/api/agora)
   "./cattle.mjs",      // V11 F77 Cattle of the Sun: rules vaults on chain (principal, loss breaker, price guard), factory 0xd7BC…6ECA (/api/cattle)
+  "./xenia.mjs",       // V11 F75 Xenia (Agora round 1): the Agent Wallet trades the owner's own Safe through a module, inside limits the Safe wrote on chain (/api/xenia)
   "./dodona.mjs",      // V11 F101 Dodona, first round: daily price forecasts for reputation, Brier-graded against Chainlink (/api/dodona)
   "./philoetius.mjs",  // V11 F73 Philoetius: revoke now, and guards (zero-value permits) sent for you when a spender turns dangerous (/api/philoetius)
   "./machaon.mjs",     // F102 Machaon, the golden hour: how the coins left a drained wallet, what is still open, a sealed file, attackers to Trident (/api/machaon)

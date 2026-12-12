@@ -68,6 +68,8 @@ export async function listable() {
   memo = { at: Date.now(), v: out };
   return out;
 }
+/** Tests only: a fixed list when api.robinhood.com cannot be reached from the test machine. */
+export const _testListable = (v) => { memo = { at: Date.now(), v }; };
 export async function vaultView(addr) {
   const v = getAddress(addr);
   const [owner, agent, principal, dd, slip, hw, frozen, n] = await Promise.all(["owner", "agent", "principalUsd", "maxDrawdownBps", "maxSlippageBps", "highWaterUsd", "frozen", "assetCount"].map((f) => call(v, vault, f).then((x) => x[0])));

@@ -500,6 +500,49 @@ async function execute(owner, { kind, params = {}, rationale = "", source = "app
       try { await w.provider.call({ from: w.address, to: v.vault, data }); }
       catch (e) { return await blocked(owner, kind, summary, [`The vault refused it on chain: ${C.reasonOf(e)}`], gate, source, proposalId); }
       result = { steps: [await send(owner, w, { to: v.vault, data, value: 0n }, summary)], vault: v.vault };
+    } else if (kind === "xenia_trade") {
+      // F75 Xenia: the Agent Wallet trades the coins in the owner's own Safe through the TroyaXenia module. Troya's checks run
+      // first (the Gate, the owner's policy and caps); then the module's limits decide on chain (the Safe's coin and router
+      // lists, the agent's daily and total USD, its end date, the Chainlink price guard, the stop switch). The route is
+      // KyberSwap's, built for the Safe as sender and recipient, so the coins never leave the Safe except into the swap.
+      const X = await import("./xenia.mjs");
+      const { KYBER_ROUTER } = await import("./cattle.mjs");
+      const w = signer(r, owner, "robinhood");
+      const v = await X.safeView(params.safe);
+      const ZERO = "0x0000000000000000000000000000000000000000";
+      const addrOf = (t) => (!t || t === "native" || /^eth$/i.test(t) ? ZERO : t);
+      const tIn = addrOf(params.tokenIn), tOut = addrOf(params.tokenOut);
+      const inAsset = v.assets.find((x) => x.listed && lcs(x.address) === lcs(tIn)), outAsset = v.assets.find((x) => x.listed && lcs(x.address) === lcs(tOut));
+      const q = await quoteSwap({ tokenIn: tIn === ZERO ? "ETH" : tIn, tokenOut: tOut === ZERO ? "ETH" : tOut, amountIn: params.amountIn, slippagePct: params.slippagePct || 1 });
+      gate = await gateSwap(q);
+      usd = q.tokenIn.native ? q.amountIn * ep : (q.tokenIn.priceUsd || 0) * q.amountIn;
+      summary = `Safe ${String(v.safe).slice(0, 8)}…: ${q.amountIn} ${q.tokenIn.symbol} → ${q.tokenOut.symbol}`;
+      side = await swapSide(q);
+      const pc = await checkAction(owner, { kind: "swap", usd, token: q.tokenOut.native ? q.tokenIn.address : q.tokenOut.address, side });
+      const cap = await capCheck(owner, r, usd, source);
+      const reasons = [...pc.reasons, ...cap, ...(gate.pass ? [] : gate.checks.filter((c) => c.status === "fail").map((c) => `${c.name}: ${c.detail}`))];
+      if (!v.owners.some((o) => lcs(o) === lcs(owner))) reasons.push("You are not an owner of this Safe.");
+      if (!v.moduleEnabled) reasons.push("Xenia is not enabled on this Safe.");
+      const mine = v.agents.find((a) => lcs(a.agent) === lcs(w.address));
+      if (!mine) reasons.push("Your Agent Wallet is not an agent of this Safe.");
+      else if (mine.expired) reasons.push("Your Agent Wallet's grant on this Safe has ended: give it a new one on troya.codes/xenia.");
+      if (v.stopped) reasons.push("The Safe's stop switch is on: start it again on troya.codes/xenia.");
+      if (!inAsset || !outAsset) reasons.push("Both coins must be on the Safe's list.");
+      if (!v.kyberAllowed) reasons.push("KyberSwap's router is not allowed by this Safe.");
+      if (mine && !mine.expired && usd > mine.leftTodayUsd) reasons.push(`About $${usd.toFixed(2)} is more than your Agent Wallet may still spend today ($${mine.leftTodayUsd.toFixed(2)}).`);
+      if (reasons.length) return await blocked(owner, kind, summary, reasons, gate, source, proposalId);
+      let amountRaw = null;
+      try { amountRaw = parseUnits(String(params.amountIn), inAsset.decimals); } catch {}
+      if (!amountRaw || amountRaw <= 0n) return await blocked(owner, kind, summary, ["Send an amount above zero."], gate, source, proposalId);
+      const { kyberRoute, kyberBuild } = await import("./kyber.mjs");
+      const route = await kyberRoute({ tokenIn: tIn, tokenOut: tOut, amountIn: amountRaw });
+      if (lcs(route.router) !== lcs(KYBER_ROUTER)) return await blocked(owner, kind, summary, ["KyberSwap answered with another router."], gate, source, proposalId);
+      const built = await kyberBuild({ routeSummary: route.routeSummary, router: route.router, sender: v.safe, recipient: v.safe, slippageBps: Math.round((Number(params.slippagePct) || 1) * 100) });
+      const data = X.xeniaI.encodeFunctionData("trade", [v.safe, KYBER_ROUTER, tIn, tOut, amountRaw, built.data]);
+      // the module's limits, rehearsed before anything is signed: a cap, an end date, a stop or a price-guard refusal stops here
+      try { await w.provider.call({ from: w.address, to: X.moduleAddr(), data }); }
+      catch (e) { return await blocked(owner, kind, summary, [`The Safe's limits refused it on chain: ${X.reasonOf(e)}`], gate, source, proposalId); }
+      result = { steps: [await send(owner, w, { to: X.moduleAddr(), data, value: 0n }, summary)], safe: v.safe };
     } else if (kind === "perp" || kind === "close") {
       const hl = await mod("hl");
       if (typeof hl.hlPlaceOrder !== "function") throw new HttpError(501, "Perp execution is not available on this server yet.");
@@ -809,7 +852,7 @@ export async function register(r, ctx) {
       return executeForUser(s.address, { kind: p.kind, params: p.params, rationale: p.rationale || "Approved proposal", source, proposalId: p.id, lot: p.lot || null });
     }
     const kind = String(body.kind || "");
-    if (!["swap", "perp", "perp_funded", "close", "withdraw", "hl_fund", "vault_trade"].includes(kind)) throw new HttpError(400, "Unknown action.");
+    if (!["swap", "perp", "perp_funded", "close", "withdraw", "hl_fund", "vault_trade", "xenia_trade"].includes(kind)) throw new HttpError(400, "Unknown action.");
     return executeForUser(s.address, { kind, params: body.params || {}, rationale: String(body.rationale || "Requested in the app").slice(0, 300), source });
   });
 

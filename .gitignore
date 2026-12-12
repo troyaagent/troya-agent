@@ -57,6 +57,7 @@
 !/tools/story-test.mjs
 !/tools/machaon-test.mjs
 !/tools/xenia-fork-test.mjs
+!/tools/xenia-server-test.mjs
 !/render/
 node_modules/
 .DS_Store

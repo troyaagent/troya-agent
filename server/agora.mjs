@@ -37,6 +37,10 @@ export const FIRST = {
   ],
 };
 
+// phases that went live after a round offering them had opened (Nausicaa shipped 4 Dec, round 2 opened 7 Dec with it still
+// listed): the page says so beside the option, a win for one is shown as already live, and the next round leaves them out
+export const SHIPPED = { nausicaa: "4 Dec 2026" };
+
 let weightOverride = null;   // tests only
 async function weightOf(address) {
   if (weightOverride) return weightOverride(address);
@@ -56,7 +60,8 @@ function tally(r, final = false) {
 }
 const pubRound = (r, address = null, final = false) => ({
   id: r.id, question: r.question, opensAt: r.opensAt, closesAt: r.closesAt, closed: !!r.closed,
-  options: r.options, tally: tally(r, final || !!r.closed), result: r.result || null,
+  options: r.options.map((o) => ({ ...o, shipped: SHIPPED[o.key] || null })), tally: tally(r, final || !!r.closed),
+  result: r.result ? { ...r.result, ...(r.result.winner && SHIPPED[r.result.winner.key] ? { winner: { ...r.result.winner, shipped: SHIPPED[r.result.winner.key] } } : {}) } : null,
   ...(address && r.votes?.[lc(address)] ? { yourVote: { choice: r.votes[lc(address)].choice, weight: r.votes[lc(address)].weight, at: r.votes[lc(address)].at } } : {}),
 });
 
@@ -117,7 +122,7 @@ async function closeDue() {
     const receipt = await seal("agora", `round-${r.id}`, { id: r.id, question: r.question, tally: t }).catch(() => null);
     if (receipt?.hash) result.receipt = { hash: receipt.hash, seq: receipt.seq };
     const now = Date.now();
-    const rest = r.options.filter((o) => !winner || o.key !== winner.key);
+    const rest = r.options.filter((o) => (!winner || o.key !== winner.key) && !SHIPPED[o.key]);
     await store.update(FILE, { rounds: [] }, (x) => {
       const i = x.rounds.findIndex((y) => y.id === r.id);
       x.rounds[i] = { ...done, closed: true, result };
@@ -125,7 +130,7 @@ async function closeDue() {
       x.rounds = x.rounds.slice(-30);
       return x;
     });
-    import("./community.mjs").then((C) => C.notifyAdmins(`<b>Agora round ${r.id} closed</b>\n${winner ? `${winner.title}: ${winner.pct}% of the weight` : "No votes"} · ${t.voters} voter${t.voters === 1 ? "" : "s"}`)).catch(() => {});
+    import("./community.mjs").then((C) => C.notifyAdmins(`<b>Agora round ${r.id} closed</b>\n${winner ? `${winner.title}: ${winner.pct}% of the weight${SHIPPED[winner.key] ? ` (already live since ${SHIPPED[winner.key]})` : ""}` : "No votes"} · ${t.voters} voter${t.voters === 1 ? "" : "s"}`)).catch(() => {});
   } finally { busy = false; }
 }
 
@@ -154,4 +159,4 @@ export async function register(r, ctx) {
   setInterval(() => closeDue().catch((e) => console.warn("[agora]", e.message)), 10 * 60_000).unref?.();
 }
 
-export const _test = { vote, tally, closeDue, ensureRound, nextMonday, setStore: (s) => { store = s; }, setWeight: (f) => { weightOverride = f; }, DOMAIN, TYPES };
+export const _test = { vote, tally, closeDue, ensureRound, nextMonday, pubRound, setStore: (s) => { store = s; }, setWeight: (f) => { weightOverride = f; }, DOMAIN, TYPES };

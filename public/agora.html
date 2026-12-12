@@ -100,11 +100,11 @@ async function load() {
     $("[data-a-q]").textContent = round.question;
     const t = new Map(round.tally.options.map((o) => [o.key, o]));
     $("[data-a-opts]").innerHTML = round.options.map((o) => { const x = t.get(o.key) || { pct: 0, weight: 0, voters: 0 }; const mine = round.yourVote?.choice === o.key;
-      return `<article class="ag-o${mine ? " mine" : ""}"><b>${esc(o.title)}${mine ? " · your vote" : ""}</b><button class="pn-pill" type="button" data-vote="${esc(o.key)}">${mine ? "Voted" : "Vote"}</button><p>${esc(o.line)}</p>
+      return `<article class="ag-o${mine ? " mine" : ""}"><b>${esc(o.title)}${mine ? " · your vote" : ""}</b><button class="pn-pill" type="button" data-vote="${esc(o.key)}">${mine ? "Voted" : "Vote"}</button><p>${esc(o.line)}${o.shipped ? ` <span class="ag-note">Already live since ${esc(o.shipped)}: a vote for it asks for more of it.</span>` : ""}</p>
         <div class="bar"><i style="width:${Math.max(0, Math.min(100, x.pct))}%"></i></div><span class="num" style="grid-column:1/-1;text-align:left">${x.pct}% · ${big(x.weight)} $TROYA · ${x.voters} voter${x.voters === 1 ? "" : "s"}</span></article>`; }).join("");
     $("[data-a-tally]").textContent = `${round.tally.voters} voter${round.tally.voters === 1 ? "" : "s"}, ${big(round.tally.weight)} $TROYA of weight so far. Weights are read again at the close; the smaller counts.`;
   }
-  $("[data-a-past]").innerHTML = (d.closed || []).filter((r) => !r.result?.replaced).map((r) => `<div class="ag-past"><b>Round ${r.id}: ${esc(r.result?.winner?.title || "no votes")}</b>${r.result?.winner ? ` · ${r.result.winner.pct}% of ${big(r.result.weight)} $TROYA from ${r.result.voters} voter${r.result.voters === 1 ? "" : "s"}` : ""}<br><span class="ag-note">${esc(r.question)} · closed ${utc(r.closesAt)}</span></div>`).join("") || `<p class="ag-note">No closed round yet.</p>`;
+  $("[data-a-past]").innerHTML = (d.closed || []).filter((r) => !r.result?.replaced).map((r) => `<div class="ag-past"><b>Round ${r.id}: ${esc(r.result?.winner?.title || "no votes")}${r.result?.winner?.shipped ? ` (already live since ${esc(r.result.winner.shipped)})` : ""}</b>${r.result?.winner ? ` · ${r.result.winner.pct}% of ${big(r.result.weight)} $TROYA from ${r.result.voters} voter${r.result.voters === 1 ? "" : "s"}` : ""}<br><span class="ag-note">${esc(r.question)} · closed ${utc(r.closesAt)}</span></div>`).join("") || `<p class="ag-note">No closed round yet.</p>`;
 }
 async function onRobinhood(eth) {
   try { await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0x1237" }] }); }

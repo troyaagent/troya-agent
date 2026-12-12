@@ -176,11 +176,19 @@ export function gradMsg(d) {
     text: `<b>Graduated</b>\n${title}, launched on Troya, just graduated to Uniswap v4 on Robinhood Chain.\n${link(coinUrl(d.token), "Chart and Troya Gate on troya.codes")}`,
     line: `Graduated: ${title}, launched on Troya, now on Uniswap v4 · ${link(coinUrl(d.token), "page")}` };
 }
-const dayLabel = (k) => new Date(`${k}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+// the fee split's keys went hourly ("2026-12-10T12"); a day key ("2026-12-10") still reads as the day. Read as a whole day the
+// hourly key made "the share for Invalid Date" in the group (10 Dec 2026 12:07 UTC)
+const dayLabel = (k) => {
+  const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}))?/.exec(String(k || ""));
+  const t = m ? Date.parse(`${m[1]}T00:00:00Z`) : NaN;
+  if (!Number.isFinite(t)) return "this period";
+  const day = new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  return m[2] ? `the ${m[2]}:00 UTC hour on ${day}` : day;
+};
 export function payoutMsg(d) {
   const tx = isTx(d.hash) ? link(`${EXPLORER}/tx/${d.hash}`, `${d.hash.slice(0, 10)}…`) : "";
   return {
-    text: `<b>Paid to $TROYA stakers</b>\n${fmtEth(d.eth)} ETH paid to $TROYA stakers today (the share for ${dayLabel(d.day)}), sent into the staking contract. Claim any time.\n${tx ? `Tx ${tx} · ` : ""}${link(`${SITE}/stake`, "troya.codes/stake")}`,
+    text: `<b>Paid to $TROYA stakers</b>\n${fmtEth(d.eth)} ETH paid to $TROYA stakers (the share for ${dayLabel(d.day)}), sent into the staking contract. Claim any time.\n${tx ? `Tx ${tx} · ` : ""}${link(`${SITE}/stake`, "troya.codes/stake")}`,
     line: `${fmtEth(d.eth)} ETH paid to $TROYA stakers (share for ${dayLabel(d.day)})${tx ? ` · tx ${tx}` : ""}` };
 }
 export function mcMsg(d) {

@@ -18,6 +18,13 @@ const NET = "robinhood";
 
 const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
 const STOCK_SET = new Set(STOCKS.map((s) => String(s.address).toLowerCase()));
+// fabricated volume on a whole row: millions from a handful of trades (the rule fold() and freshenPool() apply to each
+// GeckoTerminal pool). DexScreener rows pass through it too: on 12 Dec 2026, 21 fresh copies of PONS and CASHCAT read about
+// $60M each from about 50 trades, and the chain total that Troya Today prints read $1.2B (the real day was about $45M).
+const fabricatedVol = (t) => { if (!t || t.stock || STOCK_SET.has(t.address)) return false; const v = t.volume24hUsd || 0, tx = t.txns24h; if (!(v > 10_000) || tx == null) return false; return tx === 0 || v / tx > 50_000; };
+function scrubVolume(t) { if (fabricatedVol(t)) { t.volume24hUsd = 0; t.volume24hEth = 0; t.washVolume = true; } return t; }
+/** The chain's 24h volume: every coin row but stock tokens, fabricated volume left out. */
+const chainVolume = (rows) => [...rows].filter((t) => !t.stock && !fabricatedVol(t)).reduce((s, t) => s + (t.volume24hUsd || 0), 0);
 // the bundled list holds 63 stock tokens; Robinhood's stocks desk lists every one (203 on 18 Nov): merge them in at start and
 // every 6 h, so search, the board, Gate checks and copycat guards all know Firefly, ONTO, CBRS and the rest are stocks
 async function syncStocks() {
@@ -308,7 +315,7 @@ let boardSaveTimer = null;
     const s = JSON.parse(readFileSync(BOARD_FILE, "utf8"));
     if (!(Date.now() - (s.updatedAt || 0) < BOARD_MAX_AGE) || !Array.isArray(s.rows)) return;
     board.rows = new Map(s.rows.filter((t) => t?.address).map((t) => [t.address, t]));
-    board.updatedAt = s.updatedAt; board.volumeUsd = s.volumeUsd || 0; board.cursor = Number.isInteger(s.cursor) && s.cursor >= 0 ? s.cursor : 0;
+    board.updatedAt = s.updatedAt; board.volumeUsd = chainVolume(board.rows.values()); board.cursor = Number.isInteger(s.cursor) && s.cursor >= 0 ? s.cursor : 0;
     for (const t of board.rows.values()) if (t.image) IMAGES.set(t.address, t.image);
     // real liquidity and the on-chain supply come back too (a chain price is never reused after a restart)
     for (const [a, v] of Array.isArray(s.real) ? s.real : []) if (v && Number.isFinite(v.at)) REAL.set(a, v);
@@ -716,7 +723,7 @@ function publish(map, { full = false } = {}) {
   for (const [a, t] of board.rows) if (!next.has(a) && (now - (t.seenAt || 0) < keep || young(t))) next.set(a, t);
   board.rows = next;
   board.updatedAt = now;
-  board.volumeUsd = [...next.values()].filter((t) => !t.stock).reduce((s, t) => s + (t.volume24hUsd || 0), 0);
+  board.volumeUsd = chainVolume(next.values());
   saveBoard();
 }
 let boardTimer = null;
@@ -773,7 +780,7 @@ export async function adoptRows(addresses, { launchpad = null, max = 40, staleMs
     if (pairs.length) REAL.set(a, { usd: realFromPairs(pairs, a, ethUsd), at: Date.now() });
     const now = Date.now();
     const old = board.rows.get(a);
-    board.rows.set(a, { ...(old || {}), ...r, ...(launchpad ? { launchpad, tradable: true } : {}), createdAt: old?.createdAt || r.createdAt, priceAt: now, priceSource: "DexScreener", seenAt: now, _adopted: true });
+    board.rows.set(a, scrubVolume({ ...(old || {}), ...r, ...(launchpad ? { launchpad, tradable: true } : {}), createdAt: old?.createdAt || r.createdAt, priceAt: now, priceSource: "DexScreener", seenAt: now, _adopted: true }));
     if (r.image) IMAGES.set(a, r.image);
     n++;
   }
@@ -975,6 +982,7 @@ function freshen(row, pairs, ethUsd, now = Date.now()) {
   });
   row.txns24h = (row.buys24h || 0) + (row.sells24h || 0);
   row.volume24hEth = ethUsd ? (row.volume24hUsd || 0) / ethUsd : null;
+  scrubVolume(row);
   row.liquidityEth = ethUsd && row.liquidityUsd != null ? row.liquidityUsd / ethUsd : null;
   row.mcapEth = ethUsd && row.mcapUsd != null ? row.mcapUsd / ethUsd : null;
   return true;
@@ -1033,7 +1041,7 @@ async function sweepStale() {
       const byPool = new Map(d.data.map((p) => { const pr = poolRow(p, inc); return [pr.pool, pr]; }));
       for (const t of part) { const pr = byPool.get(t.pool); if (pr && pr.base === t.address) freshenPool(t, pr, ethUsd); }
     }
-    board.volumeUsd = [...board.rows.values()].filter((t) => !t.stock).reduce((s, t) => s + (t.volume24hUsd || 0), 0);
+    board.volumeUsd = chainVolume(board.rows.values());
     saveBoard();
   } finally { sweepBusy = false; }
 }

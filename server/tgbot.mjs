@@ -1550,6 +1550,9 @@ Nobody from Troya DMs first or asks for a seed phrase or private key.` });
     }
   } catch (e) { text = `Could not read that right now (${esc(String(e.message || e).slice(0, 80))}). Try again in a moment.`; }
   const sent = await tg("sendMessage", { chat_id: chatId, text, parse_mode: "HTML", link_preview_options: preview ? { url: preview, prefer_large_media: true } : { is_disabled: true }, reply_parameters: { message_id: replyTo || m.message_id, allow_sending_without_reply: true }, ...(markup ? { reply_markup: markup } : {}) });
+  // command answers join the group log too, so whoever reads it sees the question was answered (13 Dec 2026: a "ca" answered
+  // by the bot looked unanswered in the log, which only held the AI's replies)
+  if (home && sent?.ok) logChat({ id: sent.result.message_id, from: "Troya bot", user: me?.username || null, bot: true, text: `[/${cmd}] ${String(text).replace(/<[^>]+>/g, "").slice(0, 800)}`, reply: replyTo || m.message_id });
   if (board) {
     raidMark(chatId, sent?.result?.message_id);
     // a live raid keeps the id of the board it updates, across restarts

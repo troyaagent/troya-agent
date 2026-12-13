@@ -9,7 +9,9 @@
 //   · $TROYA itself: the burn read on chain, what is staked, its own day on the market
 // An edition is written once a day just after 00:00 UTC for the day that ended (data/demodocus/YYYY-MM-DD.json) and never
 // rewritten (only in the first two hours after midnight UTC, since the market numbers are read live). Before the first
-// edition, /api/today answers a draft of the last 24 hours, marked as a draft.
+// edition, /api/today answers a draft of the last 24 hours, marked as a draft. A figure later found wrong is not quietly
+// replaced: it is withdrawn in the edition with the reason (market.withdrawn), as on 13 Dec 2026 when the chain total
+// turned out to count copycat pools that reported fabricated volume (fixed in market.mjs the same day).
 //   GET /api/today              the latest edition (or today's draft)      GET /api/today/:date   one edition
 //   GET /api/today/:date/text   the edition as plain text, to paste into any AI assistant (Copy for AI)
 import { mkdir, readFile, writeFile, readdir } from "node:fs/promises";
@@ -89,7 +91,9 @@ function linesOf(v) {
   const m = v.market, c = v.checks, g = c.graded, r = v.record, t = v.troya;
   const name = (x) => `$${x.symbol}`;
   const out = [];
-  out.push(`Robinhood Chain traded ${usd(m.volume24hUsd)} in 24 hours${m.busiest[0] ? `, led by ${m.busiest.slice(0, 3).map((x) => `${name(x)} (${usd(x.volume24hUsd)})`).join(", ")}` : ""}.`);
+  const led = m.busiest.slice(0, 3).map((x) => `${name(x)} (${usd(x.volume24hUsd)})`).join(", ");
+  if (m.volume24hUsd == null && m.withdrawn) out.push(`Robinhood Chain's 24-hour volume for this day is withdrawn: ${m.withdrawn}.${led ? ` Busiest coins: ${led}.` : ""}`);
+  else out.push(`Robinhood Chain traded ${usd(m.volume24hUsd)} in 24 hours${led ? `, led by ${led}` : ""}.`);
   if (m.up.length) out.push(`Biggest moves up: ${m.up.map((x) => `${name(x)} ${pct(x.change24h)}`).join(", ")}.`);
   if (m.down.length) out.push(`Biggest moves down: ${m.down.map((x) => `${name(x)} ${pct(x.change24h)}`).join(", ")}.`);
   out.push(`${m.born}${m.bornCapped ? "+" : ""} new coin${m.born === 1 ? "" : "s"} appeared on the board.`);

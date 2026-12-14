@@ -369,8 +369,20 @@ async function measure(token, { deep = true } = {}) {
     const key = c.kind === "team-allocation" ? (devList[0] || c.contract) : c.kind === "buyer" ? c.contract : c.owner || c.contract;
     eff.set(key, (eff.get(key) || 0n) + c.holds);
   }
+  // a fan cluster counts only what its wallets hold: a users' pool one of them paid into (staking, a vault, a launch locker)
+  // is many people's coins, not the cluster's. $TROYA, 14 Dec 2026: one holder staked 20M into TroyaStake, and the 179M
+  // (18.7%) every staker keeps there was read as his cluster's ("spread coins to 51 others, together 23%"), a false red flag
+  const pooled = new Set(contractsRead.filter((c) => c.kind === "users").map((c) => c.contract));
+  if (pooled.size) {
+    for (const c of fanClusters) {
+      const live = [...(fan.get(c.source) || [])].filter((a) => bal.get(a) > 0n && !pooled.has(a));
+      c.wallets = live.length;
+      c.holds = live.reduce((s2, a) => s2 + bal.get(a), 0n) + (bal.get(c.source) > 0n && !pooled.has(c.source) ? bal.get(c.source) : 0n);
+    }
+    fanClusters.splice(0, fanClusters.length, ...fanClusters.filter((c) => c.wallets >= 3).sort((a, b) => (b.holds > a.holds ? 1 : -1)));
+  }
   const effSorted = [...eff.entries()].sort((a, b) => (b[1] > a[1] ? 1 : -1));
-  const top10Eff = effSorted.slice(0, 10).reduce((s2, x) => s2 + x[1], 0n);
+  const top10Eff =effSorted.slice(0, 10).reduce((s2, x) => s2 + x[1], 0n);
   const insiderHold = [...eff.entries()].filter(([a]) => linkedToDev.has(a) || contractsRead.some((c) => c.team && (c.owner === a || c.contract === a || (c.kind === "team-allocation" && a === (devList[0] || c.contract))))).reduce((s2, x) => s2 + x[1], 0n);
   const insiderPct = pct(insiderHold, supply);
   // coordinated: wallets tied to each other even without a proven link to the dev (one wallet fanning coins to 3+ holders, one

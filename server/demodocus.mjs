@@ -20,7 +20,7 @@ import { HttpError } from "./api.mjs";
 
 const TROYA = "0x1FA81ddaAAc83240803B3F2d20595E40Edc1a074";
 const DAY = 86_400_000;
-const MIN_LIQ = 5_000, MIN_VOL = 1_000;
+const MIN_LIQ = 5_000, MIN_VOL = 1_000, WASH_MIN_VOL = 100_000;
 const lc = (s) => String(s || "").toLowerCase();
 const usd = (n) => (n == null ? "–" : n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${Math.round(n)}`);
 const pct = (n) => (n == null ? "–" : `${n > 0 ? "+" : ""}${Number(n).toFixed(1)}%`);
@@ -35,13 +35,20 @@ async function build(endAt) {
     M.getRobinhoodTokens({ cat: "all", sort: "change", dir: "desc", limit: 100, tradable: 1 }).catch(() => null),
     M.getRobinhoodTokens({ cat: "all", sort: "newest", dir: "desc", limit: 100, tradable: 0 }).catch(() => null),
   ]);
-  const coin = (t) => ({ address: t.address, symbol: t.symbol, launchpad: t.launchpad || null, priceUsd: t.priceUsd, change24h: t.change24h, volume24hUsd: t.volume24hUsd, liquidityUsd: t.liquidityUsd, mcapUsd: t.mcapUsd });
+  // likely wash trading (16 Dec 2026, owner's choice: label it, keep it in the total): a coin whose "liquidity" is nearly
+  // its whole market cap (almost all its supply parked in its own pool, valued at its own price) and whose day's volume is
+  // larger than that liquidity. 14 and 15 Dec: "Claude" and "Paper", new v4 pools of 99B tokens against ~$99K USDG,
+  // $10.5M and $22.2M a day with buys matching sells, up to 31% of the chain's volume
+  const washy = (t) => (t.mcapUsd || 0) > 0 && (t.liquidityUsd || 0) >= 0.9 * t.mcapUsd
+    && (t.volume24hUsd || 0) >= (t.liquidityUsd || 0) && (t.volume24hUsd || 0) >= WASH_MIN_VOL;
+  const coin = (t) => ({ address: t.address, symbol: t.symbol, launchpad: t.launchpad || null, priceUsd: t.priceUsd, change24h: t.change24h, volume24hUsd: t.volume24hUsd, liquidityUsd: t.liquidityUsd, mcapUsd: t.mcapUsd, ...(washy(t) ? { likelyWash: true } : {}) });
   // a move counts only on a coin at least a day old (a newborn's "24h change" starts from its launch price), with real
   // liquidity and volume, under 1,000% (beyond that it is a thin pool or a bad price read), one coin per ticker (copies of a
   // ticker are left out, the one with the most liquidity stays)
   const real = (t) => !t.stock && (t.liquidityUsd || 0) >= MIN_LIQ && (t.volume24hUsd || 0) >= MIN_VOL && t.change24h != null
     && Math.abs(t.change24h) <= 1000 && (t.createdAt || 0) > 0 && t.createdAt <= endAt - DAY;
   const busiest = (byVol?.tokens || []).filter((t) => !t.stock).slice(0, 5).map(coin);
+  const washUsd = (byVol?.tokens || []).filter((t) => !t.stock && washy(t)).reduce((s, t) => s + (t.volume24hUsd || 0), 0);
   const bySym = new Map();
   for (const t of [...(byChange?.tokens || []), ...(byVol?.tokens || [])].filter(real)) { const k = lc(t.symbol); const h = bySym.get(k); if (!h || (t.liquidityUsd || 0) > (h.liquidityUsd || 0)) bySym.set(k, t); }
   const movers = [...bySym.values()];
@@ -75,7 +82,8 @@ async function build(endAt) {
 
   const v = {
     edition: ymd(from + DAY / 2), from, to: endAt, writtenAt: Date.now(),
-    market: { volume24hUsd: byVol?.volume24hUsd ?? null, busiest, up, down, born, bornCapped, rule: `moves count only coins at least a day old with ${usd(MIN_LIQ)}+ liquidity and ${usd(MIN_VOL)}+ volume, under 1,000%, one per ticker; stock tokens are left out` },
+    market: { volume24hUsd: byVol?.volume24hUsd ?? null, busiest, washUsd: Math.round(washUsd), up, down, born, bornCapped, rule: `moves count only coins at least a day old with ${usd(MIN_LIQ)}+ liquidity and ${usd(MIN_VOL)}+ volume, under 1,000%, one per ticker; stock tokens are left out`,
+      washRule: `"likely wash trading": liquidity at least 90% of the market cap (nearly the whole supply in its own pool) and a day's volume above that liquidity and above ${usd(WASH_MIN_VOL)}; still counted in the total` },
     checks: { made: checked.length, coins: new Set(checked.map((x) => lc(x.address))).size, changes,
       graded: { coins: graded.length, hi: hi.length, hiAlive: hi.filter(alive).length, lo: lo.length, loAlive: lo.filter(alive).length } },
     record: { due: due.length, up: ups.length, best: bestCall ? { symbol: bestCall.symbol, token: bestCall.token, peakX: bestCall.peakX, change24h: bestCall.change24h, post: bestCall.post || null } : null },
@@ -91,9 +99,12 @@ function linesOf(v) {
   const m = v.market, c = v.checks, g = c.graded, r = v.record, t = v.troya;
   const name = (x) => `$${x.symbol}`;
   const out = [];
-  const led = m.busiest.slice(0, 3).map((x) => `${name(x)} (${usd(x.volume24hUsd)})`).join(", ");
+  const led = m.busiest.slice(0, 3).map((x) => `${name(x)} (${usd(x.volume24hUsd)}${x.likelyWash ? ", likely wash trading" : ""})`).join(", ");
   if (m.volume24hUsd == null && m.withdrawn) out.push(`Robinhood Chain's 24-hour volume for this day is withdrawn: ${m.withdrawn}.${led ? ` Busiest coins: ${led}.` : ""}`);
-  else out.push(`Robinhood Chain traded ${usd(m.volume24hUsd)} in 24 hours${led ? `, led by ${led}` : ""}.`);
+  else {
+    out.push(`Robinhood Chain traded ${usd(m.volume24hUsd)} in 24 hours${led ? `, led by ${led}` : ""}.`);
+    if (m.washUsd > 0) out.push(`${usd(m.washUsd)} of it came from coins that look like wash trading: nearly their whole supply sits in their own pool, and the day's volume was bigger than that pool.`);
+  }
   if (m.up.length) out.push(`Biggest moves up: ${m.up.map((x) => `${name(x)} ${pct(x.change24h)}`).join(", ")}.`);
   if (m.down.length) out.push(`Biggest moves down: ${m.down.map((x) => `${name(x)} ${pct(x.change24h)}`).join(", ")}.`);
   out.push(`${m.born}${m.bornCapped ? "+" : ""} new coin${m.born === 1 ? "" : "s"} appeared on the board.`);

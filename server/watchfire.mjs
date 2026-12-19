@@ -263,14 +263,28 @@ export function board(token) {
 }
 
 /* ---------- which coins are watched ---------- */
+// a coin whose first read failed waits before the background (arena, aegis, pin) tries it again: 2 min, doubling to 30 min.
+// Retrying every 15 s kept the shared RPC queue full when the paid node went away (19 Dec 2026). Asks still read at once.
+const loadFail = new Map();                             // token → { n, until }
 export function watch(token, reason = "ask") {
   const t = lc(token);
   if (!isAddress(t)) return null;
+  const f = loadFail.get(t);
+  if (reason !== "ask" && f && Date.now() < f.until && !W.get(t)?.ready) return W.get(t) || null;
   let st = W.get(t);
   if (!st) { st = blank(t); W.set(t, st); }
   st.reasons.add(reason);
   if (reason === "ask") st.until = Math.max(st.until, Date.now() + ASK_MS);
-  if (!st.ready && !st.loading) st.loading = load(st).catch((e) => { console.warn("[watchfire] load", t, e.message); W.delete(t); }).finally(() => { st.loading = null; resubscribe(); });
+  if (!st.ready && !st.loading) st.loading = load(st)
+    .then(() => { loadFail.delete(t); })
+    .catch((e) => {
+      const n = (loadFail.get(t)?.n || 0) + 1;
+      loadFail.set(t, { n, until: Date.now() + Math.min(30 * 60_000, 2 * 60_000 * 2 ** (n - 1)) });
+      if (loadFail.size > 2000) loadFail.delete(loadFail.keys().next().value);
+      console.warn("[watchfire] load", t, e.message, `(retry in ${Math.round(Math.min(30, 2 * 2 ** (n - 1)))} min)`);
+      W.delete(t);
+    })
+    .finally(() => { st.loading = null; resubscribe(); });
   return st;
 }
 export function watchfireState(token) {

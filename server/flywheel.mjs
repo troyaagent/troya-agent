@@ -248,9 +248,20 @@ export async function recordStep({ cycle, step, hash }) {
   return { ok: true, step, ...rec };
 }
 
+// the page only (the automation keeps calling flywheelView for a fresh read): answer from the last read under 10 min old and
+// refresh behind it; when the RPC is busy, serve the last read marked stale (updatedAt shows when) instead of an error.
+// Free RPCs since 19 Dec 2026 (Chainstack paused): a full read takes 15-50 s and sometimes fails with "upstream busy".
+let pageP = null;
+function flywheelPage() {
+  if (view && Date.now() - view.at < 60_000) return view.v;
+  const last = view;
+  if (!pageP) pageP = flywheelView().catch((e) => { if (last && Date.now() - last.at < 3600_000) return { ...last.v, stale: true }; throw e; }).finally(() => { pageP = null; });
+  if (last && Date.now() - last.at < 600_000) { pageP.catch(() => {}); return last.v; }
+  return pageP;
+}
 export async function register(r, ctx) {
   store = ctx.store;
-  r.get("/api/flywheel", () => flywheelView(), { weight: 1 });
+  r.get("/api/flywheel", () => flywheelPage(), { weight: 1 });
   r.post("/api/flywheel/record", ({ body }) => recordStep(body || {}), { weight: 2, perMin: 30 });
   // keep the scan warm so the page answers at once
   setTimeout(() => scan().catch((e) => console.warn("[flywheel] scan:", e.message)), 20_000).unref?.();

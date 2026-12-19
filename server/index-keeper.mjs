@@ -592,7 +592,10 @@ export async function indexView() {
   const base = { name: "Troya Index", symbol: "TIDX", chainId: 4663, notAudited: NOT_AUDITED, keeper, docs: "https://github.com/troyaagent/troya-agent/blob/main/contracts/docs/troya-index-plan.md" };
   if (!c.vault) return { ...base, deployed: false, weights: await weightsView(), planned: { assets: ["ETH", ...PARAMS.assets.map((a) => SYMBOL[lc(a)])], targets: TARGETS, feePct: PARAMS.feeBps / 100, mgmtPctPerYear: PARAMS.mgmtFeeBps / 100, totalCap: 2, walletCap: 0.5, timelockHours: 48 } };
   if (viewMemo.v && Date.now() - viewMemo.at < 20_000) return viewMemo.v;
-  if (viewMemo.p) return viewMemo.p;
+  // a full read takes 30-50 s on the free RPCs: answer with the last read (under 10 min old, updatedAt shows when) and
+  // refresh behind it, so the page never waits on the chain
+  const recent = () => viewMemo.v && Date.now() - viewMemo.at < 600_000;
+  if (viewMemo.p) return recent() ? viewMemo.v : viewMemo.p;
   viewMemo.p = (async () => {
     const [d, s, ethUsd, wt] = await Promise.all([readVault(c.vault), store.readJson(STATE, {}), import("./market.mjs").then((m) => m.getEthUsd()).catch(() => null), weights(null).catch(() => ({ targets: {}, driftBps: 500 }))]);
     const supply = d.supply;
@@ -646,6 +649,7 @@ export async function indexView() {
     // a busy RPC should not blank the page: serve the last full read, marked stale (its updatedAt says when), for up to an hour
     .catch((e) => { if (viewMemo.v && Date.now() - viewMemo.at < 3600_000) return { ...viewMemo.v, stale: true }; throw e; })
     .finally(() => { viewMemo.p = null; });
+  if (recent()) { viewMemo.p.catch(() => {}); return viewMemo.v; }
   return viewMemo.p;
 }
 

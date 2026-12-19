@@ -349,13 +349,17 @@ function flush() {
     st.lastBlock = Math.max(st.lastBlock, b); st.headBlock = Math.max(st.headBlock, b);
   }
 }
-let polling = false;
+let polling = false, lastPoll = 0;
+// with no live feed configured the HTTP poll is the only source: every 1.5 s it filled the shared free RPCs and starved the
+// site's own reads (19 Dec 2026, Chainstack paused) → poll every WATCHFIRE_POLL_MS (10 s) instead while ROBINHOOD_WSS is unset
+const POLL_NO_WS_MS = Number(process.env.WATCHFIRE_POLL_MS) || 10_000;
 async function poll() {
   if (polling) return;
+  if (!process.env.ROBINHOOD_WSS && Date.now() - lastPoll < POLL_NO_WS_MS) return;
   const ready = [...W.values()].filter((s) => s.ready);
   if (!ready.length) return;
   if (ws && ws.readyState === 1 && subId && Date.now() - lastMsg < 5_000) return;   // the socket is live
-  polling = true;
+  polling = true; lastPoll = Date.now();
   try {
     const head = Number(BigInt(await rpc("robinhood", "eth_blockNumber", [], { timeoutMs: 5_000 })));
     const from = Math.min(...ready.map((s) => s.lastBlock + 1));

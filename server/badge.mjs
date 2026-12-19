@@ -90,6 +90,7 @@ export function svg(r) {
 </svg>`;
 }
 
+const BADGE_WAIT_MS = 25_000;
 export async function register(r) {
   r.get("/api/badge/:address", async ({ params, query, ip, res }) => {
     const m = ADDR.exec(String(params.address || ""));
@@ -99,17 +100,24 @@ export async function register(r) {
     const fresh = wantFresh && freshOk(ip || "?");
     let data = null, cached = false;
     // a check that could not run fails closed, as Swap does: the word is "blocked", the badge itself reads UNAVAILABLE
-    try { const l = lookup(m[1], fresh); cached = l.cached; data = await l.p; } catch (e) { const error = String(e.message).slice(0, 200); const v = verdictOf({ verdict: "error", error }); data = { verdict: "error", word: v.word, label: "Unavailable", answer: v.answer, error }; }
+    // on the free RPCs (since 19 Dec 2026) a first check can outlast Cloudflare's 100 s: wait 25 s at most, answer "still
+    // checking" (fails closed, never PASSED) and let the check finish into the memo for the next request
+    try {
+      const l = lookup(m[1], fresh); cached = l.cached;
+      l.p.catch(() => {});
+      data = await Promise.race([l.p, new Promise((ok) => setTimeout(() => ok(null), BADGE_WAIT_MS))]);
+      if (!data) { const v = verdictOf({ verdict: "error", error: "still checking" }); data = { verdict: "error", word: v.word, label: "Checking", answer: "The check is still running. Ask again in a minute.", pending: true }; }
+    } catch (e) { const error = String(e.message).slice(0, 200); const v = verdictOf({ verdict: "error", error }); data = { verdict: "error", word: v.word, label: "Unavailable", answer: v.answer, error }; }
     if (m[2]) {
       res.writeHead(200, {
         "content-type": "image/svg+xml; charset=utf-8",
-        "cache-control": "public, max-age=600",
+        "cache-control": data?.pending ? "no-store" : "public, max-age=600",
         "x-content-type-options": "nosniff",
         "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
       });
       return res.end(svg(data));
     }
-    res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": wantFresh ? "no-store" : "public, max-age=120" });
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": wantFresh || data?.pending ? "no-store" : "public, max-age=120" });
     return res.end(JSON.stringify({
       ...data, chain: "robinhood", amountEth: CHECK_ETH, cached, ...(wantFresh && !fresh ? { freshLimited: true } : {}),
       page: `https://troya.codes/badge?ca=${m[1]}`, svg: `https://troya.codes/api/badge/${m[1]}.svg`, ttlSeconds: TTL / 1000,

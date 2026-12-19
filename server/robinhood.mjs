@@ -281,7 +281,17 @@ function csKeep(opts) {
 // the free nodes before Chainstack, like the background (2 Dec 2026: on the plain user lane it took ~3,300 Chainstack calls in 10 min)
 const csSave = (opts) => CS_SAVER && (laneOf(opts) === "bg" || requestLane.getStore()?.cheap === true) && !csKeep(opts);
 const hostOf = (u) => { try { return new URL(u).host; } catch { return ""; } };
-async function forward(chain, payload, { noRetry = false, timeoutMs = Number(process.env.RPC_TIMEOUT_MS) || 9000, only, ...opts } = {}) {
+// every node busy or rate-limited at the same moment (free nodes only since 19 Dec 2026): a read waits 0.7 s and asks once
+// more before the caller sees a 502. A call marked noRetry (a transaction send) is never repeated.
+async function forward(chain, payload, opts = {}) {
+  try { return await forwardOnce(chain, payload, opts); }
+  catch (e) {
+    if (opts.noRetry || !/upstream (busy|429)/i.test(String(e?.message || ""))) throw e;
+    await new Promise((ok) => setTimeout(ok, 700));
+    return forwardOnce(chain, payload, opts);
+  }
+}
+async function forwardOnce(chain, payload, { noRetry = false, timeoutMs = Number(process.env.RPC_TIMEOUT_MS) || 9000, only, ...opts } = {}) {
   let lastErr;
   // a pinned node that is resting (out of quota) hands the call to the others
   let urls = only ? (resting(only) ? [...ordered(chain).filter((u) => u !== only), only] : [only, ...ordered(chain).filter((u) => u !== only)]) : ordered(chain);
@@ -301,7 +311,9 @@ async function forward(chain, payload, { noRetry = false, timeoutMs = Number(pro
     }
     catch (e) {
       lastErr = e;
-      if (e.status === 402 || e.status === 403) { restUntil.set(url, Date.now() + 3600_000); e.quota = true; }
+      // a paid node out of quota rests an hour; a free node's 403 is a short refusal (19 Dec 2026: with three free nodes
+      // left, one resting an hour pushed its load onto the other two) and rests 5 minutes
+      if (e.status === 402 || e.status === 403) { restUntil.set(url, Date.now() + (isPaidNode(hostOf(url)) ? 3600_000 : 300_000)); e.quota = true; }
       if (!e.busy) failedAt.set(url, Date.now()); // our own queue being full says nothing about the node
       if (noRetry && !(e.transient || e.name === "TimeoutError" || e.cause)) break;
     }
@@ -2063,16 +2075,8 @@ export async function register(r, ctx) {
       let answers = [];
       if (todo.length) {
         const hasSend = todo.some((c) => c.method === "eth_sendRawTransaction");
-        const payload = todo.length === 1 ? todo[0] : todo;
-        // reads only: when every free node is rate-limited at once (19 Dec 2026, paid node paused), wait 0.8 s and ask once
-        // more before the page gets a 502. A transaction send is never repeated.
-        let out;
-        try { out = await forward(chain, payload, { noRetry: hasSend, module: "relay" }); }
-        catch (e) {
-          if (hasSend || !/upstream (busy|429)/i.test(String(e?.message || ""))) throw e;
-          await new Promise((ok) => setTimeout(ok, 800));
-          out = await forward(chain, payload, { module: "relay" });
-        }
+        // forward() asks once more when every node is busy; a send (noRetry) is never repeated
+        const out = await forward(chain, todo.length === 1 ? todo[0] : todo, { noRetry: hasSend, module: "relay" });
         answers = Array.isArray(out) ? out : [out];
       }
       const byId = new Map(answers.map((a) => [JSON.stringify(a?.id), a]));

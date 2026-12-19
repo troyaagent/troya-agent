@@ -642,7 +642,10 @@ export async function indexView() {
     };
     viewMemo = { at: Date.now(), v, p: null };
     return v;
-  })().finally(() => { viewMemo.p = null; });
+  })()
+    // a busy RPC should not blank the page: serve the last full read, marked stale (its updatedAt says when), for up to an hour
+    .catch((e) => { if (viewMemo.v && Date.now() - viewMemo.at < 3600_000) return { ...viewMemo.v, stale: true }; throw e; })
+    .finally(() => { viewMemo.p = null; });
   return viewMemo.p;
 }
 

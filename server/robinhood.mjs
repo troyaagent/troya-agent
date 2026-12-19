@@ -2063,7 +2063,16 @@ export async function register(r, ctx) {
       let answers = [];
       if (todo.length) {
         const hasSend = todo.some((c) => c.method === "eth_sendRawTransaction");
-        const out = await forward(chain, todo.length === 1 ? todo[0] : todo, { noRetry: hasSend, module: "relay" });
+        const payload = todo.length === 1 ? todo[0] : todo;
+        // reads only: when every free node is rate-limited at once (19 Dec 2026, paid node paused), wait 0.8 s and ask once
+        // more before the page gets a 502. A transaction send is never repeated.
+        let out;
+        try { out = await forward(chain, payload, { noRetry: hasSend, module: "relay" }); }
+        catch (e) {
+          if (hasSend || !/upstream (busy|429)/i.test(String(e?.message || ""))) throw e;
+          await new Promise((ok) => setTimeout(ok, 800));
+          out = await forward(chain, payload, { module: "relay" });
+        }
         answers = Array.isArray(out) ? out : [out];
       }
       const byId = new Map(answers.map((a) => [JSON.stringify(a?.id), a]));

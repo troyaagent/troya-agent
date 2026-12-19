@@ -333,6 +333,7 @@ async function raidCmd(m, tg, arg) {
 // posted to the community group at the UTC hours in RAID_AUTO_HOURS (e.g. "6,11,16"; empty = off), only when Troya has a
 // post on X the last call did not show, or 12 hours have passed. Driven by sweep() every 15 seconds.
 const RAID_AUTO = String(process.env.RAID_AUTO_HOURS || "").split(",").map((x) => parseInt(x, 10)).filter((h) => h >= 0 && h < 24);
+const RAID_STALE_MS = (Number(process.env.RAID_STALE_HOURS) || 48) * 3600_000;
 let raidAutoBusy = false;
 async function raidAuto(tg) {
   if (!RAID_AUTO.length || !gStore || raidAutoBusy) return;
@@ -345,6 +346,12 @@ async function raidAuto(tg) {
   try {
     await gStore.update(RAID_FILE, {}, (s) => ({ ...s, autoSlot: slot }));
     const posts = await raidPosts();
+    // a board of days-old posts reads as a dead account (19 Dec 2026, X posting paused: the call showed 5-6 day old posts and
+    // drew mockery): with no pin, pick or shared post, skip the call until Troya has posted on X inside RAID_STALE_HOURS
+    if (!posts.some((p) => p.tag !== "new" || (Number(p.at) && Date.now() - Number(p.at) < RAID_STALE_MS))) {
+      console.log(`[raid] automatic board skipped: no post on X in the last ${RAID_STALE_MS / 3600_000} h`);
+      return;
+    }
     const ids = posts.map((p) => String(p.id)).sort().join(",");
     const fresh = ids && ids !== st.autoIds;
     if (!posts.length || (!fresh && Date.now() - (st.autoAt || 0) < 12 * 3600_000)) return;

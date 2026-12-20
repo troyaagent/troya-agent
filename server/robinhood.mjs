@@ -292,10 +292,24 @@ async function forward(chain, payload, opts = {}) {
     return forwardOnce(chain, payload, opts);
   }
 }
+// the widest eth_getLogs range each node takes, learned from its own refusal ("ranges over 100 blocks are not supported on free
+// plan", dRPC). 20 Dec 2026: such a node is skipped for wider log reads only, instead of resting it for every method (it still
+// serves the Gate's eth_createAccessList); the fee split's credit read had ended on that refusal whenever the others were busy
+const logSpan = new Map();
+function spanOf(payload) {
+  if (!payload || Array.isArray(payload) || payload.method !== "eth_getLogs") return 0;
+  const q = payload.params?.[0];
+  if (!q || q.blockHash || (q.fromBlock == null && q.toBlock == null)) return 0;
+  const n = (v) => (typeof v === "string" && /^0x[0-9a-f]+$/i.test(v) ? parseInt(v, 16) : null);
+  const a = n(q.fromBlock), b = n(q.toBlock);
+  return a != null && b != null ? Math.max(0, b - a) : Infinity;   // a tag ("latest") on one side: width unknown, so wide
+}
 async function forwardOnce(chain, payload, { noRetry = false, timeoutMs = Number(process.env.RPC_TIMEOUT_MS) || 9000, only, ...opts } = {}) {
   let lastErr;
   // a pinned node that is resting (out of quota) hands the call to the others
   let urls = only ? (resting(only) ? [...ordered(chain).filter((u) => u !== only), only] : [only, ...ordered(chain).filter((u) => u !== only)]) : ordered(chain);
+  const span = spanOf(payload);
+  if (span) { const fit = urls.filter((u) => !(logSpan.get(u) < span)); if (fit.length) urls = fit; }
   // background work (scans, bots, timers) asks the free nodes first and the paid Chainstack node last, so the paid Request
   // Units go to people's reads (swap, Gate, checks, balances) and background work only lands there when every free node
   // failed or was busy. A call pinned to Chainstack by name keeps it.
@@ -309,6 +323,7 @@ async function forwardOnce(chain, payload, { noRetry = false, timeoutMs = Number
       // ...but a range refusal ("ranges over 100 blocks are not supported on free plan") is about that one request, not the
       // node's share: resting dRPC for it (20 Dec 2026) kept it out of the Gate's eth_createAccessList, so the test sell failed
       if (r?.error && RESTS_A_WHILE.test(String(r.error.message || "")) && !/range|blocks/i.test(String(r.error.message || ""))) restUntil.set(url, Date.now() + 600_000);
+      { const m = /ranges? over (\d+) blocks/i.exec(String(r?.error?.message || "")); if (m) logSpan.set(url, Number(m[1])); }
       if (r?.error && i < urls.length - 1 && TRY_NEXT.test(String(r.error.message || ""))) { lastErr = new Error(r.error.message); continue; }
       return r;
     }

@@ -431,11 +431,23 @@ async function scan() {
   finally { scanning = false; }
 }
 
-let statsMemo = null;
+let statsMemo = null, statsP = null;
+const STATS_LAST = "stake-stats-last.json";
+// 20 Dec 2026: on the free RPCs a busy minute answered /api/stake/stats with a 502. The last good read (≤ 1 h old) is served,
+// marked stale, while a fresh one is fetched; after a restart the copy kept on disk (≤ 6 h) stands in until the chain answers
 export async function stakeStats() {
   if (statsMemo && Date.now() - statsMemo.at < 60_000) return statsMemo.v;
+  const p = (statsP ||= readStats().finally(() => { statsP = null; }));
+  if (statsMemo && Date.now() - statsMemo.at < 3600_000) { p.catch(() => {}); return { ...statsMemo.v, stale: true }; }
+  return p.catch(async (e) => {
+    const last = statsMemo || (store ? await store.readJson(STATS_LAST, null).catch(() => null) : null);
+    if (last?.v && Date.now() - (last.at || 0) < 6 * 3600_000) return { ...last.v, stale: true };
+    throw e;
+  });
+}
+async function readStats() {
   const cfg = await stakeConfig();
-  if (!(await checked(cfg).catch(() => false))) return { deployed: false, contract: cfg.contract || null };
+  if (!(await checked(cfg))) return { deployed: false, contract: cfg.contract || null };   // unreachable chain → throws (stale copy above), never "not deployed"
   const sup = await supply(cfg);
   const [[staked], [pending], [rewarded], [claimed]] = await Promise.all(["totalStaked", "totalPending", "totalRewarded", "totalClaimed"].map((f) => call(cfg.contract, IFACE, f)));
   const idx = store ? await store.readJson(INDEX_FILE, {}) : {};
@@ -461,6 +473,7 @@ export async function stakeStats() {
     index: { cursor: idx.cursor ?? null, head: idx.head ?? null, scannedAt: idx.scannedAt ?? null, matchesChain: idx.contract === cfg.contract && sum === BigInt(staked) },
   };
   statsMemo = { at: Date.now(), v };
+  if (store && v.deployed) store.writeJson(STATS_LAST, statsMemo).catch(() => {});
   return v;
 }
 
@@ -470,7 +483,7 @@ export async function stakeTerms() {
   const cfg = await stakeConfig();
   const fs = await import("./feesplit.mjs").catch(() => null);
   const act = await import("./stakebonus.mjs").catch(() => null);
-  const deployed = await checked(cfg).catch(() => false);
+  const deployed = await checked(cfg).catch(() => (checkMemo?.contract === cfg.contract ? checkMemo.ok : null));   // unreachable chain: the last answer, else unknown (null), never a made-up false
   const sup = cfg.token ? await supply(cfg).catch(() => null) : null;
   return {
     name: "Troya Stake", deployed, contract: cfg.contract || null, token: cfg.token || null, chainId: 4663, cooldownDays: 3,

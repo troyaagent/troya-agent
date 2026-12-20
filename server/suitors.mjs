@@ -25,12 +25,17 @@ async function rpc(method, params, opts = {}) { const r = await R(); return r.rp
 async function wideLogs(filter) { const r = await R(); return r.rpc("robinhood", "eth_getLogs", [{ fromBlock: "0x0", toBlock: "latest", ...filter }], { only: r.CHAINS.robinhood.wide, timeoutMs: 30_000 }); }
 const call = (to, data) => rpc("eth_call", [{ to, data }, "latest"]);
 
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+// Blockscout answers 429 when the shared key is busy (20 Dec 2026: its credits ran out and it throttles hard): wait and ask again
 async function bs(path) {
   const key = process.env.BLOCKSCOUT_API_KEY || "";
   const url = key ? `https://api.blockscout.com/4663/api/v2${path}` : `https://robinhoodchain.blockscout.com/api/v2${path}`;
-  const r = await fetch(url, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(15_000) });
-  if (!r.ok) throw new Error(`Blockscout ${r.status}`);
-  return r.json();
+  for (let t = 0; ; t++) {
+    const r = await fetch(url, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(15_000) });
+    if (r.status === 429 && t < 3) { await sleep(700 * (t + 1) + Math.random() * 400); continue; }
+    if (!r.ok) throw new Error(`Blockscout ${r.status}`);
+    return r.json();
+  }
 }
 // Blockscout's indexed log search (Etherscan style) covers the whole chain in one query per page, with no block-range limit
 async function logsBy(topic0, owner, pages = 5) {
@@ -39,8 +44,15 @@ async function logsBy(topic0, owner, pages = 5) {
   const out = [];
   for (let page = 1; page <= pages; page++) {
     const q = new URLSearchParams({ module: "logs", action: "getLogs", fromBlock: "0", toBlock: "latest", topic0, topic1: topicOf(owner), topic0_1_opr: "and", page: String(page), offset: "1000" });
-    const r = await fetch(`${base}?${q}`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20_000) }).then((x) => x.json()).catch(() => null);
-    const items = Array.isArray(r?.result) ? r.result : [];
+    let r = null;
+    for (let t = 0; t < 4; t++) {
+      r = await fetch(`${base}?${q}`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20_000) }).then((x) => x.json()).catch(() => null);
+      if (Array.isArray(r?.result)) break;
+      await sleep(800 * (t + 1) + Math.random() * 400);
+    }
+    // 20 Dec 2026: a 429 used to read as "no approvals", so a busy explorer showed every wallet clean. Unread is an error now.
+    if (!Array.isArray(r?.result)) throw new Error("approval history unread: " + String(r?.error || r?.message || "no answer").slice(0, 80));
+    const items = r.result;
     out.push(...items);
     if (items.length < 1000) break;
   }
@@ -58,7 +70,7 @@ async function nameOf(a) {
   if (names.has(a)) return names.get(a);
   const j = await bs(`/addresses/${a}`).catch(() => null);
   const v = j ? { name: j.name || (j.implementations || [])[0]?.name || null, verified: !!(j.is_verified || (j.implementations || []).length), contract: !!j.is_contract } : null;
-  names.set(a, v);
+  if (v) names.set(a, v);
   return v;
 }
 async function symbolOf(t) {
@@ -71,7 +83,8 @@ async function judge(spender) {
   const code = await rpc("eth_getCode", [spender, "latest"]).catch(() => null);
   const info = await nameOf(lc(spender));
   if (code === "0x" || code === "0x0") return { risk: "danger", label: "a plain wallet", why: "A plain wallet, not a contract, can move these coins. That is the drainer pattern: revoke it." };
-  return { risk: null, label: info?.name || "an unnamed contract", verified: !!info?.verified };
+  if (!info) return { risk: null, label: "a contract (its name could not be read right now)", verified: null };
+  return { risk: null, label: info.name || "an unnamed contract", verified: !!info.verified };
 }
 
 async function pool(items, n, fn) { const out = []; let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) { const k = i++; out[k] = await fn(items[k]).catch(() => null); } })); return out; }
@@ -81,7 +94,8 @@ export async function suitors(wallet) {
   const w = getAddress(lc(wallet));
   const hit = memo.get(lc(w));
   if (hit && Date.now() - hit.at < 5 * 60_000) return hit.v;
-  const logs = await logsBy(APPROVAL, w);
+  const UNREAD = "The approval history could not be read right now (the explorer data source is busy). Nothing was judged, so this is not a clean result. Try again in a minute.";
+  const logs = await logsBy(APPROVAL, w).catch(() => { throw new HttpError(503, UNREAD); });
   const pairs = [...new Set(logs.filter((l) => (l.topics || []).length >= 3).map((l) => `${lc(l.address)}:${lc(addrOf(l.topics[2]))}`))].slice(0, 300);
   const tokens = [...new Set(pairs.map((k) => k.split(":")[0]))];
   const found = [];
@@ -92,7 +106,11 @@ export async function suitors(wallet) {
     if (amt > 0n) found.push({ kind: "approval", token: t, spender: sp, amount: amt });
   });
   // Permit2: the allowance a token approval to Permit2 hands on to apps, each with its own amount and expiry
-  const p2 = [...(await logsBy(P2_APPROVAL, w, 2)), ...(await logsBy(P2_PERMIT, w, 2))].filter((l) => (l.topics || []).length >= 4 && lc(l.address) === lc(PERMIT2));
+  const p2logs = async (topic0) => {
+    try { const r = await R(); return await r.rpc("robinhood", "eth_getLogs", [{ address: PERMIT2, fromBlock: "0x0", toBlock: "latest", topics: [topic0, topicOf(w)] }], { only: r.CHAINS.robinhood.wide, timeoutMs: 30_000 }); }
+    catch { return logsBy(topic0, w, 2).catch(() => { throw new HttpError(503, UNREAD); }); }
+  };
+  const p2 = [...(await p2logs(P2_APPROVAL)), ...(await p2logs(P2_PERMIT))].filter((l) => (l.topics || []).length >= 4 && lc(l.address) === lc(PERMIT2));
   for (const key of new Set(p2.map((l) => `${lc(addrOf(l.topics[2]))}:${lc(addrOf(l.topics[3]))}`))) {
     const [t, sp] = key.split(":");
     const h = await call(PERMIT2, "0x927da105" + [w, t, sp].map((a) => lc(a).slice(2).padStart(64, "0")).join("")).catch(() => null);
@@ -102,6 +120,7 @@ export async function suitors(wallet) {
     const [sym, dec, j] = await Promise.all([symbolOf(f.token), decimalsOf(f.token), judge(f.spender)]);
     const unlimited = f.amount >= UNLIMITED;
     let risk = j.risk, why = j.why || null;
+    if (!risk && j.verified === null) { risk = unlimited ? "warn" : "ok"; why = unlimited ? "Unlimited, to a contract that could not be looked up right now. Keep it only if you still use that app." : "A limited allowance to a contract."; }
     if (!risk) { risk = unlimited && !j.verified ? "warn" : "ok"; why = unlimited && !j.verified ? "An unlimited allowance to a contract whose code is not verified. Keep it only if you still use that app." : unlimited ? "Unlimited, to a verified contract. Fine while you use it; revoke when you stop." : "A limited allowance to a contract."; }
     return { kind: f.kind, token: getAddress(f.token), symbol: sym, spender: getAddress(f.spender), spenderName: j.label, unlimited, amount: unlimited ? "unlimited" : (Number(f.amount) / 10 ** dec).toLocaleString("en-US", { maximumFractionDigits: 4 }), expires: f.expires ? new Date(f.expires).toISOString() : null, risk, why };
   });

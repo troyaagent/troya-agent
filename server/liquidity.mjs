@@ -215,7 +215,10 @@ async function poolInfo(address) {
 async function volatility(pool, bg = false) {
   return cached(`lp:vol:${pool}`, 60 * 60_000, async () => {
     const d = await geckoApi(`pools/${pool}/ohlcv/hour?aggregate=1&limit=300&currency=token`, { hi: !bg });
-    const closes = (d?.data?.attributes?.ohlcv_list || []).map((x) => Number(x[4])).filter((x) => x > 0).reverse();
+    // a failed or rate-limited answer has no candle list: throw so it is not cached, instead of caching "not enough
+    // history" for an hour (20 Dec 2026: the USDG pool had 300 candles but the page said 409 for an hour)
+    if (!Array.isArray(d?.data?.attributes?.ohlcv_list)) throw new Error("GeckoTerminal sent no candles; try again shortly");
+    const closes = d.data.attributes.ohlcv_list.map((x) => Number(x[4])).filter((x) => x > 0).reverse();
     const r = [];
     for (let i = 1; i < closes.length; i++) r.push(Math.log(closes[i] / closes[i - 1]));
     if (r.length < 24) return null;
@@ -266,7 +269,7 @@ export function rangeFor(p, lowerTick, upperTick, dayVol = p.volume24hUsd) {
 export async function lpSuggest(pool, days = 7) {
   const p = await poolInfo(pool);
   const T = Math.min(90, Math.max(1, Number(days) || 7));
-  const v = await volatility(p.address);
+  const v = await volatility(p.address).catch(() => { throw new HttpError(503, "Price history is loading from GeckoTerminal. Try again in a minute."); });
   if (!v) throw new HttpError(409, "Not enough price history for this pool yet (needs a day of hourly candles).");
   const sT = v.hourly * Math.sqrt(24 * T);
   const center = Math.log(sqrtOfX96(p.sqrtPriceX96) ** 2) / Math.log(1.0001);

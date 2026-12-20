@@ -87,6 +87,9 @@ function pay(to, eth, kind, owner) {
  *  x402 module to settle USDG payments on Robinhood Chain (transferWithAuthorization), so Troya pays that gas. */
 export async function sponsorTx({ to, data, kind = "call", maxEth = 0.0003 }) {
   const run = busy.then(async () => {
+    // 21 Dec 2026 (owner: switch the sponsor off before the funds are withdrawn): the off switch covers these sends too,
+    // not only the drip and the refund
+    if (!(await settings()).enabled) throw new HttpError(503, "Troya's gas sponsor is switched off right now, so this cannot be sent for you. You can still do it from your own wallet.");
     const w = await sponsor();
     const bal = Number(formatEther(await provider.getBalance(w.address)));
     if (bal < maxEth) throw new HttpError(503, "The gas sponsor is low right now. The team has been told.");

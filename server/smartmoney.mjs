@@ -22,10 +22,18 @@ async function chain() { return (R ||= await import("./robinhood.mjs")); }
 async function blockRate() {
   if (rate && Date.now() - rate.at < 6 * 3600_000) return rate;
   const { rpc } = await chain();
-  const head = Number(BigInt(await rpc("robinhood", "eth_blockNumber", [])));
-  const [a, b] = await Promise.all([rpc("robinhood", "eth_getBlockByNumber", [hex(head), false]), rpc("robinhood", "eth_getBlockByNumber", [hex(head - 100_000), false])]);
-  const perS = 100_000 / Math.max(1, Number(BigInt(a.timestamp)) - Number(BigInt(b.timestamp)));
-  rate = { at: Date.now(), head, headTs: Number(BigInt(a.timestamp)), perS };
+  // 20 Dec 2026: the head number came from one free node and its block from another that lagged a few blocks behind, which
+  // answered null (500 on /api/radar/smart/:token). The head block is read as "latest" from one node; a miss keeps the
+  // last measured rate (it changes slowly)
+  try {
+    const a = await rpc("robinhood", "eth_getBlockByNumber", ["latest", false]);
+    if (!a?.timestamp) throw new Error("no head block");
+    const head = Number(BigInt(a.number));
+    const b = await rpc("robinhood", "eth_getBlockByNumber", [hex(head - 100_000), false]);
+    if (!b?.timestamp) throw new Error("no block " + (head - 100_000));
+    const perS = 100_000 / Math.max(1, Number(BigInt(a.timestamp)) - Number(BigInt(b.timestamp)));
+    rate = { at: Date.now(), head, headTs: Number(BigInt(a.timestamp)), perS };
+  } catch (e) { if (!rate) throw e; }
   return rate;
 }
 const blockAt = (r, tsMs) => Math.max(1, Math.round(r.head - (r.headTs - tsMs / 1000) * r.perS));

@@ -256,7 +256,8 @@ function ordered(chain) {
 }
 // an answer that means "not here, ask another node": a log range this upstream refuses (Chainstack: 10,000 blocks; a free
 // mirror: 100 blocks, "ranges over 100 blocks are not supported on free plan"), or a node over its quota
-const TRY_NEXT = /block range|range limit|too many blocks|more than \d+ (blocks|results)|ranges? over [0-9]+ blocks|not supported on (the )?free (plan|tier)|freetier|limit exceeded|quota|credits|free plan|upgrade to (a )?paid|too many requests|rate limit/i;
+// 20 Dec 2026: "the method eth_createAccessList does not exist/is not available" (the official RPC) moves on to a node that has it
+const TRY_NEXT = /block range|range limit|too many blocks|more than \d+ (blocks|results)|ranges? over [0-9]+ blocks|not supported on (the )?free (plan|tier)|freetier|limit exceeded|quota|credits|free plan|upgrade to (a )?paid|too many requests|rate limit|method .{0,40}(does not exist|is not available|not found|not supported)/i;
 // a free node that answers "Request timeout on the free plan" (dRPC, 30 Nov 2026) is out of its share for now: it rests 10
 // minutes, so the index keeper, the buy bot, staking and Sentry stop failing on it and go to the next node at once
 const RESTS_A_WHILE = /free plan|upgrade to (a )?paid/i;
@@ -305,7 +306,9 @@ async function forwardOnce(chain, payload, { noRetry = false, timeoutMs = Number
     try {
       const r = await post(url, payload, timeoutMs, { ...opts, hasNext: i < urls.length - 1 });
       if (r?.error && /quota|credits|request units/i.test(String(r.error.message || ""))) { restUntil.set(url, Date.now() + 3600_000); lastErr = Object.assign(new Error(r.error.message), { quota: true }); continue; }
-      if (r?.error && RESTS_A_WHILE.test(String(r.error.message || ""))) restUntil.set(url, Date.now() + 600_000);
+      // ...but a range refusal ("ranges over 100 blocks are not supported on free plan") is about that one request, not the
+      // node's share: resting dRPC for it (20 Dec 2026) kept it out of the Gate's eth_createAccessList, so the test sell failed
+      if (r?.error && RESTS_A_WHILE.test(String(r.error.message || "")) && !/range|blocks/i.test(String(r.error.message || ""))) restUntil.set(url, Date.now() + 600_000);
       if (r?.error && i < urls.length - 1 && TRY_NEXT.test(String(r.error.message || ""))) { lastErr = new Error(r.error.message); continue; }
       return r;
     }

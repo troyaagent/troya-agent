@@ -13,18 +13,25 @@ const lc = (a) => String(a || "").toLowerCase();
 const memo = new Map();
 const looksLike = (a, b) => { const x = lc(a).slice(2), y = lc(b).slice(2); return x !== y && x.slice(0, 4) === y.slice(0, 4) && x.slice(-4) === y.slice(-4); };
 
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+// Blockscout answers 429 when the shared key is busy (20 Dec 2026: its credits ran out and it throttles hard): wait and ask again
 async function bs(path) {
   const key = process.env.BLOCKSCOUT_API_KEY || "";
   const url = key ? `https://api.blockscout.com/4663/api/v2${path}` : `https://robinhoodchain.blockscout.com/api/v2${path}`;
-  const r = await fetch(url, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20_000) });
-  if (!r.ok) throw new Error(`Blockscout ${r.status}`);
-  return r.json();
+  for (let t = 0; ; t++) {
+    const r = await fetch(url, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20_000) });
+    if (r.status === 429 && t < 3) { await sleep(700 * (t + 1) + Math.random() * 400); continue; }
+    if (!r.ok) throw new Error(`Blockscout ${r.status}`);
+    return r.json();
+  }
 }
 async function transfers(w, filter, pages = 4) {
   const out = [];
   let params = "";
   for (let i = 0; i < pages; i++) {
-    const j = await bs(`/addresses/${w}/token-transfers?type=ERC-20&filter=${filter}${params}`).catch(() => null);
+    // 20 Dec 2026: a failed page used to read as "no transfers", so a busy explorer turned a known address into "new" and
+    // hid look-alikes. An unread page is an error now.
+    const j = await bs(`/addresses/${w}/token-transfers?type=ERC-20&filter=${filter}${params}`);
     out.push(...(j?.items || []));
     if (!j?.next_page_params) break;
     params = "&" + new URLSearchParams(Object.entries(j.next_page_params).map(([k, v]) => [k, String(v)])).toString();
@@ -38,7 +45,7 @@ export async function scar(wallet, to = null) {
   const w = getAddress(lc(wallet));
   let base = memo.get(lc(w));
   if (!base || Date.now() - base.at > 5 * 60_000) {
-    const [outs, ins] = await Promise.all([transfers(w, "from"), transfers(w, "to")]);
+    const [outs, ins] = await Promise.all([transfers(w, "from"), transfers(w, "to")]).catch(() => { throw new HttpError(503, "This wallet's transfer history could not be read right now (the explorer data source is busy). Nothing was judged, so this is not a clean result. Try again in a minute."); });
     const sentTo = new Map();
     for (const t of outs) { const a = lc(t.to?.hash); if (a && a !== lc(w)) sentTo.set(a, (sentTo.get(a) || 0) + 1); }
     const real = [...sentTo.keys()];

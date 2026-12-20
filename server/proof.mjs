@@ -115,9 +115,18 @@ async function hlFills() {
 /* ---------- the burn: 1,000,000,000 − totalSupply(), and every burn transaction ---------- */
 const BURN_TTL = 5 * 60_000, SIG_FILE = "proof-burns.json";
 let burnCache = null, burnP = null;
+const BURN_LAST = "proof-burn-last.json";
 export async function burnView() {
   if (burnCache && Date.now() - burnCache.at < BURN_TTL) return burnCache.v;
-  return (burnP ||= readBurn().finally(() => { burnP = null; }));
+  const p = (burnP ||= readBurn().finally(() => { burnP = null; }));
+  // 20 Dec 2026: on the free RPCs a busy minute answered /proof with a 502. The last good read (≤ 1 h old) is served, marked
+  // stale, while a fresh one is fetched; after a restart the read kept on disk stands in until the chain answers
+  if (burnCache && Date.now() - burnCache.at < 3600_000) { p.catch(() => {}); return { ...burnCache.v, stale: true }; }
+  return p.catch(async (e) => {
+    const last = burnCache?.v || (await store.readJson(BURN_LAST, null).catch(() => null));
+    if (last && Date.now() - (last.checkedAt || 0) < 6 * 3600_000) return { ...last, stale: true };
+    throw e;
+  });
 }
 async function readBurn() {
   const { rpc } = await chain();
@@ -149,6 +158,7 @@ async function readBurn() {
     thirdParty: "GeckoTerminal's token page still lists total_supply 1,000,000,000: that is the supply it stored at launch, not a live read. totalSupply() on the contract is the live number.",
   };
   burnCache = { at: Date.now(), v };
+  store.writeJson(BURN_LAST, v).catch(() => {});
   paintBurn(v);
   return v;
 }

@@ -1058,9 +1058,17 @@ async function sharedQuote({ tokenIn, tokenOut, amountIn, amountInRaw, slippageB
   const hit = quoteCache.get(key);
   // in flight (always fresh), or answered recently and the caller does not insist on a new one
   if (hit && (!hit.q || (!fresh && quoteFresh(hit.q)))) return ownCopy(await hit.p);
+  const prev = hit?.q || null;   // the last answer for this exact request (see the busy fallback below)
   const e = { p: quoteSwap({ tokenIn: tin, tokenOut: tout, amountInRaw: amt.toString(), slippageBps: sb, from }), q: null };
   quoteCache.set(key, e);
-  e.p.then((q) => { e.q = q; }, () => { if (quoteCache.get(key) === e) quoteCache.delete(key); }); // errors are never kept
+  e.p.then((q) => { e.q = q; }, () => { if (quoteCache.get(key) === e) { if (prev) quoteCache.set(key, { p: Promise.resolve(prev), q: prev }); else quoteCache.delete(key); } }); // errors are never kept
+  // 21 Dec 2026: on the free RPCs every node is sometimes busy for a few seconds and the quote answered 502. The same
+  // request answered under 20 s ago stands in, marked stale (a person sees a price; the swap itself is built from a fresh
+  // quote and runs the Gate again, so nothing is signed on it)
+  if (prev && Date.now() - prev.quotedAt < 20_000) {
+    try { return ownCopy(await e.p); }
+    catch (err) { if (!/busy|429|could not reach|too many/i.test(String(err?.message || ""))) throw err; return { ...ownCopy(prev), stale: true }; }
+  }
   if (quoteCache.size > QUOTE_CACHE_MAX) {
     for (const [k, x] of quoteCache) if (x.q && !quoteFresh(x.q)) quoteCache.delete(k);
     while (quoteCache.size > QUOTE_CACHE_MAX) quoteCache.delete(quoteCache.keys().next().value);

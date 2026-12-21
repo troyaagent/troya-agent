@@ -223,7 +223,16 @@ export async function diagnose(wallet, { days = 7 } = {}) {
 
   // how each one left
   const plain = new Map();
-  const isPlain = async (a) => { if (!plain.has(a)) plain.set(a, await isPlainWallet(a)); return plain.get(a); };
+  // Xivor70, 22 Dec 2026: with the explorer up but the node down, isPlainWallet() answered null and a key sweep was titled
+  // "Sent by a transaction you signed". An unread node now ends the diagnosis like an unread explorer
+  const isPlain = async (a) => {
+    if (!plain.has(a)) {
+      const v = await isPlainWallet(a);
+      if (v === null) throw new HttpError(503, "This wallet's history was read, but the chain could not be asked what the receiving address is, so no verdict was reached. This is not a clean result. Try again in a minute.");
+      plain.set(a, v);
+    }
+    return plain.get(a);
+  };
   const byRecipient = new Map();
   for (const x of wounds) if (x.sender === w) { const s = byRecipient.get(x.to) || []; s.push(x); byRecipient.set(x.to, s); }
   // the wallet's own history with an address (Xivor70: moving your own coins to a new wallet or an exchange is not a

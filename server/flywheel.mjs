@@ -251,13 +251,22 @@ export async function recordStep({ cycle, step, hash }) {
 // the page only (the automation keeps calling flywheelView for a fresh read): answer from the last read under 10 min old and
 // refresh behind it; when the RPC is busy, serve the last read marked stale (updatedAt shows when) instead of an error.
 // Free RPCs since 19 Dec 2026 (Chainstack paused): a full read takes 15-50 s and sometimes fails with "upstream busy".
+// 21 Dec 2026: after a quiet spell every read was older than 10 minutes, so the next visitor waited for a full read and
+// Cloudflare cut it at 100 s (524). The last read now stands in up to 6 hours (marked stale past 10 minutes) while a fresh
+// one runs, a copy kept on disk covers a restart, and with nothing at all the wait is capped at 60 s with a plain 503.
 let pageP = null;
+const FW_LAST = "flywheel-last.json";
 function flywheelPage() {
   if (view && Date.now() - view.at < 60_000) return view.v;
   const last = view;
-  if (!pageP) pageP = flywheelView().catch((e) => { if (last && Date.now() - last.at < 3600_000) return { ...last.v, stale: true }; throw e; }).finally(() => { pageP = null; });
-  if (last && Date.now() - last.at < 600_000) { pageP.catch(() => {}); return last.v; }
-  return pageP;
+  if (!pageP) pageP = flywheelView().then((v) => { store?.writeJson(FW_LAST, { at: Date.now(), v }).catch(() => {}); return v; })
+    .catch((e) => { if (last && Date.now() - last.at < 6 * 3600_000) return { ...last.v, stale: true }; throw e; }).finally(() => { pageP = null; });
+  if (last && Date.now() - last.at < 6 * 3600_000) { pageP.catch(() => {}); return Date.now() - last.at < 600_000 ? last.v : { ...last.v, stale: true }; }
+  return (async () => {
+    const disk = store ? await store.readJson(FW_LAST, null).catch(() => null) : null;
+    if (disk?.v && Date.now() - (disk.at || 0) < 24 * 3600_000) { pageP.catch(() => {}); return { ...disk.v, stale: true }; }
+    return Promise.race([pageP, new Promise((_, no) => setTimeout(() => no(new HttpError(503, "The flywheel is being read from the chain right now. Try again in a minute.")), 60_000))]);
+  })();
 }
 export async function register(r, ctx) {
   store = ctx.store;

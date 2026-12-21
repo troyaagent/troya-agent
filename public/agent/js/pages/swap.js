@@ -968,7 +968,17 @@ export async function mount(view, ctx) {
     paint();
     const qs = new URLSearchParams({ tokenIn: tokParam(st.sell), tokenOut: tokParam(st.buy), amountInRaw: amt.toString(), slippageBps: String(st.slip), ...cq() });
     try {
-      const q = await api.get(`swap/quote?${qs}`, { signal });
+      // 21 Dec 2026: on the free RPCs a busy moment answers 502 ("upstream busy", 429). Ask again twice (1.5 s, then 3 s)
+      // before showing it; any other error shows at once
+      let q;
+      for (let tries = 0; ; tries++) {
+        try { q = await api.get(`swap/quote?${qs}`, { signal }); break; }
+        catch (e) {
+          if (e?.name === "AbortError" || tries >= 2 || !/busy|429|could not reach|too many/i.test(String(e?.message || ""))) throw e;
+          await new Promise((ok) => setTimeout(ok, 1500 * (tries + 1)));
+          if (!alive || seq !== st.seq || signal?.aborted) return;
+        }
+      }
       if (!alive || seq !== st.seq) return;
       st.quote = q; st.quoteAt = Date.now(); st.quoteErr = null;
       if (q.ethUsd > 0) st.ethUsd = q.ethUsd;

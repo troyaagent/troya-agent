@@ -26,6 +26,7 @@
 # deploy and ops scripts stay local (they name the server and its keys); taken out of the repo on 29 Nov 2026
 /tools/ops/
 !/tools/crawl.mjs
+!/tools/polites.mjs
 !/tools/sentry-filter-test.mjs
 !/tools/rh-smoke.mjs
 !/tools/fetch-lighter-signer.sh

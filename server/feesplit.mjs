@@ -904,7 +904,7 @@ export async function feeSplitView() {
     start: { block: st.startBlock, from: st.from },
     schedule: everyHour() ? { every: "hour", minutePast: 5, nextRunAt: Math.floor(now / HOUR) * HOUR + HOUR + 5 * 60_000, minSendEth: minSendEth() }
       : { every: "day", hourUtc: RUN_HOUR_UTC, nextRunAt: nextRunAt(now), firstPayAt: firstPay, minSendEth: minSendEth(), firstPayDays: FIRST_PAY_DAYS },
-    ...(everyHour() ? { split: SPLIT, liquidity: { savedEth: r6(ethOf(BigInt(led.liqSavedWei || 0))), status: "added to the pool as locked liquidity at 0.004 ETH" }, gasCapEth: gasCapEth(), burnWaitingExtraEth: r6(ethOf(BigInt(led.burnExtraWei || 0))) } : {}),
+    ...(everyHour() ? { split: SPLIT, liquidity: { savedEth: r6(ethOf(BigInt(led.liqSavedWei || 0))), rule: "added to the pool as locked liquidity once 0.004 ETH is saved", status: BigInt(led.liqSavedWei || 0) >= LIQ_MIN_WEI ? "saved and waiting to be added (not in the pool yet)" : "saving toward 0.004 ETH" /* 22 Dec 2026 (Xivor70): the rule line read like a done event */ }, gasCapEth: gasCapEth(), burnWaitingExtraEth: r6(ethOf(BigInt(led.burnExtraWei || 0))) } : {}),
     now: { hour: hourKey(now), mcUsd: cur.mc, mcHour: cur.hour, sampledThisHour: !!mc[hourKey(now)]?.median, readsThisHour: mc[hourKey(now)]?.n || 0, tier: { key: tier.key, name: tier.name, stakersPctOfVolume: tier.stakerBps / 100, burnPctOfVolume: tier.burnBps / 100 } },
     today: { start: today, ...sumView(todayA), stakersReceiveEth: paidNow(todayA.stakerWei), gasTopupEth: r6(ethOf(gasTopupWei(todayA.creditedWei))) },
     // free gas paid by creator fees (owner, 22 Nov 2026): line = the public sentence, true to GAS_TOPUP

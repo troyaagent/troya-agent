@@ -48,10 +48,14 @@ async function bs(path) {
   const url = key ? `https://api.blockscout.com/4663/api/v2${path}` : `https://robinhoodchain.blockscout.com/api/v2${path}`;
   const wait = Math.max(0, bsNext - Date.now()); bsNext = Date.now() + wait + 120;
   if (wait) await new Promise((ok) => setTimeout(ok, wait));
-  const r = await fetch(url, { headers: key ? { authorization: `Bearer ${key}`, accept: "application/json" } : { accept: "application/json" }, signal: AbortSignal.timeout(15_000) });
-  if (r.status === 404 || r.status === 422) return null;
-  if (!r.ok) throw new Error(`Blockscout ${r.status}`);
-  return r.json();
+  // Blockscout answers 429 when the shared key is busy (its credits ran out, Dec 2026): wait and ask again before failing
+  for (let t = 0; ; t++) {
+    const r = await fetch(url, { headers: key ? { authorization: `Bearer ${key}`, accept: "application/json" } : { accept: "application/json" }, signal: AbortSignal.timeout(15_000) });
+    if (r.status === 429 && t < 3) { await new Promise((ok) => setTimeout(ok, 700 * (t + 1) + Math.random() * 400)); continue; }
+    if (r.status === 404 || r.status === 422) return null;
+    if (!r.ok) throw new Error(`Blockscout ${r.status}`);
+    return r.json();
+  }
 }
 async function bsPages(path, { pages = 3, until = 0 } = {}) {
   const out = []; let q = "";
@@ -70,8 +74,14 @@ async function logsBy(topic0, owner) {
   const key = process.env.BLOCKSCOUT_API_KEY || "";
   const base = key ? "https://api.blockscout.com/4663/api" : "https://robinhoodchain.blockscout.com/api";
   const q = new URLSearchParams({ module: "logs", action: "getLogs", fromBlock: "0", toBlock: "latest", topic0, topic1: topicOf(owner), topic0_1_opr: "and", page: "1", offset: "1000" });
-  const r = await fetch(`${base}?${q}`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20_000) }).then((x) => x.json()).catch(() => null);
-  return Array.isArray(r?.result) ? r.result : [];
+  let r = null;
+  for (let t = 0; t < 4 && !Array.isArray(r?.result); t++) {
+    if (t) await new Promise((ok) => setTimeout(ok, 800 * t + Math.random() * 400));
+    r = await fetch(`${base}?${q}`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20_000) }).then((x) => x.json()).catch(() => null);
+  }
+  // an unread search is an error, never "no permissions" (Xivor70, 21 Dec 2026: a busy explorer named the wrong cause)
+  if (!Array.isArray(r?.result)) throw new Error("permission history unread: " + String(r?.error || r?.message || "no answer").slice(0, 80));
+  return r.result;
 }
 async function isPlainWallet(a) {
   const { rpc } = await import("./robinhood.mjs");
@@ -102,11 +112,14 @@ export async function diagnose(wallet, { days = 7 } = {}) {
   const hit = memo.get(key);
   if (hit && Date.now() - hit.at < 3 * 60_000) return hit.v;
   const since = Date.now() - d * 86400_000;
+  // Xivor70, 21 Dec 2026: every read here used to fall back to "nothing", so a busy explorer (429) turned a drained wallet into
+  // "No wound found" or named the wrong cause. An unread history now ends the diagnosis with a plain 503 instead of a verdict.
+  const must = (p) => p.catch((e) => { if (e instanceof HttpError) throw e; throw new HttpError(503, "This wallet's history could not be read right now (the explorer data source is busy). No verdict was reached, so this is not a clean result. Try again in a minute."); });
 
   // every coin and every ETH payment that left the wallet in the window
   const [outTok, outTx] = await Promise.all([
-    bsPages(`/addresses/${w}/token-transfers?type=ERC-20,ERC-721,ERC-1155&filter=from`, { pages: 4, until: since }).catch(() => []),
-    bsPages(`/addresses/${w}/transactions?filter=from`, { pages: 3, until: since }).catch(() => []),
+    must(bsPages(`/addresses/${w}/token-transfers?type=ERC-20,ERC-721,ERC-1155&filter=from`, { pages: 4, until: since })),
+    must(bsPages(`/addresses/${w}/transactions?filter=from`, { pages: 3, until: since })),
   ]);
   const legs = [];
   for (const t of outTok) {
@@ -129,7 +142,7 @@ export async function diagnose(wallet, { days = 7 } = {}) {
   await Promise.all(Array.from({ length: 4 }, async () => {
     while (k < txs.length) {
       const h = txs[k++];
-      const j = await bs(`/transactions/${h}`).catch(() => null);
+      const j = await must(bs(`/transactions/${h}`));
       if (!j) continue;
       const backs = (j.token_transfers || []).filter((x) => lc(x.to?.hash) === w && lc(x.from?.hash) !== w).map((x) => {
         const a = amountOf(x);
@@ -139,18 +152,18 @@ export async function diagnose(wallet, { days = 7 } = {}) {
     }
   }));
   // ETH that came back inside the same transaction (a sale paid in ETH) shows as an internal transfer to the wallet
-  const ins = await bsPages(`/addresses/${w}/internal-transactions?filter=to`, { pages: 2, until: since }).catch(() => []);
+  const ins = await must(bsPages(`/addresses/${w}/internal-transactions?filter=to`, { pages: 2, until: since }));
   for (const it of ins) { const h = lc(it.transaction_hash); if (full.has(h) && Number(it.value || 0) > 0) full.get(h).ethBack += Number(it.value) / 1e18; }
 
   const K = await knownMap();
-  const [approvals, permits] = await Promise.all([logsBy(APPROVAL, w), logsBy(P2_PERMIT, w)]);
+  const [approvals, permits] = await Promise.all([must(logsBy(APPROVAL, w)), must(logsBy(P2_PERMIT, w))]);
   // every permission the wallet's coins ever carried: the coin, the spender, the transaction, whether it allowed more than zero
   const when = (l) => ({ block: num(l.blockNumber), at: num(l.timeStamp) * 1000 });
   const grants = [];
   for (const l of approvals) if ((l.topics || []).length >= 3) grants.push({ kind: "approval", token: lc(l.address), spender: lc("0x" + String(l.topics[2]).slice(26)), tx: lc(l.transactionHash), positive: l.topics.length >= 4 || word(l.data) > 0n, ...when(l) });
   for (const l of permits) if ((l.topics || []).length >= 4 && lc(l.address) === PERMIT2) grants.push({ kind: "permit2", token: lc("0x" + String(l.topics[2]).slice(26)), spender: lc("0x" + String(l.topics[3]).slice(26)), tx: lc(l.transactionHash), positive: true, ...when(l) });
   const txFrom = new Map();
-  const senderOf = async (h) => { if (!txFrom.has(h)) txFrom.set(h, lc((await bs(`/transactions/${h}`).catch(() => null))?.from?.hash) || null); return txFrom.get(h); };
+  const senderOf = async (h) => { if (!txFrom.has(h)) txFrom.set(h, lc((await must(bs(`/transactions/${h}`)))?.from?.hash) || null); return txFrom.get(h); };
 
   // the wounds: outflows with nothing coming back
   // a trade is not a wound, but "something came back" alone can hide a theft: a drainer can send a worthless token back in
@@ -197,7 +210,7 @@ export async function diagnose(wallet, { days = 7 } = {}) {
   const neverHeld = new Map();
   const heldBefore = async (token) => {
     if (!neverHeld.has(token)) {
-      const j = await bs(`/addresses/${w}/token-transfers?filter=to&token=${token}`).catch(() => null);
+      const j = await must(bs(`/addresses/${w}/token-transfers?filter=to&token=${token}`));
       neverHeld.set(token, j ? !(j.items || []).length : false);
     }
     return !neverHeld.get(token);
@@ -221,7 +234,7 @@ export async function diagnose(wallet, { days = 7 } = {}) {
   const tieOf = async (a, firstAt) => {
     if (!ties) {
       const [oT, oX] = await Promise.all([
-        bsPages(`/addresses/${w}/token-transfers?type=ERC-20&filter=from`, { pages: 6 }).catch(() => []), bsPages(`/addresses/${w}/transactions?filter=from`, { pages: 4 }).catch(() => []),
+        must(bsPages(`/addresses/${w}/token-transfers?type=ERC-20&filter=from`, { pages: 6 })), must(bsPages(`/addresses/${w}/transactions?filter=from`, { pages: 4 })),
       ]);
       ties = new Map();
       const keep = (to, at) => { if (to && to !== w && Number.isFinite(at)) ties.set(to, Math.min(ties.get(to) ?? Infinity, at)); };

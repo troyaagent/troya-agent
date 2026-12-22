@@ -99,6 +99,7 @@ export function injectDefs() {
 }
 
 G.loom = G.clock;   // V11 F79 Loom (scheduled buys): the clock glyph
+G.laertes = G.market;   // V11 F80 Laertes (orders at your price): the price-line glyph
 
 /** A chrome icon element, or null when there is no glyph for that name. */
 export function chromeIcon(k, cls = "") {

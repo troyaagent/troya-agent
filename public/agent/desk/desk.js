@@ -66,6 +66,7 @@ const SI = {
   argus: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 14.6a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2z",   // V10
   scylla: "M3 12c3-4 6-4 9 0s6 4 9 0M3 17c3-4 6-4 9 0s6 4 9 0",   // V10
   loom: "M4 3v18M20 3v18M4 7h16M4 12h16M4 17h16M9 3v18M15 3v18",   // V11 F79 Loom: a loom's warp and weft
+  laertes: "M3 17l5-5 4 4 8-8M15 8h5v5M3 21h18",   // V11 F80 Laertes: a price line reaching a mark
   mentor: "M4 19.5V5a2 2 0 0 1 2-2h12v15H6a2 2 0 0 0-2 2 2 2 0 0 0 2 2h12M9 8h6M9 12h4",   // V10
   nekyia: "M12 3a7 7 0 0 0-7 7v11l2.5-2 2.5 2 2-2 2 2 2.5-2 2.5 2V10a7 7 0 0 0-7-7zM9.5 10h.01M14.5 10h.01",   // V10
   tiresias: "M12 7v5l3 2M3.05 11a9 9 0 1 1 .5 4M3 4v7h7",   // V10
@@ -88,7 +89,7 @@ export function si(name, cls = "") {
 export const GROUPS = [
   [null, [["Home", "#/", "desk"]]],
   ["Discover", [["Market", "#/market", "market"], ["Troya Launches", "#/troya-launches", "hippodrome"], ["All Robinhood coins", "#/launch", "launch"], ["Gate a coin", "#/gate", "gate"], ["Troya Check", "/check", "check"], ["AI calls", "#/registry", "aicalls"], ["Find the weak spot", "#/heel", "heel"], ["Heel Hunt", "#/heelhunt", "heelhunt"], ["Dev Radar", "#/devradar", "devradar"], ["War Room", "#/warroom", "warroom"], ["Check before signing", "#/trident", "trident"], ["Agent passport", "#/bow", "bow"], ["Real depth", "#/sirens", "sirens"], ["One stock, many seas", "#/proteus", "proteus"], ["Plan a trade", "#/voyage", "voyage"], ["Sentinel network", "#/argus", "argus"], ["Safe crossing", "#/scylla", "scylla"], ["Blocked, and why", "#/mentor", "mentor"], ["Ghost trades", "#/nekyia", "nekyia"], ["Time machine", "#/tiresias", "tiresias"], ["Trader habits", "#/chiron", "chiron"], ["Leaderboard", "#/leaderboard", "leaderboard"]]],
-  ["Trade", [["Swift", "#/swift", "swift"], ["Swap", "#/swap", "swap"], ["Perps", "#/perps", "perps"], ["Spot (Hyperliquid)", "#/spot", "spot"], ["Stock desk", "#/stocks", "stocks"], ["Liquidity desk", "#/liquidity", "liquidity"], ["Lighter perps", "#/lighter", "lighter"], ["Bridge", "#/bridge", "bridge"], ["Scheduled buys", "#/loom", "loom"]]],
+  ["Trade", [["Swift", "#/swift", "swift"], ["Swap", "#/swap", "swap"], ["Perps", "#/perps", "perps"], ["Spot (Hyperliquid)", "#/spot", "spot"], ["Stock desk", "#/stocks", "stocks"], ["Liquidity desk", "#/liquidity", "liquidity"], ["Lighter perps", "#/lighter", "lighter"], ["Bridge", "#/bridge", "bridge"], ["Scheduled buys", "#/loom", "loom"], ["Limit orders", "#/laertes", "laertes"]]],
   ["Launch", [["Create coin", "#/create", "create"], ["My coins & fees", "#/creator", "creator"]]],
   // Autopilot keeps its place until the owner decides where it belongs
   ["Agent", [["Chat", "#/agent", "chat"], ["Agent control", "#/agent/scepter", "scepter"], ["Agent Wallet", "#/agent/wallet", "wallet"], ["Autopilot", "#/agent/autopilot", "autopilot"], ["Launch Autopilot", "#/agent/sentry", "sentry"], ["Playbooks", "#/agent/playbooks", "playbooks"], ["Exit guard", "#/agent/aegis", "aegis"], ["Strategy arena", "#/agent/arena", "arena"], ["What the agents learned", "#/phoenix", "phoenix"]]],
@@ -126,6 +127,7 @@ const ROUTES = {
   mentor: "mentor",                            // V10
   scylla: "scylla",                            // V10
   loom: "loom",                                // V11 F79 Loom: scheduled buys, the Gate run before each one (./loom.js)
+  laertes: "laertes",                          // V11 F80 Laertes: orders that wait for your price (./laertes.js)
   argus: "argus",                              // V10
   voyage: "voyage",                            // V10
   proteus: "proteus",                          // V10
@@ -134,7 +136,7 @@ const ROUTES = {
   bow: "bow",                                  // V10
   u: "portfolio",                                            // profiles (21 Nov): #/u/<username> → a wallet's public page
 };
-const LOCAL = { home: "./desk-home.js", gate: "./gate.js", spot: "./spot.js", lighter: "./lighter.js", stocks: "./stocks.js", liquidity: "./liquidity.js", flywheel: "./flywheel.js", social: "./social.js", registry: "./registry.js", rail: "./rail.js", hippodrome: "./hippodrome.js", create: "./create.js", creator: "./creator.js", heel: "./heel.js", chiron: "./chiron.js", clusters: "./clusters.js", swift: "./swift.js", about: "./about.js", phoenix: "./phoenix.js", heelhunt: "./heelhunt.js", devradar: "./devradar.js", warroom: "./warroom.js", trident: "./trident.js", vault: "./index-vault.js", bow: "./bow.js", sirens: "./sirens.js", proteus: "./proteus.js", voyage: "./voyage.js", argus: "./argus.js", scylla: "./scylla.js", loom: "./loom.js", mentor: "./mentor.js", nekyia: "./nekyia.js", tiresias: "./tiresias.js" };
+const LOCAL = { home: "./desk-home.js", gate: "./gate.js", spot: "./spot.js", lighter: "./lighter.js", stocks: "./stocks.js", liquidity: "./liquidity.js", flywheel: "./flywheel.js", social: "./social.js", registry: "./registry.js", rail: "./rail.js", hippodrome: "./hippodrome.js", create: "./create.js", creator: "./creator.js", heel: "./heel.js", chiron: "./chiron.js", clusters: "./clusters.js", swift: "./swift.js", about: "./about.js", phoenix: "./phoenix.js", heelhunt: "./heelhunt.js", devradar: "./devradar.js", warroom: "./warroom.js", trident: "./trident.js", vault: "./index-vault.js", bow: "./bow.js", sirens: "./sirens.js", proteus: "./proteus.js", voyage: "./voyage.js", argus: "./argus.js", scylla: "./scylla.js", loom: "./loom.js", laertes: "./laertes.js", mentor: "./mentor.js", nekyia: "./nekyia.js", tiresias: "./tiresias.js" };
 // The sheets each page asks for with useCss at mount. route() requests them together with the module, so the stylesheet
 // is not one more round trip after the code. The boot script in /agent/index.html keeps a copy of this table and of the
 // routes above to start the same downloads before this file has even arrived: change both together.
@@ -292,7 +294,7 @@ const NEW_SINCE = {
   "/check": "2026-11-27T00:00:00Z", "#/vault": "2026-11-28T04:45:00Z", "/safety": "2026-11-28T04:45:00Z",
   "#/trident": "2026-11-25T15:00:00Z", "#/bow": "2026-11-25T15:00:00Z", "#/sirens": "2026-11-25T15:00:00Z", "#/proteus": "2026-11-25T15:00:00Z",
   "#/voyage": "2026-11-25T15:00:00Z", "#/argus": "2026-11-25T15:00:00Z", "#/scylla": "2026-11-25T15:00:00Z", "#/mentor": "2026-11-25T15:00:00Z",
-  "#/nekyia": "2026-11-25T15:00:00Z", "#/tiresias": "2026-11-25T15:00:00Z", "#/loom": "2026-12-22T02:00:00Z",
+  "#/nekyia": "2026-11-25T15:00:00Z", "#/tiresias": "2026-11-25T15:00:00Z", "#/loom": "2026-12-22T02:00:00Z", "#/laertes": "2026-12-22T03:00:00Z",
 };
 const isNew = (href) => { const t = Date.parse(NEW_SINCE[href] || ""); return t && Date.now() - t < 7 * 86400e3; };
 const newTag = () => h("em", { class: "d-new", style: { marginLeft: "auto", fontStyle: "normal", font: "700 9px/1 var(--sans, inherit)", letterSpacing: ".08em", textTransform: "uppercase", padding: "4px 6px", borderRadius: "999px", color: "var(--on-accent, #04212b)", background: "var(--accent, #5fd3ef)" } }, "New");

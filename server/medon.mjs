@@ -264,10 +264,15 @@ export async function register(r, ctx) {
   r.get("/api/medon/:wallet", async ({ params }) => {
     if (!isAddress(String(params.wallet || ""))) throw new HttpError(400, "Send a wallet or coin address (0x + 40 hex characters).");
     const d = await devOf(getAddress(lc(params.wallet)));
-    const [ls, acts] = await Promise.all([launches(d.wallet), actionsOf(d.wallet).catch(() => { throw unread("This wallet's last actions"); })]);
+    // a part that could not be read is said as unread, and the parts that were read still come back (22 Dec 2026: one unread
+    // list of last actions made the whole answer a 503, which hid the Dev DNA panel that only needs the launches)
+    const [ls, acts] = await Promise.all([launches(d.wallet), actionsOf(d.wallet).catch(() => null)]);
     const coins = await dnaOf(ls).catch(() => null);
+    if (ls == null && acts == null) throw unread("This wallet's launches and last actions");
+    const unreadParts = [ls == null && "the Pons launches", acts == null && "the last actions"].filter(Boolean);
     return { wallet: d.wallet, coin: d.coin, via: d.via, ponsLaunches: ls == null ? null : ls.length, launches: (ls || []).slice(-20).map((x) => ({ token: getAddress(x.token), tx: x.tx, block: x.block })), coins,
-      recent: (acts || []).slice(0, 20).map((a) => ({ ...a, line: a.line.replace(/<[^>]+>/g, "") })), followers: followersOf(d.wallet).length,
+      recent: acts == null ? null : acts.slice(0, 20).map((a) => ({ ...a, line: a.line.replace(/<[^>]+>/g, "") })), followers: followersOf(d.wallet).length,
+      ...(unreadParts.length ? { partial: true, unread: unreadParts, unreadNote: `Could not read ${unreadParts.join(" or ")} right now (the explorer or the node did not answer): that part is unknown, not empty.` } : {}),
       follow: `https://t.me/${BOT}?start=dev_${d.wallet}`,
       note: "Read from Blockscout: sells (to a pool, curve or router, 0.05% of supply or more), burns, liquidity added or pulled on Uniswap v3/v4, Pons launches, and moves of 1% or more to another wallet. Reads only." };
   }, { weight: 2, perMin: 20 });

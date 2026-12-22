@@ -98,6 +98,8 @@ export function injectDefs() {
   document.body.prepend(box);
 }
 
+G.loom = G.clock;   // V11 F79 Loom (scheduled buys): the clock glyph
+
 /** A chrome icon element, or null when there is no glyph for that name. */
 export function chromeIcon(k, cls = "") {
   if (!G[k]) return null;

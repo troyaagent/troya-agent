@@ -77,6 +77,7 @@ const MODULES = [
   "./lotus.mjs",       // V11 F86 Lotus: Morpho vault yields on Robinhood Chain with plain flags (/api/lotus)
   "./scar.mjs",        // V11 F72 Scar: look-alike addresses and zero-value transfers from strangers, and a destination check (/api/scar/:wallet?to=)
   "./suitors.mjs",     // V11 F71 Suitors: every live approval and Permit2 allowance of a wallet, judged (/api/suitors/:wallet)
+  "./loom.mjs",        // V11 F79 Loom: scheduled buys from your own wallet, the Gate run again before each one (/api/loom)
   "./eurycleia.mjs",   // V11 F83 Eurycleia: lifetime profit and loss of a wallet, Robinhood Chain lots + Hyperliquid (/api/eurycleia/:wallet)
   "./halitherses.mjs", // V11 F88 Halitherses: Troya Check graded against its own 24-hour results, in public (/api/proof/accuracy)
   "./themis.mjs",      // V11 F99 Themis (idea: Xivor70): one signed reply per coin from its Pons deployer or fee wallet (/api/themis)

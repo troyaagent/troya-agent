@@ -39,7 +39,7 @@ export const FIRST = {
 
 // phases that went live after a round offering them had opened (Nausicaa shipped 4 Dec, round 2 opened 7 Dec with it still
 // listed): the page says so beside the option, a win for one is shown as already live, and the next round leaves them out
-export const SHIPPED = { nausicaa: "4 Dec 2026", eurycleia: "21 Dec 2026" };
+export const SHIPPED = { nausicaa: "4 Dec 2026", eurycleia: "21 Dec 2026", loom: "22 Dec 2026" };
 
 let weightOverride = null;   // tests only
 async function weightOf(address) {

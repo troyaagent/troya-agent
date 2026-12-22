@@ -75,7 +75,8 @@ export async function simRpc(method, params, timeoutMs = 25_000) {
     }
     await new Promise((ok) => setTimeout(ok, 1500 * (round + 1)));
   }
-  throw last || new Error("No Robinhood Chain node answered.");
+  // every node failed three rounds: say it as a read that did not happen, not a bare "fetch failed" (Polites, 22 Dec 2026)
+  throw new HttpError(503, `Robinhood Chain could not be read right now (${String(last?.message || "no node answered").slice(0, 80)}). Nothing was tested, so this is not a clean result. Try again in a minute.`);
 }
 const call = simRpc;
 const read = async (to, data) => call("eth_call", [{ to, data }, "latest"]).catch(() => null);
@@ -89,8 +90,16 @@ const fresh = (token, i) => getAddress("0x" + keccak256(toUtf8Bytes(`hephaestus:
 async function holdersOf(token) {
   const key = process.env.BLOCKSCOUT_API_KEY || "";
   const base = key ? "https://api.blockscout.com/4663/api/v2" : "https://robinhoodchain.blockscout.com/api/v2";
-  const j = await fetch(`${base}/tokens/${token}/holders`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20_000) }).then((x) => x.json()).catch(() => null);
-  return (j?.items || []).map((h) => ({ address: getAddress(h.address.hash), contract: !!h.address.is_contract, balance: BigInt(h.value || "0") })).filter((h) => h.balance > 0n);
+  // a busy explorer is not "nobody holds this coin": three more tries on a 429, then a 503 (Polites, 22 Dec 2026)
+  let j = null;
+  for (let t = 0; t < 4; t++) {
+    const r = await fetch(`${base}/tokens/${token}/holders`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+    if (r?.ok) { j = await r.json().catch(() => null); break; }
+    if (r?.status === 404) { j = { items: [] }; break; }
+    if (t < 3) await new Promise((ok) => setTimeout(ok, 700 * (t + 1) + Math.random() * 400));
+  }
+  if (!Array.isArray(j?.items)) throw new HttpError(503, "This coin's holders could not be read right now (the explorer data source is busy). Nothing was tested, so this is not a clean result. Try again in a minute.");
+  return j.items.map((h) => ({ address: getAddress(h.address.hash), contract: !!h.address.is_contract, balance: BigInt(h.value || "0") })).filter((h) => h.balance > 0n);
 }
 
 /* ---------- running a batch of transfer cases ---------- */

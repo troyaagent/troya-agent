@@ -99,9 +99,21 @@ export async function suitors(wallet) {
   const pairs = [...new Set(logs.filter((l) => (l.topics || []).length >= 3).map((l) => `${lc(l.address)}:${lc(addrOf(l.topics[2]))}`))].slice(0, 300);
   const tokens = [...new Set(pairs.map((k) => k.split(":")[0]))];
   const found = [];
+  // an allowance the node did not answer for is not a zero allowance (Polites, node-off round, 22 Dec 2026). A revert is an
+  // answer (the token has no such allowance: null, as before); a node that did not answer gets one more try, then the whole
+  // list is unread: a 503, never "0 live permissions"
+  let unreadN = 0;
+  const live = async (to, data) => {
+    for (let t = 0; t < 2; t++) {
+      try { return await call(to, data); }
+      catch (e) { if (!(e instanceof HttpError) && e?.name !== "TypeError" && "data" in Object(e)) return null; if (!t) await sleep(800); }
+    }
+    unreadN++;
+    return null;
+  };
   await pool(pairs, 6, async (key) => {
     const [t, sp] = key.split(":");
-    const h = await call(t, "0xdd62ed3e" + lc(w).slice(2).padStart(64, "0") + sp.slice(2).padStart(64, "0")).catch(() => null);
+    const h = await live(t, "0xdd62ed3e" + lc(w).slice(2).padStart(64, "0") + sp.slice(2).padStart(64, "0"));
     const amt = (() => { try { return BigInt(h); } catch { return 0n; } })();
     if (amt > 0n) found.push({ kind: "approval", token: t, spender: sp, amount: amt });
   });
@@ -113,9 +125,10 @@ export async function suitors(wallet) {
   const p2 = [...(await p2logs(P2_APPROVAL)), ...(await p2logs(P2_PERMIT))].filter((l) => (l.topics || []).length >= 4 && lc(l.address) === lc(PERMIT2));
   for (const key of new Set(p2.map((l) => `${lc(addrOf(l.topics[2]))}:${lc(addrOf(l.topics[3]))}`))) {
     const [t, sp] = key.split(":");
-    const h = await call(PERMIT2, "0x927da105" + [w, t, sp].map((a) => lc(a).slice(2).padStart(64, "0")).join("")).catch(() => null);
+    const h = await live(PERMIT2, "0x927da105" + [w, t, sp].map((a) => lc(a).slice(2).padStart(64, "0")).join(""));
     try { const [amount, expiration] = coder.decode(["uint160", "uint48", "uint48"], h); if (amount > 0n && Number(expiration) * 1000 > Date.now()) found.push({ kind: "permit2", token: t, spender: sp, amount, expires: Number(expiration) * 1000 }); } catch {}
   }
+  if (unreadN) throw new HttpError(503, `The live allowances could not be read right now (Robinhood Chain did not answer for ${unreadN} of them). Nothing was judged, so this is not a clean result. Try again in a minute.`);
   const rows = await pool(found, 4, async (f) => {
     const [sym, dec, j] = await Promise.all([symbolOf(f.token), decimalsOf(f.token), judge(f.spender)]);
     const unlimited = f.amount >= UNLIMITED;

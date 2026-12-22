@@ -36,10 +36,16 @@ let busy = false, rot = 0;
 async function bs(path) {
   const key = process.env.BLOCKSCOUT_API_KEY || "";
   const url = key ? `https://api.blockscout.com/4663/api/v2${path}` : `${SCAN}/api/v2${path}`;
-  const r = await fetch(url, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20_000) });
-  if (!r.ok) throw new Error(`Blockscout ${r.status}`);
-  return r.json();
+  // a 429 is a busy moment, not an answer: up to three more tries with a short backoff (Polites, 22 Dec 2026)
+  for (let t = 0; ; t++) {
+    const r = await fetch(url, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20_000) });
+    if (r.status === 429 && t < 3) { await new Promise((ok) => setTimeout(ok, 700 * (t + 1) + Math.random() * 400)); continue; }
+    if (!r.ok) throw Object.assign(new Error(`Blockscout ${r.status}`), { httpStatus: r.status });
+    return r.json();
+  }
 }
+// what the page says when a read it needs did not come back: never an empty list that looks like a quiet dev
+const unread = (what) => new HttpError(503, `${what} could not be read right now (the explorer or the node did not answer). Nothing was judged, so this is not a clean result. Try again in a minute.`);
 async function save() { await store.writeJson(FILE, { ...st, events: st.events.slice(-300) }).catch((e) => console.warn("[medon] save", e.message)); }
 
 const fmt = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : n.toLocaleString("en-US", { maximumFractionDigits: 4 }));
@@ -130,9 +136,10 @@ async function devOf(a) {
   const { ponsState, rpc } = await import("./robinhood.mjs");
   const ps = await ponsState(a).catch(() => null);
   if (ps?.deployer) return { wallet: getAddress(ps.deployer), coin: getAddress(a), via: "Pons deployer" };
-  const code = await rpc("robinhood", "eth_getCode", [a, "latest"]).catch(() => "0x");
+  // an unread code is not "a wallet": a coin read as a wallet shows a dev with nothing done (Polites, 22 Dec 2026)
+  const code = await rpc("robinhood", "eth_getCode", [a, "latest"]).catch(() => { throw unread("Whether this address is a coin or a wallet"); });
   if (String(code || "0x").length <= 2) return { wallet: getAddress(a), coin: null, via: "wallet" };
-  const info = await bs(`/addresses/${a}`).catch(() => null);
+  const info = await bs(`/addresses/${a}`).catch((e) => { if (e.httpStatus === 404) return null; throw unread("The wallet that created this contract"); });
   if (info?.token && info?.creator_address_hash) return { wallet: getAddress(info.creator_address_hash), coin: getAddress(a), via: "contract creator" };
   return { wallet: getAddress(a), coin: null, via: "contract wallet" };
 }
@@ -254,7 +261,7 @@ export async function register(r, ctx) {
   r.get("/api/medon/:wallet", async ({ params }) => {
     if (!isAddress(String(params.wallet || ""))) throw new HttpError(400, "Send a wallet or coin address (0x + 40 hex characters).");
     const d = await devOf(getAddress(lc(params.wallet)));
-    const [ls, acts] = await Promise.all([launches(d.wallet), actionsOf(d.wallet).catch(() => null)]);
+    const [ls, acts] = await Promise.all([launches(d.wallet), actionsOf(d.wallet).catch(() => { throw unread("This wallet's last actions"); })]);
     const coins = await dnaOf(ls).catch(() => null);
     return { wallet: d.wallet, coin: d.coin, via: d.via, ponsLaunches: ls == null ? null : ls.length, launches: (ls || []).slice(-20).map((x) => ({ token: getAddress(x.token), tx: x.tx, block: x.block })), coins,
       recent: (acts || []).slice(0, 20).map((a) => ({ ...a, line: a.line.replace(/<[^>]+>/g, "") })), followers: followersOf(d.wallet).length,

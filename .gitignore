@@ -27,6 +27,7 @@
 /tools/ops/
 !/tools/crawl.mjs
 !/tools/polites.mjs
+!/tools/polites-fixtures/
 !/tools/sentry-filter-test.mjs
 !/tools/rh-smoke.mjs
 !/tools/fetch-lighter-signer.sh

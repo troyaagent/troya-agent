@@ -1,0 +1,225 @@
+{
+ "cases": {
+  "suitors-permissions": {
+   "name": "Suitors (F71): permissions",
+   "at": "2026-12-21T23:36:50.717Z",
+   "uses": {
+    "explorer": 8,
+    "node": 75
+   },
+   "live": "live: 4 live permissions",
+   "explorer": 7,
+   "node": 71
+  },
+  "scar-look-alikes": {
+   "name": "Scar (F72): look-alikes",
+   "at": "2026-12-21T23:36:50.724Z",
+   "uses": {
+    "explorer": 4,
+    "node": 0
+   },
+   "live": "live: 0 look-alikes, 0 zero-value",
+   "explorer": 4,
+   "node": 0
+  },
+  "scar-destination-check": {
+   "name": "Scar (F72): destination check",
+   "at": "2026-12-21T23:36:50.729Z",
+   "uses": {
+    "explorer": 8,
+    "node": 0
+   },
+   "live": "live: destination \"new\"",
+   "explorer": 4,
+   "node": 0
+  },
+  "philoetius-revoke-list": {
+   "name": "Philoetius (F73): revoke list",
+   "at": "2026-12-21T23:36:50.734Z",
+   "uses": {
+    "explorer": 7,
+    "node": 83
+   },
+   "live": "live: 4 permissions to revoke",
+   "explorer": 7,
+   "node": 83
+  },
+  "machaon-drained-wallet": {
+   "name": "Machaon (F102): drained wallet",
+   "at": "2026-12-21T23:36:50.740Z",
+   "uses": {
+    "explorer": 30,
+    "node": 0
+   },
+   "live": "live: stopped: 503 This wallet's history could not be read right now (the explorer data source is busy). No verdict was reached, ",
+   "explorer": 7,
+   "node": 0
+  },
+  "eurycleia-lifetime-ledger": {
+   "name": "Eurycleia (F83): lifetime ledger",
+   "at": "2026-12-21T23:36:50.757Z",
+   "uses": {
+    "explorer": 21,
+    "node": 4
+   },
+   "live": "live: flagged building",
+   "explorer": 9,
+   "node": 0
+  },
+  "trident-unlimited-approve": {
+   "name": "Trident (F58): unlimited approve",
+   "at": "2026-12-21T23:36:50.875Z",
+   "uses": {
+    "explorer": 3,
+    "node": 104
+   },
+   "live": "live: verdict \"block\" (gate, approval-eoa)",
+   "explorer": 2,
+   "node": 94
+  },
+  "trident-token-transfer": {
+   "name": "Trident (F58): token transfer",
+   "at": "2026-12-21T23:36:50.879Z",
+   "uses": {
+    "explorer": 7,
+    "node": 69
+   },
+   "live": "live: verdict \"warn\" (gate, simulation)",
+   "explorer": 1,
+   "node": 57
+  },
+  "trident-plain-eth-send": {
+   "name": "Trident (F58): plain ETH send",
+   "at": "2026-12-21T23:36:50.880Z",
+   "uses": {
+    "explorer": 0,
+    "node": 4
+   },
+   "live": "live: verdict \"allow\"",
+   "explorer": 0,
+   "node": 3
+  },
+  "troya-gate-troya": {
+   "name": "Troya Gate (badge): $TROYA",
+   "at": "2026-12-21T23:36:51.020Z",
+   "uses": {
+    "explorer": 14,
+    "node": 117
+   },
+   "live": "live: Gate \"passed\"",
+   "explorer": 14,
+   "node": 105
+  },
+  "troya-check-troya-score": {
+   "name": "Troya Check: $TROYA score",
+   "at": "2026-12-21T23:36:51.371Z",
+   "uses": {
+    "explorer": 59,
+    "node": 438
+   },
+   "live": "live: flagged undefined",
+   "explorer": 53,
+   "node": 267
+  },
+  "dev-links-dev-side-wallets": {
+   "name": "Dev Links: dev side wallets",
+   "at": "2026-12-21T23:36:51.492Z",
+   "uses": {
+    "explorer": 4,
+    "node": 118
+   },
+   "live": "live: status \"running\"",
+   "explorer": 2,
+   "node": 113
+  },
+  "dev-radar-the-dev-s-record": {
+   "name": "Dev Radar: the dev's record",
+   "at": "2026-12-21T23:36:51.493Z",
+   "uses": {
+    "explorer": 0,
+    "node": 20
+   },
+   "live": "live: \"No Pons launch found for this address in the radar's window.\"",
+   "explorer": 0,
+   "node": 15
+  },
+  "hephaestus-property-tests": {
+   "name": "Hephaestus: property tests",
+   "at": "2026-12-21T23:36:51.509Z",
+   "uses": {
+    "explorer": 2,
+    "node": 23
+   },
+   "live": "live: 7 passed, 0 failed",
+   "explorer": 1,
+   "node": 18
+  },
+  "aegis-guard-scan-of-a-coin": {
+   "name": "Aegis: guard scan of a coin",
+   "at": "2026-12-21T23:36:51.509Z",
+   "uses": {
+    "explorer": 5,
+    "node": 26
+   },
+   "live": "live: 0 alerts (read to block 1179999)",
+   "explorer": 0,
+   "node": 16
+  },
+  "ring-radar-launch-bundles": {
+   "name": "Ring Radar: launch bundles",
+   "at": "2026-12-21T23:36:51.510Z",
+   "uses": {
+    "explorer": 2,
+    "node": 66
+   },
+   "live": "live: flagged unknown",
+   "explorer": 1,
+   "node": 65
+  },
+  "watchfire-live-transfers": {
+   "name": "Watchfire: live transfers",
+   "at": "2026-12-21T23:36:51.510Z",
+   "uses": {
+    "explorer": 2,
+    "node": 85
+   },
+   "live": "live: level \"loading\"",
+   "explorer": 0,
+   "node": 83
+  },
+  "tribute-revenue-and-market-cap": {
+   "name": "Tribute: revenue and market cap",
+   "at": "2026-12-21T23:36:51.524Z",
+   "uses": {
+    "explorer": 13,
+    "node": 32
+   },
+   "live": "live: flagged unknown",
+   "explorer": 8,
+   "node": 25
+  },
+  "heel-weak-spots-of-a-coin": {
+   "name": "Heel: weak spots of a coin",
+   "at": "2026-12-21T23:36:52.219Z",
+   "uses": {
+    "explorer": 88,
+    "node": 280
+   },
+   "live": "live: flagged undefined",
+   "explorer": 85,
+   "node": 179
+  },
+  "medon-what-a-dev-did": {
+   "name": "Medon: what a dev did",
+   "at": "2026-12-21T23:36:52.242Z",
+   "uses": {
+    "explorer": 2,
+    "node": 26
+   },
+   "live": "live: 20 actions, 1 launches (read as Pons deployer)",
+   "explorer": 2,
+   "node": 18
+  }
+ },
+ "note": "Recorded by tools/polites.mjs --record: response bodies only, keyed by request. Record again when a case changes or the data ages (the tools read relative to now)."
+}

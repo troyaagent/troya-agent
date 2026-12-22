@@ -91,8 +91,12 @@ async function setupCoin(token, st) {
   }
   if (!c.supply) c.supply = BigInt(await rpc("robinhood", "eth_call", [{ to: t, data: "0x18160ddd" }, "latest"]).catch(() => "0x0"));
   if (!c.devAt || Date.now() - c.devAt > TOP_MS) {
-    const ps = await ponsState(t).catch(() => null);
-    c.pons = !!ps;
+    // a node that did not answer is not "not a Pons coin, no dev": the last read stays and the next scan asks again,
+    // instead of watching no dev for TOP_MS (Polites, 22 Dec 2026)
+    let unread = false;
+    const ps = await ponsState(t).catch(() => { unread = true; return null; });
+    c.devUnread = unread;
+    if (!unread) c.pons = !!ps;
     if (ps) {
       if (ps.deployer) c.devs.add(lc(ps.deployer));
       if (ps.creatorFeeRecipient) c.devs.add(lc(ps.creatorFeeRecipient));
@@ -100,7 +104,7 @@ async function setupCoin(token, st) {
       c.graduated = !!ps.graduated;
       if (!ps.graduated && ps.realQuote != null) { c.curveQuote.push({ at: Date.now(), q: Number(ps.realQuote) }); c.curveQuote = c.curveQuote.filter((x) => Date.now() - x.at < 20 * 60_000); }
     }
-    c.devAt = Date.now();
+    if (!unread) c.devAt = Date.now();
   }
   // the Oath every minute (a store read): a broken pledge has to reach holders at once, not at the next half-hour refresh
   const oath = await (await import("./oath.mjs")).oathOf(t).catch(() => null);
@@ -116,8 +120,10 @@ async function setupCoin(token, st) {
   }
   if (Date.now() - c.topAt > TOP_MS) {
     const th = await (await import("./market.mjs")).topHolders(t).catch(() => null);
-    c.top = new Set((th?.holders || []).filter((h) => h.wallet).slice(0, 10).map((h) => lc(h.address)));
-    c.topAt = Date.now();
+    // unread top holders are not "no top holder" (a guarded coin always has one): the last list stays and the next scan
+    // asks again, instead of watching no whale for TOP_MS (Polites, 22 Dec 2026)
+    c.topUnread = !th?.holders?.length;
+    if (!c.topUnread) { c.top = new Set(th.holders.filter((h) => h.wallet).slice(0, 10).map((h) => lc(h.address))); c.topAt = Date.now(); }
   }
   return c;
 }
@@ -338,7 +344,7 @@ export async function aegisToken(token) {
   const st = d.coins?.[t] || null;
   const c = live.get(t);
   return { token: getAddress(t), symbol: st?.symbol || null, guarded: !!st,
-    watching: c ? { dev: c.devs.size, topHolders: c.top.size, followed: c.followed.size, devLinked: c.linked.size, clusters: c.loose.size } : null,
+    watching: c ? { dev: c.devs.size, topHolders: c.top.size, followed: c.followed.size, devLinked: c.linked.size, clusters: c.loose.size, ...unreadOf(c) } : null,
     sellTest: st?.sell || null, events: (st?.events || []).map(pubEvent),
     note: st ? "Watched once a minute while someone guards it." : "Nobody guards this coin yet. Turn Aegis on in the app and every coin you hold is watched." };
 }
@@ -366,12 +372,26 @@ export async function register(r, ctx) {
   }, { weight: 2, perMin: 20 });
 }
 
+// the parts of a coin's watch that could not be read at the last scan: those wallets are not watched, so no alert from
+// them is not a clean result (Polites, 22 Dec 2026)
+function unreadOf(c) {
+  const unread = [c?.devUnread && "the dev (Pons state)", c?.topUnread && "the top holders"].filter(Boolean);
+  return unread.length ? { partial: true, unread, unreadNote: `Could not read ${unread.join(" or ")} at the last scan: those wallets are not watched until a read comes back.` } : {};
+}
+
 /** Tests and audits: replay one coin's watch from a block, collecting what Aegis would raise (nothing is delivered). */
 export async function probe(token, fromBlock, { testRaw = null, windows = 6 } = {}) {
   const st = { lastBlock: fromBlock - 1, testRaw };
   const evs = [];
   const raise = async (kind, level, text, tx, mag = null) => { evs.push({ kind, level, text, tx, mag }); };
-  for (let i = 0; i < windows; i++) { const before = st.lastBlock; await scanCoin(lc(token), st, raise); if (st.lastBlock === before) break; }
+  // a scan that could not read is not "nothing fired" (Polites, 22 Dec 2026): a node that did not answer, or a first window
+  // whose transfer logs did not come back (scanCoin keeps the same range for the next try), ends the replay with a 503
+  const blind = () => new HttpError(503, "This coin's transfers could not be read right now (Robinhood Chain did not answer). Nothing was watched, so no alert is not a clean result. Try again in a minute.");
+  for (let i = 0; i < windows; i++) {
+    const before = st.lastBlock;
+    await scanCoin(lc(token), st, raise).catch((e) => { throw e?.status >= 400 && e.status < 500 ? e : blind(); });
+    if (st.lastBlock === before) { if (i === 0) throw blind(); break; }
+  }
   const c = live.get(lc(token));
-  return { lastBlock: st.lastBlock, sell: st.sell || null, events: evs, watched: c ? { dev: [...c.devs], top: c.top.size, followed: [...c.followed], devLinked: [...c.linked], clusters: c.loose.size } : null };
+  return { ...unreadOf(c), lastBlock: st.lastBlock, sell: st.sell || null, events: evs, watched: c ? { dev: [...c.devs], top: c.top.size, followed: [...c.followed], devLinked: [...c.linked], clusters: c.loose.size } : null };
 }

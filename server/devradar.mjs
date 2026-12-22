@@ -769,7 +769,8 @@ export async function register(r, ctx) {
     if (!key && st.launches[a] === undefined) {
       // not indexed yet (older than the backfill, or not a Pons coin): read its launches straight from the chain
       const T = await import("./devtrack.mjs");
-      const ls = await T.launchesOf(a).catch(() => []);
+      // unread is not "no launch" (Polites, 22 Dec 2026): a dev with a record must never look like a newcomer while blind
+      const ls = await T.launchesOf(a).catch(() => { throw new HttpError(503, "This address's Pons launches could not be read right now (Robinhood Chain did not answer). Nothing was judged, so this is not a clean result. Try again in a minute."); });
       for (const l of ls) { const k = lc(l.token); st.launches[k] ||= { dev: lc(l.dev), block: l.block, tx: l.tx, v3: !!l.v3, at: atOf(l.block) }; }
       if (ls.length) { st.devs[a] ||= {}; key = a; }
     }

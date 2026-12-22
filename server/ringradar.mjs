@@ -137,7 +137,9 @@ export async function ringCheck(token, launch = null) {
   const hit = memo.get(t);
   if (hit && Date.now() - hit.at < 10 * 60_000) return hit.res;
   if (inflight.has(t)) return inflight.get(t);
-  const p = ringRead(token, t, launch).finally(() => inflight.delete(t));
+  // a node that did not answer is a radar that did not look: a 503 that says so, never a bare 502 (Polites, 22 Dec 2026)
+  const p = ringRead(token, t, launch).catch((e) => { throw e?.status >= 400 && e.status < 500 ? e : new HttpError(503, "This coin's launch could not be read right now (Robinhood Chain did not answer). Nothing was judged, so this is not a clean result. Try again in a minute."); })
+    .finally(() => inflight.delete(t));
   inflight.set(t, p);
   return p;
 }
@@ -160,7 +162,7 @@ async function ringRead(token, t, launch) {
   const [supplyHex, symHex] = await Promise.all([call(t, ERC20.encodeFunctionData("totalSupply")), call(t, ERC20.encodeFunctionData("symbol")).catch(() => null)]);
   const supply = BigInt(supplyHex);
   const symbol = d?.symbol || (symHex ? ERC20.decodeFunctionResult("symbol", symHex)[0] : null);
-  const logs = await rpc("robinhood", "eth_getLogs", [{ address: t, topics: [T_TRANSFER], fromBlock: hex(l.block), toBlock: hex(l.block + WINDOW) }], { timeoutMs: 20_000 }).catch(() => []);
+  const logs = await rpc("robinhood", "eth_getLogs", [{ address: t, topics: [T_TRANSFER], fromBlock: hex(l.block), toBlock: hex(l.block + WINDOW) }], { timeoutMs: 20_000 });   // unread first seconds are not "no bundle": the 503 above
   const byTx = new Map();
   for (const g of logs || []) {
     const from = "0x" + g.topics[1].slice(26), to = "0x" + g.topics[2].slice(26);

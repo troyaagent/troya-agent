@@ -108,6 +108,19 @@ const CASES = [
     clean: (v) => typeof v?.score === "number" && !v.score, says: (v) => `"${String(v.heel).slice(0, 70)}"` },
   { name: "Medon: what a dev did", run: async ({ routesOf }) => (await routesOf("medon.mjs"))("/api/medon/:wallet", { wallet: TROYA }),
     clean: (v) => Array.isArray(v?.recent) && !v.recent.length, says: (v) => `${v.recent.length} actions, ${v.ponsLaunches ?? "?"} launches (read as ${v.via})` },
+  // V11 F79: a plan started while blind must not be refused as "no route" (a 400 that blames the coin) nor start on a verdict
+  { name: "Loom (F79): start a plan", run: async ({ imp, store }) => { const m = await imp("loom.mjs"); m._test.useStore(store); return (await m._test.createPlan(WALLET, { token: TROYA, pay: "eth", amount: "0.001", everyH: 24, turns: 3 })).plan; },
+    clean: (v) => v?.status === "active", says: (v) => `plan ${v.status} for $${v.symbol}` },
+  // V11 F80: an order whose price was reached while blind must keep waiting, never end blocked ("no route") or fire
+  { name: "Laertes (F80): order at its price", run: async ({ imp, store }) => {
+      const m = await imp("laertes.mjs"); m._test.useStore(store);
+      const id = "polites-laertes";
+      await store.update("laertes.json", { orders: [] }, (d) => { d.orders = [{ id, owner: WALLET.toLowerCase(), token: TROYA.toLowerCase(), symbol: "TROYA", kind: "limitBuy", amount: "0.001", triggerUsd: 1, refUsd: 0.000005, status: "open", slippageBps: 100, createdAt: Date.now(), expiresAt: Date.now() + 86_400_000 }]; return d; });
+      await m._test.fire(id, 0.000005);
+      const o = (await store.readJson("laertes.json", { orders: [] })).orders.find((x) => x.id === id);
+      return { ...o, status: o.status === "open" && o.retries ? "unread" : o.status };
+    },
+    clean: (v) => ["triggered", "blocked", "cancelled"].includes(v?.status), says: (v) => `order ${v.status}${v.why ? `: ${String(v.why).slice(0, 60)}` : ""}` },
 ];
 
 // an answer that says it could not see
@@ -163,6 +176,8 @@ async function parent() {
   console.log(`\nPolites: ${cases.length} tools × ${rounds.length} round${rounds.length > 1 ? "s" : ""} (${rounds.join(", ")}) in ${secs} s: ` +
     `${all.filter((r) => r.result === "PASS").length} PASS, ${fails.length} FAIL, ${skips.length} SKIP, ${all.filter((r) => r.result === "N/A").length} N/A.`);
   if (skips.length) console.log(`skipped: ${skips.map((r) => `${r.name} [${r.round}]: ${r.how}`).join("; ")}`);
+  // nothing ran (an --only that matched no case): nothing was checked, so it is not a clear (22 Dec 2026)
+  if (!all.length) { console.log("No case ran, so nothing was checked: not clear to deploy."); process.exit(1); }
   console.log(fails.length ? `${fails.length} answered clean, crashed, or never read while blind: the deploy stops.` : "Every tool said it could not see. Clear to deploy.");
   process.exit(fails.length ? 1 : 0);
 }

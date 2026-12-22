@@ -16,6 +16,7 @@ import { randomBytes } from "node:crypto";
 import { getAddress, isAddress, Interface, formatUnits } from "ethers";
 import { HttpError } from "./api.mjs";
 import { requireSession } from "./auth.mjs";
+import { unreachable } from "./loom.mjs";
 
 const FILE = "laertes.json";
 const NAMES = { limitBuy: "Limit buy", takeProfit: "Take profit", stopLoss: "Stop loss", trailing: "Trailing stop" };
@@ -81,8 +82,17 @@ async function fire(id, boardUsd) {
     }
   } catch (e) { g = { pass: false, unread: true, checks: [{ key: "read", status: "fail", label: "Gate", detail: clip(e?.message || "no answer", 160) }] }; }
 
-  // no quote: the chain did not answer. Not a verdict: keep the order and try again next minute (said once after 5 tries)
+  // no quote because the route was refused (no pool, not a token): a real answer, the order ends blocked with the reason
   const q = g.quote;
+  const routeFail = (g.checks || []).find((c) => c.key === "route" && c.status === "fail");
+  if (!q && !g.unread && routeFail && !unreachable(routeFail.detail)) {
+    const why = `Route: ${routeFail.detail}`.replace(/[.\s]+$/, "");
+    await mutate(id, (x) => { x.status = "blocked"; x.why = clip(why, 300); x.endedAt = Date.now(); x.fire = { at: Date.now(), boardUsd, effUsd: null, gate: compactGate(g) }; });
+    await tell(o.owner, `Laertes: ${name} on $${o.symbol} blocked`, `The price reached ${px(boardUsd)} on the market board, but ${SELL.has(o.kind) ? "there is no route to sell" : "there is no route to buy"} $${o.symbol} on Robinhood Chain. ${clip(why, 300)}. Nothing was proposed and nothing was spent.`, { order: id });
+    if (o.group) await cancelGroup(o, id, "The other side of the bracket ended.");
+    return;
+  }
+  // no quote because the chain did not answer. Not a verdict: keep the order and try again next minute (said once after 5 tries)
   if (!q || g.unread) {
     const n = await mutate(id, (x) => { x.retries = (x.retries || 0) + 1; });
     if (n?.retries === 5) await tell(o.owner, `Laertes: $${o.symbol} price reached, chain not answering`, `Your ${name.toLowerCase()} on $${o.symbol} reached its price on the market board, but the trade could not be quoted on Robinhood Chain for 5 minutes. Nothing was proposed. Laertes keeps trying every minute.`, { order: id });

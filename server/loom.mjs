@@ -21,6 +21,8 @@ const LIMITS = { eth: { min: 0.0001, max: 1, symbol: "ETH" }, usdg: { min: 0.5, 
 const lc = (s) => String(s || "").toLowerCase();
 const clip = (s, n) => String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, n);
 const newId = () => randomBytes(6).toString("hex");
+// the words a failed read leaves in a route line: the chain did not answer, which says nothing about the coin
+export const unreachable = (d) => /could not reach|could not be read|timed? ?out|fetch failed|\b429\b|\bbusy\b|ECONN|socket|no upstream|did not answer/i.test(String(d || ""));
 const fmtH = (h) => (h % 24 === 0 ? (h === 24 ? "every day" : h === 168 ? "every week" : `every ${h / 24} days`) : h === 1 ? "every hour" : `every ${h} hours`);
 const when = (ms) => new Date(ms).toISOString().replace("T", " ").slice(0, 16) + " UTC";
 
@@ -151,7 +153,8 @@ async function createPlan(owner, b) {
   const probe = { owner: lc(owner), token: lc(token), pay, amount: amt, slippageBps };
   const g = await gateTurn(probe);
   const route = (g.checks || []).find((c) => c.key === "route");
-  if (!g.quote && route?.status === "fail") throw new HttpError(400, `No route to buy this coin with ${L.symbol}: ${clip(route.detail, 200)}`);
+  // a chain that did not answer is not "no route" (Polites, 22 Dec 2026): only a real refusal is a 400
+  if (!g.quote && route?.status === "fail" && !unreachable(route.detail)) throw new HttpError(400, `No route to buy this coin with ${L.symbol}: ${clip(route.detail, 200)}`);
   if (!g.quote) throw new HttpError(503, "This coin could not be read right now (Robinhood Chain did not answer). Nothing was set up, so this is not a clean result. Try again in a minute.");
   const symbol = clip(g.quote?.tokenOut?.symbol || "COIN", 16).replace(/[^\p{L}\p{N}._-]/gu, "") || "COIN";
 

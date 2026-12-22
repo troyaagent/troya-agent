@@ -119,11 +119,18 @@ async function findLaunchTxRead(token, st = {}) {
 async function call(to, data) { return rpc("robinhood", "eth_call", [{ to, data }, "latest"], { timeoutMs: 12_000 }); }
 async function balances(token, wallets) {
   const out = new Map();
+  // an unread balance is not a zero balance (Polites follow-up, 22 Dec 2026): as 0 it read as "the exempt wallets have
+  // already sold" and lowered what the group still holds. One more try after a second, then the whole read is unread (the
+  // 503 in ringCheck), never a verdict built on guessed balances
+  const one = async (w) => {
+    for (let t = 0; t < 2; t++) {
+      try { const r = await call(token, ERC20.encodeFunctionData("balanceOf", [w])); return BigInt(r && r !== "0x" ? r : 0); }
+      catch (e) { if (e?.name === "RpcError" || (e && "data" in e && !(e instanceof HttpError))) return 0n; if (!t) await new Promise((ok) => setTimeout(ok, 1000)); }
+    }
+    throw new Error("balanceOf could not be read");
+  };
   for (let i = 0; i < wallets.length; i += 25) {
-    await Promise.all(wallets.slice(i, i + 25).map(async (w) => {
-      const r = await call(token, ERC20.encodeFunctionData("balanceOf", [w])).catch(() => "0x0");
-      out.set(w, BigInt(r && r !== "0x" ? r : 0));
-    }));
+    await Promise.all(wallets.slice(i, i + 25).map(async (w) => { out.set(w, await one(w)); }));
   }
   return out;
 }

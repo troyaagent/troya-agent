@@ -125,6 +125,9 @@ async function launches(wallet) {
         topic0: "0x842c5bda411a0e2bd89d5c6ff6127908991b5ace838b8ffea29341800846f331", topic2: "0x" + "0".repeat(24) + w.slice(2), topic0_2_opr: "and", page: "1", offset: "1000" });
       const r3 = await fetch(`${base}?${q3}`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20_000) }).then((x) => x.json()).catch(() => null);
       if (Array.isArray(r3?.result) && v) v = v.concat(r3.result.map((l) => ({ token: "0x" + String(l.topics?.[1] || "").slice(26), block: Number(BigInt(l.blockNumber)), dev: w, tx: l.transactionHash, v3: true })));
+      // an unread v3 list is not "no v3 launch" (Polites follow-up, 22 Dec 2026): half a record cached for 30 minutes read as
+      // a dev with fewer launches; the count stays unknown (null) and the next look asks again
+      else if (!/no records/i.test(r3?.message || "")) v = null;
     } catch { /* unknown: said nothing */ }
   }
   if (v) launchMemo.set(w, { at: Date.now(), v });

@@ -135,7 +135,7 @@ function athenaBox(addr) {
     get(`/api/oath/${addr}`).then((o) => set("oath", o.status === "none" || o.error ? h("span", { class: "fine" }, "no Oath taken · ", h("a", { class: "link", href: "/oath" }, "devs sign here")) : h("span", {}, h("b", {}, o.status === "kept" ? "kept" : "broken"), ` · max ${o.pledge.maxSellPctPerDay}% a day${o.pledge.feeLockDays ? `, fees locked ${o.pledge.feeLockDays}d` : ""}${o.breaches?.length ? ` · ${o.breaches.length} breach${o.breaches.length > 1 ? "es" : ""}` : ""}`)));
     get(`/api/radar/smart/${addr}`).then((s) => set("smart", h("span", {}, s.summary || s.note || "unavailable")));
     get(`/api/quantum/token/${addr}`).then((q) => set("quantum", h("span", {}, q.summary || "unavailable")));
-    get(`/api/aegis/token/${addr}`).then((g) => set("aegis", h("span", {}, g.guarded ? `guarded${g.sellTest ? ` · last sell test ${g.sellTest.ok ? `passed, tax ${Number(g.sellTest.tax || 0).toFixed(1)}%` : "failed"}` : ""}${g.events?.[0] ? ` · ${g.events[0].level}: ${g.events[0].text}` : ""}` : "nobody guards it yet")));
+    get(`/api/aegis/token/${addr}`).then((g) => set("aegis", h("span", {}, g.guarded ? `guarded${g.sellTest ? ` · last sell test ${g.sellTest.ok ? `passed, tax ${Number(g.sellTest.tax || 0).toFixed(1)}%` : "failed"}` : ""}${g.events?.[0] ? ` · ${g.events[0].level}: ${g.events[0].text}` : ""}${g.watching?.partial ? ` · not watched: ${(g.watching.unread || []).join(" and ")} (could not be read at the last scan)` : ""}` : "nobody guards it yet")));
   }, 120);
   return box;
 }

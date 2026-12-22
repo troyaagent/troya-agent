@@ -9,7 +9,7 @@
 // which is why server.mjs lets any origin call it.
 //   POST /api/mcp  (also /mcp)   initialize, ping, tools/list, tools/call, resources/list, prompts/list
 //   GET  /api/mcp                405: there is no server-to-client stream; the body says how to connect
-import { HttpError, send } from "./api.mjs";
+import { HttpError, send, saysUnread } from "./api.mjs";
 import { optionalApiToken } from "./apitokens.mjs";
 import { TOOLS, runTool, untrusted } from "./tools.mjs";
 
@@ -90,8 +90,9 @@ async function handle(m, ctx) {
         return ok(id, toolResult(await runTool(name, args, { address: ctx.address, via: "mcp-remote", ip: ctx.ip, scopes: ["read"], apiToken: false })));
       } catch (e) {
         const status = e.status || 500;
-        if (status >= 500 && !e.expose) console.error(`[mcp] ${name}:`, e);
-        const msg = status >= 500 && !e.expose ? "Something went wrong on our side. Try again in a minute." : e.message;
+        const unread = saysUnread(e);   // an honest "could not be read" reaches the agent too
+        if (status >= 500 && !e.expose && !unread) console.error(`[mcp] ${name}:`, e);
+        const msg = status >= 500 && !e.expose && !unread ? "Something went wrong on our side. Try again in a minute." : e.message;
         return ok(id, toolError(`Error: ${msg}${e.extra ? `\n${JSON.stringify(e.extra)}` : ""}`));
       }
     }

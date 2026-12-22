@@ -212,6 +212,9 @@ export function send(res, status, body, extra = {}) {
 export class HttpError extends Error {
   constructor(status, message, extra) { super(message); this.status = status; this.extra = extra; }
 }
+// a 503 that says a read did not come back ("could not be read … not a clean result", the Polites wording) is written for the
+// user and must reach them (22 Dec 2026: Ring Radar's honest 503 arrived as "Something went wrong on our side")
+export const saysUnread = (e) => e?.status === 503 && /could not be read|not a clean result/i.test(String(e?.message || ""));
 
 export async function initApi({ dataDir, root }) {
   ctx.dataDir = dataDir;
@@ -251,8 +254,10 @@ export async function handleApi(req, res, url) {
     else if (!res.headersSent) send(res, 200, out);
   } catch (e) {
     const status = e.status || 500;
-    if (status >= 500) console.error(`[api] ${method} ${p}:`, e);
-    send(res, status, { error: status >= 500 && !e.expose ? "Something went wrong on our side." : e.message, ...(e.extra || {}) });
+    const unread = saysUnread(e);
+    if (unread) console.warn(`[api] unread ${method} ${p}: ${String(e.message).slice(0, 160)}`);
+    else if (status >= 500) console.error(`[api] ${method} ${p}:`, e);
+    send(res, status, { error: status >= 500 && !e.expose && !unread ? "Something went wrong on our side." : e.message, ...(e.extra || {}) });
   }
   return true;
 }

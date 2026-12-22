@@ -185,8 +185,11 @@ export async function forge(tokenIn) {
   const block = parseInt(await call("eth_blockNumber", []), 16);
   const symbol = await read(token, erc.encodeFunctionData("symbol")).then((r) => { try { return erc.decodeFunctionResult("symbol", r)[0]; } catch { return null; } });
   let owner = null, ownerState = "none";
+  // a node that did not answer is not "no owner" (Polites follow-up, 22 Dec 2026): only a revert or an empty answer means the
+  // function is not there; an unreachable chain (simRpc's 503 after three rounds) stops the forge instead of passing P5/P6
+  const known = (to, data) => call("eth_call", [{ to, data }, "latest"]).catch((e) => { if (e instanceof HttpError) throw e; return null; });
   for (const f of ["owner", "getOwner"]) {
-    const r = await read(token, erc.encodeFunctionData(f));
+    const r = await known(token, erc.encodeFunctionData(f));
     if (r && r.length >= 66) {
       const a = getAddress("0x" + r.slice(26, 66));
       if (BigInt(a) !== 0n && lc(a) !== "0x000000000000000000000000000000000000dead") { owner = a; ownerState = "set"; break; }

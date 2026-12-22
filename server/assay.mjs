@@ -19,9 +19,31 @@ const KNOWN = {
   [ZERO]: "zero address", [DEAD]: "dead address",
 };
 const LP_MANAGERS = new Set(["0x73991a25c818bf1f1128deaab1492d45638de0d3", "0x58daec3116aae6d93017baaea7749052e8a04fa7"]);   // Uniswap v3 NPM, v4 PositionManager
-const CACHE_MS = 15 * 60e3;
+const CACHE_MS = 15 * 60e3, PARTIAL_MS = 60 * 60e3;
 let store;
 const cache = new Map(), inflight = new Map();
+// the cache survives a restart (22 Dec 2026: after a deploy every coin was read again one at a time, and the Gate page showed
+// "running" for up to 13 minutes). Only what is still fresh by the same rules is kept and loaded: nothing older is served.
+const CACHE_FILE = "assay-cache.json";
+const freshFor = (r) => (r?.coverage?.partial ? PARTIAL_MS : CACHE_MS);
+let saveTimer = null;
+function saveSoon() {
+  if (saveTimer || !store) return;
+  saveTimer = setTimeout(async () => {
+    saveTimer = null;
+    const now = Date.now();
+    const keep = [...cache].filter(([, r]) => r?.status === "done" && now - r.at < freshFor(r)).slice(-500);
+    await store.writeJson(CACHE_FILE, { savedAt: now, entries: keep }).catch((e) => console.warn("[assay] cache save", e.message));
+  }, 30_000);
+  saveTimer.unref?.();
+}
+async function loadCache() {
+  const d = await store.readJson(CACHE_FILE, { entries: [] }).catch(() => ({ entries: [] }));
+  const now = Date.now();
+  let n = 0;
+  for (const [k, r] of d.entries || []) if (r?.status === "done" && now - r.at < freshFor(r) && !cache.has(k)) { cache.set(k, r); n++; }
+  if (n) console.log(`[assay] ${n} fresh reads kept across the restart`);
+}
 
 /* ---------- small chain helpers ---------- */
 const archive = () => CHAINS.robinhood.upstreams.find((u) => /drpc/.test(u)) || CHAINS.robinhood.upstreams.at(-1);
@@ -470,9 +492,9 @@ export async function assay(token, { deep = true, waitMs = 20000 } = {}) {
   const key = `${t}:${deep ? 1 : 0}`;
   const hit = cache.get(key);
   // a busy coin (history capped) takes minutes to read, so it is kept for an hour; others for 15 minutes
-  if (hit && Date.now() - hit.at < (hit.coverage?.partial ? 60 * 60e3 : CACHE_MS)) return withDevSide(hit, deep);
+  if (hit && Date.now() - hit.at < freshFor(hit)) return withDevSide(hit, deep);
   if (!inflight.has(key)) {
-    inflight.set(key, oneAtATime(() => measure(t, { deep })).then((r) => { cache.set(key, r); if (cache.size > 500) cache.delete(cache.keys().next().value); return r; })
+    inflight.set(key, oneAtATime(() => measure(t, { deep })).then((r) => { cache.set(key, r); if (cache.size > 500) cache.delete(cache.keys().next().value); saveSoon(); return r; })
       .catch((e) => ({ token: t, status: "error", error: e.message, at: Date.now() })).finally(() => inflight.delete(key)));
   }
   const p = inflight.get(key);
@@ -515,6 +537,7 @@ export function assayLines(d) {
 
 export async function register(r, ctx) {
   store = ctx.store;
+  await loadCache().catch(() => {});
   r.get("/api/assay/:token", ({ params, query }) => {
     if (!ADDR_RE.test(params.token)) throw new HttpError(400, "That is not a valid token address.");
     return assay(params.token, { deep: query.deep !== "0" });

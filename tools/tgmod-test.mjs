@@ -1,6 +1,9 @@
 // Group moderation check: today's real spam must score as spam, real member chat must not, and the warn → ban flow,
 // /report and admin exemptions behave. No network: Telegram calls go to a mock.
 //   node tools/tgmod-test.mjs
+// strikes persist in DATA_DIR/mod-strikes.json, so each run gets a fresh folder (a second run used to see the first run's strikes)
+import { mkdtempSync } from "node:fs"; import { tmpdir } from "node:os"; import { join } from "node:path";
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "tgmod-test-"));
 const mod = await import("../server/tgmod.mjs");
 let pass = 0, fail = 0;
 const ok = (c, name, extra = "") => { c ? pass++ : fail++; console.log(`  ${c ? "✓" : "✗"} ${name}${extra ? "  " + extra : ""}`); };
@@ -33,8 +36,11 @@ const SPAM = [
   "I invested $500 in this project $SCHIFFY and I make profit of 6K.",
   "Make sure you follow him up he gives good signals and his legit ✅❤️",
   "If you’re serious about catching early plays, make sure you follow him! 🔥\n\nHe shares quality signals, spots interesting plays, and knows his game 💯 🐳🐳",
+  // 23 Dec 2026: buying old wallets (seed phrases) only got a warning
+  "Looking for a old solana wallet with enough transaction I pay 4 Sol for each dm me let’s deal",
 ];
 const LEGIT = [
+  "looking for a wallet that supports Robinhood chain", "I need an old wallet? lol mine got drained", "looking for old wallet to check my old staking, where?",
   "Top noch Team Keep building Community is growing $TROYA next 100x 🚀🚀🚀🚀", "troya is a gem, mooning soon", "$TROYA 50x easy",
   "I shared this in the group yesterday, troya looks good",
   "troya bot communicates well. great tek", "@TrojanTroya_bot what’s the live price for $troya", "We should setup the skeleton bot for raids",

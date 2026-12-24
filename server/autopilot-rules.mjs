@@ -105,6 +105,8 @@ async function devRule(token, rules, born, attempt) {
   if (d.status === "unknown") return line("devEarly", LABEL.devEarly, "fail", `The wallets tied to the dev could not be read${d.reason ? ` (${clip(d.reason, 80)})` : ""}, so no buy without the check`);
   const set = d._set;
   if (!set?.sells || set.got == null || !end) return line("devEarly", LABEL.devEarly, "fail", "The dev side's early sales could not be measured, so no buy without the check");
+  // a dev side read with holes (explorer busy) can miss the wallets that sold: no buy on it (24 Dec 2026)
+  if (d.coverage?.unread?.length) return line("devEarly", LABEL.devEarly, "fail", "Part of the dev's wallets could not be read just now (explorer busy), so no buy without the check");
   if (d.coverage?.partial) return line("devEarly", LABEL.devEarly, "fail", "The coin's trade history was too long to read in full, so the first minutes could not be checked");
   const early = set.sells.filter((s) => s.at && s.at <= end);
   const sold = early.reduce((a, s) => a + BigInt(s.v), 0n), got = BigInt(set.got);

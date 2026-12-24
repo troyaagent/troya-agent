@@ -199,22 +199,25 @@ async function firstFunder(w) {
   return r;
 }
 
-/** ETH in and out of a wallet since a block: value transfers, ETH out of contracts, and batch sends (newest first). */
+/** ETH in and out of a wallet since a block: value transfers, ETH out of contracts, and batch sends (newest first).
+ *  unread: the parts the explorer did not answer (Xivor70, Ideas & Bugs 21 Dec 2026: a busy explorer read as "no ETH moved",
+ *  so side wallets paid in ETH went missing and the coin read "No wallets tied to the dev found"). */
 async function ethOf(w, sinceBlock) {
   const stop = (items) => items.some((x) => Number(x.block_number) < sinceBlock);
+  const unread = [];
   const [txs, internal] = await Promise.all([
-    bsPages(`/addresses/${w}/transactions`, { pages: 4, stop }).catch(() => []),
-    bsPages(`/addresses/${w}/internal-transactions`, { pages: 2, stop }).catch(() => []),
+    bsPages(`/addresses/${w}/transactions`, { pages: 4, stop }).catch(() => { unread.push("transactions"); return []; }),
+    bsPages(`/addresses/${w}/internal-transactions`, { pages: 2, stop }).catch(() => { unread.push("internal transfers"); return []; }),
   ]);
   const t1 = txs.filter(ok).map((t) => tx(t, "tx"));
   const all = [...t1, ...internal.filter(ok).map((t) => tx(t, "internal"))].filter((t) => t.block >= sinceBlock);
   const out = all.filter((t) => t.from === w && t.value > 0n && t.to), inn = all.filter((t) => t.to === w && t.value > 0n);
   // ETH sent through a batch sender: the contract pays the wallets inside the same transaction
   for (const b of out.filter((t) => t.toContract && t.kind === "tx" && !PUBLIC.has(t.to) && BATCH.test(t.method || "")).slice(0, 3)) {
-    const legs = (await bsPages(`/transactions/${b.tx}/internal-transactions`, { pages: 1 }).catch(() => [])).filter(ok).map((t) => tx(t, "internal"));
+    const legs = (await bsPages(`/transactions/${b.tx}/internal-transactions`, { pages: 1 }).catch(() => { if (!unread.includes("batch sends")) unread.push("batch sends"); return []; })).filter(ok).map((t) => tx(t, "internal"));
     for (const l of legs) if (l.from === b.to && l.value > 0n && l.to && l.to !== w) out.push({ ...l, from: w, via: b.to, kind: "batch" });
   }
-  return { out, in: inn };
+  return { out, in: inn, unread };
 }
 
 /* ---------- chain reads ---------- */
@@ -401,7 +404,7 @@ async function facts(token, { deep = true, toBlock = null } = {}) {
   await codeOf(devs);
   const devWallets = devs.filter((a) => codes.get(a) === false);
   const curve = ps ? lc(ps.curve) : null;
-  const F = { token: t, symbol, supply, head, end, launch, curve, devs, devWallets, deep, eth: {}, funders: [], pfund: {}, coTrades: [], via: {}, funderInfo: {}, pools: [], errors: [] };
+  const F = { token: t, symbol, supply, head, end, launch, curve, devs, devWallets, deep, eth: {}, funders: [], pfund: {}, coTrades: [], via: {}, funderInfo: {}, pools: [], errors: [], unread: [] };
 
   // every transfer since the birth (newest first past the cap), plus the dev's own transfers in full
   const hist = await transfersOf(t, launch.block, end, head);
@@ -479,12 +482,15 @@ async function facts(token, { deep = true, toBlock = null } = {}) {
   if (bsOn) for (const d of devWallets.slice(0, 2)) {
     const inf = await infoOf(d).catch(() => null);
     if (inf?.txs != null && inf.txs > HUB_TXS) { F.errors.push(`the dev wallet ${short(d)} is busy (${inf.txs} transactions): its ETH links were not used`); continue; }
-    try { F.eth[d] = await ethOf(d, since); } catch (e) { F.errors.push(`dev ETH ${short(d)}: ${e.message}`); }
+    try {
+      F.eth[d] = await ethOf(d, since);
+      if (F.eth[d].unread.length) F.unread.push(`the dev wallet ${short(d)}'s ETH ${F.eth[d].unread.join(" and ")}`);
+    } catch (e) { F.errors.push(`dev ETH ${short(d)}: ${e.message}`); F.unread.push(`the dev wallet ${short(d)}'s ETH history`); }
   }
   // the dev's funders: its first ETH, and wallets that paid it in the day before the launch
   const fset = new Map();
   if (bsOn) for (const d of devWallets.slice(0, 2)) {
-    const ff = await firstFunder(d).catch(() => null);
+    const ff = await firstFunder(d).catch(() => { F.unread.push(`the first funder of the dev wallet ${short(d)}`); return null; });
     if (ff?.funder) fset.set(ff.funder, { funder: ff.funder, why: "its first ETH", block: ff.block, at: ff.at, tx: ff.tx || null });
     else if (ff?.how === "contract" && ff.viaFrom && ff.viaFrom !== d) fset.set(ff.viaFrom, { funder: ff.viaFrom, why: `its first ETH, through ${short(ff.via)}`, block: ff.block, at: ff.at, via: ff.via, tx: ff.tx || null });
     for (const i of F.eth[d]?.in || []) {
@@ -493,12 +499,12 @@ async function facts(token, { deep = true, toBlock = null } = {}) {
     }
   }
   for (const f of [...fset.values()].slice(0, 3)) {
-    const inf = await infoOf(f.funder).catch(() => null);
+    const inf = await infoOf(f.funder).catch(() => { F.unread.push(`the funder ${short(f.funder)}'s size`); f.unread = true; return null; });
     f.txs = inf?.txs ?? null; f.contract = inf?.contract ?? null;
     f.hub = !!f.contract || f.txs == null || f.txs > HUB_TXS;
     f.paid = [];
     if (!f.hub) {
-      const out = (await bsPages(`/addresses/${f.funder}/transactions?filter=from`, { pages: 3 }).catch(() => [])).filter(ok).map((x) => tx(x, "tx"))
+      const out = (await bsPages(`/addresses/${f.funder}/transactions?filter=from`, { pages: 3 }).catch(() => { F.unread.push(`who the funder ${short(f.funder)} paid`); f.unread = true; return []; })).filter(ok).map((x) => tx(x, "tx"))
         .filter((x) => x.value > 0n && x.to && !x.toContract && !devs.includes(x.to));
       f.paid = out.filter((x) => f.txs <= SMALL_TXS || Math.abs(x.at - (f.at || x.at)) <= DAY_S * 1000).map((x) => ({ to: x.to, block: x.block, at: x.at, eth: Number(x.value) / 1e18, tx: x.tx }));
     }
@@ -747,12 +753,16 @@ export function analyze(F, cut = F.end, { now = null, balNow = null } = {}) {
   if ((n >= RULES.failHoldLinked && P.dsHold >= RULES.failHold) || (P.recent >= RULES.failSellingNow && P.dsHold >= RULES.failSellingHold)) status = "fail";
   else if ((n && P.sideHold >= RULES.warnSideHold) || P.dsHold >= RULES.warnDevSideHold || P.looseHold >= RULES.warnClusterHold
     || (P.recent >= RULES.warnSellingNow && P.dsHold >= RULES.warnSellingHold)) status = "warn";
+  // nothing found, but part of it was never read: that is "partial", never "pass" (Polites counts a blind "pass" as clean)
+  if (status === "pass" && F.unread?.length) status = "partial";
   const ago = (ms) => { const s = Math.max(0, Math.round((nowMs - ms) / 1000)); return s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 172_800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`; };
   const cats = new Map();
   for (const w of linked) for (const c of L.get(w).cats) cats.set(c, (cats.get(c) || 0) + 1);
   const why = [];
   if (n) why.push(`${n} wallet${n === 1 ? "" : "s"} tied to the dev (${[...cats.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c, k]) => `${k} ${c}`).join(", ")}) hold${n === 1 ? "s" : ""} ${r2(P.sideHold)}% of the supply`);
-  else why.push("No wallets tied to the dev found");
+  else why.push(F.unread?.length ? "No wallets tied to the dev found in what could be read" : "No wallets tied to the dev found");
+  // a part the explorer did not answer is said plainly: wallets tied through it may be missing, so this is not a clean read
+  if (F.unread?.length) why.push(`could not read ${F.unread.slice(0, 3).join(", ")}${F.unread.length > 3 ? ` and ${F.unread.length - 3} more` : ""} (the explorer was busy), so wallets tied to the dev that way may be missing: not a clean result`);
   if (P.devHold >= 0.01) why.push(`the dev holds ${r2(P.devHold)}%`);
   if (sold > 0n) why.push(`the dev side sold ${r2(P.sold)}% of the supply (${Math.round(P.soldOfGot)}% of what it got), last sale ${ago(sells.at(-1).at)}${P.recent >= 0.1 ? `, ${r2(P.recent)}% in the last ${RULES.nowMin} min` : ""}`);
   if (together >= 3) why.push(`${together} linked wallets sold within one minute of each other`);
@@ -788,7 +798,7 @@ export function analyze(F, cut = F.end, { now = null, balNow = null } = {}) {
     devSide: { holdsPct: r2(P.dsHold), devHoldsPct: r2(P.devHold), gotPct: r2(pct(got, supply)), soldPct: r2(P.sold), soldOfGotPct: Math.round(P.soldOfGot), soldLast10MinPct: r2(P.recent),
       firstSale: sale(sells[0]), lastSale: sale(sells.at(-1)) },
     dev: [...devs].map((d) => ({ wallet: getAddress(d), contract: contract(d), holdsPct: r2(pct(balOf(d), supply)), boughtPct: r2(pct(S.get(d)?.bought || 0n, supply)), soldPct: r2(pct(S.get(d)?.sold || 0n, supply)) })),
-    funders: (F.funders || []).filter((f) => f.block == null || f.block <= cut).map((f) => ({ wallet: getAddress(f.funder), why: f.why, transactions: f.txs, followed: !f.hub, paid: (f.paid || []).filter((p) => p.block <= cut).length })),
+    funders: (F.funders || []).filter((f) => f.block == null || f.block <= cut).map((f) => ({ wallet: getAddress(f.funder), why: f.why, transactions: f.txs, followed: !f.hub, paid: f.unread ? null : (f.paid || []).filter((p) => p.block <= cut).length, ...(f.unread ? { unread: true } : {}) })),
     circle: [...circle].slice(0, 10).map((w) => getAddress(w)),
     wallets: linked.sort((a, b) => (balOf(b) > balOf(a) ? 1 : -1)).slice(0, 60).map(view),
     clusters: loose.slice(0, 8).map((c) => ({ kind: c.kind, why: c.why, wallets: c.wallets.length, holdsPct: r2(pct(holdOf(c.wallets.filter((w) => !contract(w) && !venue.has(w))), supply)), via: c.via ? getAddress(c.via) : undefined, at: c.at || undefined,
@@ -798,7 +808,8 @@ export function analyze(F, cut = F.end, { now = null, balNow = null } = {}) {
     bornAt: F.bornAt, at: nowMs,
     // Troya's own payouts by rule (weekly prizes, stakers' bonus): wallets whose only tie was such a payout stay off the dev side
     prizePayouts: [...prized].filter((w) => !L.has(w)).length || undefined,
-    coverage: { fromBlock: F.launch.block, toBlock: cut, transfers: tr.length, partial: !!F.partial, deep: !!F.deep, people: (F.people || []).length, funded: Object.keys(F.pfund || {}).length, notes: (F.errors || []).slice(0, 3) },
+    coverage: { fromBlock: F.launch.block, toBlock: cut, transfers: tr.length, partial: !!F.partial, deep: !!F.deep, people: (F.people || []).length, funded: Object.keys(F.pfund || {}).length, notes: (F.errors || []).slice(0, 3),
+      ...(F.unread?.length ? { unread: F.unread.slice(0, 6), unreadNote: "Some reads did not come back (explorer busy): wallets tied to the dev through them may be missing. Not a clean result; ask again in a minute." } : {}) },
     note: "Facts from the chain, not a judgement of people: a wallet counts as tied to the dev only through coins or ETH that moved between them, a small shared funder, or trades through one private contract. Wallets a dev keeps fully apart (funded from an exchange, trading through public apps) stay hidden.",
     // sells / got: every sale by the dev side with its time, and what the dev side got (Sentry Autopilot's optional
     // "dev didn't sell early" rule sums the sales in a coin's first minutes against it, autopilot-rules.mjs)
@@ -824,6 +835,7 @@ async function compute(t, deep) {
 // a coin's first minutes change fast (side wallets buy a minute or two in): read again sooner while it is young
 const ttlOf = (r) => {
   if (r.status === "unknown") return 60_000;
+  if (r.coverage?.unread?.length) return 60_000;   // a read with holes is asked again soon, not kept for an hour
   const age = Date.now() - (r.bornAt || 0), M = 60_000;
   return age < 10 * M ? 30_000 : age < 60 * M ? 90_000 : age < DAY_S * 1000 ? 3 * M : age < 3 * DAY_S * 1000 ? 15 * M : 60 * M;
 };
